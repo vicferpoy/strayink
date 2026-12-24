@@ -1,0 +1,45 @@
+# Inkpane
+
+Draw on top of any computer screen from a tablet with a stylus. The computer shows a transparent
+overlay that lets every click through; the tablet only needs a browser, where it shows the
+computer's screen live to draw on.
+
+- Pen with pressure, arrows, rectangles and ellipses. Fingers never draw, so the palm can rest.
+- The drawing lives on the computer. Every tablet shows the same one, and undoing or clearing it
+  anywhere does so everywhere.
+- The copy button puts a screenshot with the drawing on the computer's clipboard.
+
+Early prototype: it covers the primary display only, and it has only been run on Windows.
+
+## Run it
+
+You need [Rust](https://rustup.rs) and a C++ toolchain: the Visual Studio C++ Build Tools on
+Windows, or the Xcode Command Line Tools (`xcode-select --install`) on macOS.
+
+```sh
+cargo run --release
+```
+
+Scan the QR code with the tablet. Both devices must be on the same network.
+
+## Connect over USB
+
+USB avoids Wi-Fi delays and gives the page a secure context, which unlocks full-rate pen input and
+keeps the tablet awake. Enable USB debugging on the tablet, then:
+
+```sh
+adb reverse tcp:7420 tcp:7420
+```
+
+Open the `USB` address the program prints.
+
+## Screenshots and screen sharing on Windows
+
+The overlay hides from screen captures so the drawing isn't streamed back to the tablet that made
+it. Other capture tools (Snipping Tool, OBS, video calls) don't see the drawing either; use the copy
+button for screenshots.
+
+## Security
+
+Every launch creates a new pairing token, and only a device that has it can see the screen and draw.
+Traffic, including the picture of the screen, is not encrypted: use a network you trust or USB.
