@@ -9,6 +9,9 @@ Draw on top of any computer screen from a tablet with a stylus. The computer sho
 overlay that lets every click through; the tablet only needs a browser, where it shows the
 computer's screen live to draw on.
 
+- Share a whole display, an application window or a region you drag on the screen. A thin outline
+  shows what is shared, and can be switched off. A window is followed as it moves and changes size,
+  and whatever covers it is shared too.
 - Pen with pressure, arrows, rectangles and ellipses. Fingers never draw, so the palm can rest.
 - Pinch with two fingers to zoom in up to 800% and draw on small details. Tap the percentage to
   see the whole screen again. With a mouse or trackpad, hold `Ctrl` and use the wheel.
@@ -18,7 +21,7 @@ computer's screen live to draw on.
   showing it, and can go on drawing.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
 
-Early prototype: it covers the primary display only, and it has only been run on Windows.
+Early prototype: it has only been run on Windows.
 
 ## Run it
 
@@ -29,7 +32,8 @@ Windows, or the Xcode Command Line Tools (`xcode-select --install`) on macOS.
 cargo run --release
 ```
 
-Scan the QR code with the tablet. Both devices must be on the same network.
+Choose what to share, then scan the QR code with the tablet. Both devices must be on the same
+network.
 
 ## Connect over USB
 
@@ -40,7 +44,7 @@ keeps the tablet awake. Enable USB debugging on the tablet, then:
 adb reverse tcp:7420 tcp:7420
 ```
 
-Open the `USB` address the program prints.
+Open the USB address the app shows under the QR code.
 
 ## Screenshots and screen sharing on Windows
 

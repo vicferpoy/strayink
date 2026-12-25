@@ -21,11 +21,14 @@ and how to run it. "Inkpane" is a provisional name.
 
 | Path | What it holds |
 |---|---|
-| `src/main.rs` | Startup: pairing token, overlay window, server |
+| `src/main.rs` | Startup: pairing token, control window, overlay, server |
 | `src/ink.rs` | Drawing model (`Command`, `Stroke`, `Ink`) and how it is painted on the overlay |
 | `src/server.rs` | `Canvas`, the shared drawing, and the `/ink` and `/screen` WebSockets |
 | `src/screen.rs` | Screen recording, changed areas as JPEG, screenshots with the drawing for the clipboard |
-| `src/control.rs` | Control window: QR code, connection status, "Clear drawing" |
+| `src/source.rs` | Displays, windows and regions: listing them and where each one is |
+| `src/sharing.rs` | `Sharing`, what is shared now: places the overlay, follows a shared window |
+| `src/outline.rs` | The frame on the computer that shows what is shared |
+| `src/control/` | Control window: choosing what to share, pairing, settings and the region selector |
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
 | `assets/logo/` | The logo and app icons. `build.rs` puts the Windows one in the `.exe` |
@@ -43,6 +46,11 @@ Rules that are easy to break:
 - **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
   canvas: trace through it, and send positions relative to the screen. Fingers only move the view.
   Nothing may cover the canvas, or it loses its low latency.
+- **What is shared is part of one display** (`source::Area`): the recorder crops to it, the overlay
+  covers it and `Ink` has its size in points. Change it through `Sharing`, which keeps the three
+  together. Sharing something else clears the drawing; resizing a window keeps it.
+- **A new size reaches tablets on `/ink`** as `{"type":"screen","screen":[w,h]}`. Only the computer
+  sends it.
 - **Messages on `/screen`** are four little-endian `u16`s (screen width and height, left and top of the
   change) followed by a JPEG. The tablet acknowledges each one before it gets the next.
 - **Ink must not be streamed back to the tablet.** On Windows the overlay is excluded from every
@@ -51,7 +59,8 @@ Rules that are easy to break:
 - **Screenshots never capture the screen again.** The tablet paints the strokes on a transparent canvas
   of the picture's size and sends one binary message on `/ink`: byte 0 is the action (0 is copy), the
   rest is a PNG. `Picture::with_drawing` puts it over the latest picture.
-- **Record only while a tablet is connected.** With none, the app should use no CPU.
+- **Record only while a tablet is connected and something is shared.** With no tablet the app should
+  use no CPU, except to follow a shared window, so that the outline stays on it.
 - **Over Wi-Fi the page is not a secure context**, so `pointerrawupdate` and the wake lock are missing
   there. Over USB (`localhost`) they work. Every feature needs to work without them.
 
@@ -103,7 +112,8 @@ Don't add tests by default. Most changes need none.
 
 1. **Pairing** (`pairing`): a valid token connects, an invalid one is rejected with close code 4401.
 2. **Shared drawing** (`shared_drawing`): a stroke, undo, clear or visibility change reaches the other
-   tablets, and a tablet that joins or reconnects gets the current drawing.
+   tablets, and a tablet that joins or reconnects gets the current drawing. A new shared size reaches
+   them too.
 3. **Live screen** (`live_screen`): the first picture arrives whole, then only changes, each one after the
    previous acknowledgment. The pictures are simulated, so recording the real screen is not covered.
 
@@ -134,11 +144,13 @@ CI has two independent workflows, and each one starts only when its files change
   libraries over custom code.
 - Don't keep backward compatibility.
 
-## Status (24 December 2026)
+## Status (25 December 2026)
 
 - **Windows:** works. The first version was tried on the real tablet over Wi-Fi, with round trips below
   100 ms. The current one adds the live screen, shapes and the shared drawing. It passed checks with
   simulated tablets and was run once by the owner, without detailed feedback yet.
+- **Choosing what to share** (display, window or region) was checked only with simulated data: not on
+  the real desktop, with several displays or scales, or following a window.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
 - **USB:** never tried.
 
