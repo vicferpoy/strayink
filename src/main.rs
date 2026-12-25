@@ -73,7 +73,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             exclude_from_capture: screen::HIDE_OVERLAY,
             ..Default::default()
         };
-        let spec = OverlaySpec::new("Inkpane overlay", size, overlay_view).options(options);
+        let spec = OverlaySpec::new("Strayink overlay", size, overlay_view).options(options);
         let overlay = app.overlay(spec, layers.clone());
         layers.on_rebuild({
             let overlay = overlay.clone();

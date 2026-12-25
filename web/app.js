@@ -16,7 +16,7 @@ const SNAP_ZOOM = 1.05;
 /** Touches this soon after the pen was seen are taken for the palm of the hand holding it. */
 const PALM_GRACE_MS = 500;
 /** Where the page remembers that this device has a pen: "finger" if a finger is to draw all the same. */
-const PEN_DEVICE = "inkpane.pen";
+const PEN_DEVICE = "strayink.pen";
 /** A finger's stroke shows once it has gone this far, or lifted: a pinch that starts leaves no mark. */
 const FINGER_SLOP_PX = 8;
 /**
@@ -1152,9 +1152,9 @@ function connect() {
     socket = null;
     latency = null;
     if (code === INVALID_TOKEN) {
-      setState("expired", "QR code expired", "Scan the new QR code in Inkpane.");
+      setState("expired", "QR code expired", "Scan the new QR code in Strayink.");
     } else {
-      setState("connecting", "Reconnecting…", "Check that Inkpane is open on your computer.");
+      setState("connecting", "Reconnecting…", "Check that Strayink is open on your computer.");
       setTimeout(connect, RETRY_MS);
     }
     // After the state changed, which takes the notices away. The computer may have kept it.

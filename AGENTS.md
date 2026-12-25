@@ -1,7 +1,7 @@
-# Inkpane
+# Strayink
 
 Draw with a tablet's stylus on top of a computer screen. See [README.md](README.md) for what it does
-and how to run it. "Inkpane" is a provisional name.
+and how to run it.
 
 [DESIGN.md](DESIGN.md) is how the interface looks, reads and moves. A change to the interface follows
 it, or updates it. It also describes parts that are not built yet.
@@ -155,7 +155,7 @@ most of it.
 From WSL, use the Windows toolchain with a target folder on the Windows drive:
 
 ```sh
-export CARGO_TARGET_DIR="$(cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')\\inkpane\\target"
+export CARGO_TARGET_DIR="$(cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')\\strayink\\target"
 export WSLENV=CARGO_TARGET_DIR
 cargo.exe build --release
 CARGO=cargo.exe scripts/test-changed.sh
@@ -163,7 +163,7 @@ CARGO=cargo.exe scripts/test-changed.sh
 
 - Close the app before building, because Windows locks the running `.exe`.
 - Keep that target folder: the Windows firewall rule that lets the tablet connect is tied to the path of
-  `release\inkpane.exe`.
+  `release\strayink.exe`.
 - The app always uses port 7420, so only one copy can run. Worktrees share the target folder too, so
   build again before running: the `.exe` may come from another one.
 

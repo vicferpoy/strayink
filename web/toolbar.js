@@ -87,7 +87,7 @@ const HIDDEN_MS = 1800;
 const HINT_MS = 480;
 /** A panel that began to leave this long ago may still be on the screen. */
 const LEAVING_MS = 250;
-const SETTINGS = "inkpane.toolbar";
+const SETTINGS = "strayink.toolbar";
 const SAMPLE_HINT = "Tap screen to sample";
 const PLACE_HINT = "Tap to place text";
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";

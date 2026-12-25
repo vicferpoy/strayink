@@ -1,4 +1,4 @@
-# Inkpane
+# Strayink
 
 The picture comes first. The controls borrow two things from the mark, an open frame and a stroke.
 The frame says where the action applies. The stroke says which thing you chose.
@@ -31,7 +31,7 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - A floating surface may have one static shadow, black 20%, y 8, blur 24, plus 1 px light edge at 12%.
 - Keep the surface opaque on light and dark pictures. Only color fields interpolate colors.
 - MuseoModerno variable throughout app-owned UI. Keep the font license with both files. Leave native menus to the OS.
-- Use lockup-on-dark.svg at 128 wide in the header and 102 in More. Never typeset the name beside the mark. Tabs 19/26 at 550 in both states, tracking −0.4.
+- Use lockup-on-dark.svg, sized by its height: 28 in the window's header, 24 in More and above the snapshots. Never typeset the name beside the mark. Tabs 19/26 at 550 in both states, tracking −0.4.
 - Source 16/21 at 580, session source 18/24 at 575, scan line 17/26 at 530.
 - Controls 14/20 at 530, prose 14/21 at 480, secondary 13/19 at 460. Minimum 13. Inputs 16.
 - Reserve stable widths for changing numbers. Use tabular figures if present. Never stretch type.
@@ -73,14 +73,14 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - On first connection retire the window and leave the folded bar. Reopening keeps the picture and replaces setup with Ink on computer and Outline on screen.
 - The hidden ink switch moves left and its label becomes warm. The QR view instead needs the crossed eye and “Ink hidden on this computer”.
 - Group Clear ink and Add device on two equal 40 high buttons. Stop sharing owns the full row below.
-- Closing a window leaves the app running. Only Quit Inkpane ends the session and empties snapshots. Until the bar is built, closing the window quits.
+- Closing a window leaves the app running. Only Quit Strayink ends the session and empties snapshots. Until the bar is built, closing the window quits.
 - A change of screen takes the focus along: to Change on a shared source, to the selected tab in the chooser. Never leave it to fall on Close.
 - A source without a picture shows the icon of its kind in its place.
 
 ## The bar
 
 - Attach to the top center of the shared screen’s usable bounds. Stay clear of system menus and notches.
-- Folded, about 105 × 38. Mark opens Inkpane, eye in a tablet toggles computer ink, chevron expands.
+- Folded, about 105 × 38. Mark opens Strayink, eye in a tablet toggles computer ink, chevron expands.
 - The eye sits inside the complete tablet frame. A slash means hidden. If the last tablet leaves, replace the eye with the interrupted tablet and let it reopen pairing.
 - Expanded, 56 high. On each side reserve clamp(12, screen width / 32, 64). Keep the mark, eye and chevron mounted through the fold.
 - Left group moves the bar and changes source. Center has matching Ink and Outline switches, Clear ink and snapshot count. Right has Stop sharing, a horizontal minimize stroke and Fold. Below 1071 wide drop the Stop label.

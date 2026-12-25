@@ -96,25 +96,27 @@ pub fn label(content: impl Into<String>, style: TextStyle, color: u32) -> El {
     text(content.into()).font(style).color(paint(color))
 }
 
-/// The mark with the name of the app, `width` points wide. The only drawing of it in the window: it
-/// is read from the file, whose first path is the corners, the second the ink and the rest the name.
-pub fn lockup(width: f32) -> El {
-    const SVG: &str = include_str!("../../assets/logo/lockup-on-dark.svg");
-    const LIGHT: u32 = 0xf3f5f7;
-    const RED: u32 = 0xe5484d;
-    let values = |attribute| SVG.split(attribute).skip(1).filter_map(|rest| rest.split('"').next());
+/// The mark beside the name of the app, `height` points high, in the proportions of
+/// lockup-on-dark.svg. Each is drawn from its own file, as a shape takes no transform.
+pub fn lockup(height: f32) -> El {
+    // The mark is 1.16 times as high as the lettering, and the gap 0.28 times.
+    let lettering = height / 1.16;
+    row()
+        .gap(0.28 * lettering)
+        .items_center()
+        .child(drawing(include_str!("../../assets/logo/mark-on-dark.svg"), height).label("Strayink"))
+        .child(drawing(include_str!("../../assets/logo/wordmark-on-dark.svg"), lettering).a11y_hidden())
+}
+
+/// A logo file of filled paths, `height` points high.
+pub fn drawing(svg: &str, height: f32) -> El {
+    let values = |attribute| svg.split(attribute).skip(1).filter_map(|rest| rest.split('"').next());
     let mut view = values(r#"viewBox=""#).flat_map(str::split_whitespace).skip(2).filter_map(|side| side.parse().ok());
-    let [view_width, view_height]: [f32; 2] = std::array::from_fn(|_| view.next().expect("the logo has a view box"));
-    let mut paths = values(r#" d=""#);
-    let [corners, ink] = std::array::from_fn(|_| paths.next().expect("the logo has corners and ink"));
-    let scale = width / view_width;
-    let mark = Shape::new()
-        // The view box scales the paths but not the width of a stroke.
-        .stroke_svg(corners, 10.0 * scale, rune::LineCap::Round, paint(LIGHT))
-        .fill_svg(ink, paint(RED))
-        .fill_svg(&paths.collect::<Vec<_>>().join(" "), paint(LIGHT))
-        .view_box(view_width, view_height);
-    canvas(mark).size(width, view_height * scale).label("Inkpane")
+    let [width, tall]: [f32; 2] = std::array::from_fn(|_| view.next().expect("the logo has a view box"));
+    let shape = values(r#" d=""#).zip(values(r##" fill="#"##)).fold(Shape::new(), |shape, (d, fill)| {
+        shape.fill_svg(d, paint(u32::from_str_radix(fill, 16).expect("the logo has hex colors")))
+    });
+    canvas(shape.view_box(width, tall)).size(height * width / tall, height)
 }
 
 /// The stroke under the selected tab, tapered at both ends.
