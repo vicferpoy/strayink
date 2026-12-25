@@ -489,23 +489,24 @@ impl Clothesline {
         }
     }
 
-    fn select(&mut self, id: u64, tx: &mut Tx) {
+    /// Selects a snapshot and puts focus on its print, with the ring only for whoever is using the
+    /// keyboard.
+    fn select(&mut self, id: u64, keyboard: bool, tx: &mut Tx) {
         self.selected = id;
         self.bring(id);
         self.animate(tx);
         if !self.viewing {
-            // With its ring only for whoever is using the keyboard.
-            tx.focus(print_key(id), tx.focus_visible());
+            tx.focus(print_key(id), keyboard);
         }
     }
 
     /// Moves one snapshot back or forward, without wrapping.
-    pub fn step(&mut self, delta: isize, tx: &mut Tx) {
+    pub fn step(&mut self, delta: isize, keyboard: bool, tx: &mut Tx) {
         self.thaw();
         let Some(index) = self.index(self.selected) else { return };
         let next = index.saturating_add_signed(delta).min(self.shots.len() - 1);
         let id = self.shots[next].id;
-        self.select(id, tx);
+        self.select(id, keyboard, tx);
         if self.viewing {
             self.open_picture();
         }
@@ -539,7 +540,7 @@ impl Clothesline {
     /// Back to the line, on the same snapshot.
     pub fn close_viewer(&mut self, tx: &mut Tx) {
         (self.viewing, self.full) = (false, None);
-        self.select(self.selected, tx);
+        self.select(self.selected, tx.focus_visible(), tx);
     }
 
     pub fn remove(&mut self, id: u64, tx: &mut Tx) {
@@ -551,7 +552,7 @@ impl Clothesline {
         // Its successor takes its place, or else the one before it.
         match self.shots.get(index).or(self.shots.last()).map(|shot| shot.id) {
             Some(next) => {
-                self.select(next, tx);
+                self.select(next, tx.focus_visible(), tx);
                 if self.viewing {
                     self.open_picture();
                 }
@@ -577,7 +578,7 @@ impl Clothesline {
         (self.hovered, self.focused) = (None, None);
         self.rearrange(self.snapshots.kept());
         let selected = if restored.contains(&self.before_removal) { self.before_removal } else { self.selected };
-        self.select(selected, tx);
+        self.select(selected, tx.focus_visible(), tx);
         if self.viewing {
             self.open_picture();
         }
@@ -653,11 +654,12 @@ impl Clothesline {
             Key::Escape if self.viewing => self.close_viewer(tx),
             Key::Escape => self.close(),
             // The first arrow only shows where the keyboard is.
-            Key::Left | Key::Right if !self.viewing && self.focused.is_none() => self.step(0, tx),
-            Key::Left => self.step(-1, tx),
-            Key::Right => self.step(1, tx),
-            Key::Home if !self.viewing => self.step(isize::MIN, tx),
-            Key::End if !self.viewing => self.step(isize::MAX, tx),
+            // `focus_visible` doesn't know yet that the keys are in use, so these say so.
+            Key::Left | Key::Right if !self.viewing && self.focused.is_none() => self.step(0, true, tx),
+            Key::Left => self.step(-1, true, tx),
+            Key::Right => self.step(1, true, tx),
+            Key::Home if !self.viewing => self.step(isize::MIN, true, tx),
+            Key::End if !self.viewing => self.step(isize::MAX, true, tx),
             Key::Delete if !tx.key_repeat() => {
                 if let Some(id) = acted {
                     self.remove(id, tx);

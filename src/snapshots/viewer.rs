@@ -58,7 +58,7 @@ fn menu<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline) -> El {
     let step = |key, name, symbol, enabled, delta| {
         let button = item(key, name, symbol, Look::Quiet, enabled);
         match enabled {
-            true => button.on_press(move |state: &mut S, tx: &mut Tx| state.borrow_mut().step(delta, tx)),
+            true => button.on_press(move |state: &mut S, tx: &mut Tx| state.borrow_mut().step(delta, tx.focus_visible(), tx)),
             false => button,
         }
     };
