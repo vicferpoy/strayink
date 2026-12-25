@@ -101,7 +101,7 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - Fade the title as the end screws pass 43…61 below the tools. Fade captions and scrubber over the final 12.5% of drawer depth. Use smoothstep u²(3−2u) on clamped progress.
 - Keep the two end screws, hinged pegs, 3 paper rims, original proportions, 26 gaps and level time captions, to the second: several snapshots are often taken in a minute. Center short runs. Empty shows the bare rope and “Tap Snapshot on your device.”
 - Oldest left, newest right. Open at the newest. Continuous bounded travel, no pages or wrap. Show a bottom scrollbar on overflow. Home and End jump, arrows move one.
-- Fine hover or keyboard focus straightens and enlarges to 107.5% in 150, exposing Copy and Save as…. Tap opens a fit viewer. Keep Delete there.
+- Fine hover or keyboard focus straightens and enlarges to 107.5% in 150, exposing Copy, Save as… and Delete snapshot. Three 34-wide buttons with 3 between fit the narrowest print. Tap the paper to open a fit viewer.
 - Confirm Clear all inline. Undo restores one deletion or the cleared set. Preserve the reader’s place when a snapshot arrives away from the end.
 - Escape returns from viewer, cancels confirmation, then retracts the line. Outside press retracts. Leaving with the pointer alone does nothing.
 - Shift+Delete asks to clear all, and again clears. Enter and Escape cancel, as the highlighted Cancel says. Undo lasts until the line closes.
@@ -119,7 +119,7 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 7. For i = 1…15 update v[i] += h(10800(y[i−1]+y[i+1]−2y[i])+load[i]−17v[i]) − .2Y. Only then advance all y[i] += hv[i]. Interpolate y and velocity W at each peg. Anchor velocity samples for W are zero.
 8. Pivot 9 above the paper. Rest angle b in degrees cycles through −2.1, 1.9, −1.3, 1.5, −1.8, 2.2, −1.1, 1.7. Convert to radians.
 9. Angular velocity ω += h(−235 sin(a)/m −11ω + clamp(.042X, ±22) + .72Wb). Add sign(b) × 1.35 on arrival, × .43 on hover entry. Clamp a + hω to ±.17 and store as a. Draw at b+a.
-10. Removing a print unloads its knots. New input restarts the sleep clock. Keep all visible targets usable during travel. Suppress hover enlargement while dropping or scrolling.
+10. Delete immediately unloads the knots. Slip the paper 36 below its peg and fade the slot as the row closes, using (304.6,29.7) for both. Fade in the empty hint as the last print leaves. Undo reverses the fall and opens the gap. New input restarts the sleep clock. Keep all visible targets usable during travel. Suppress hover enlargement while dropping or scrolling.
 11. After at least 130 quiet steps open, 56 retracting or 54 for the bar alone, wait for width error under .125 and settle exactly. Set angular offsets and velocities to zero. Set scroll to target. With ends at zero, solve the static difference equation by starting slope Σ(load[i] × (16−i))/(16×10800), subtracting load[i]/10800 after each knot. Stop requesting frames.
 12. Reduced motion uses this same exact equilibrium immediately. Direct manipulation follows the pointer. No inertial tail.
 

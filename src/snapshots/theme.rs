@@ -64,6 +64,8 @@ pub const PIVOT: f32 = 9.0;
 /// How the prints rest, in degrees, and their pegs.
 pub const TILT: [f32; 8] = [-2.1, 1.9, -1.3, 1.5, -1.8, 2.2, -1.1, 1.7];
 pub const PEG_TILT: [f32; 4] = [-6.0, 5.0, -4.0, 6.0];
+/// How far the paper slips below its peg on deletion.
+pub const FALL: f32 = 36.0;
 /// How much a print under the pointer grows.
 pub const LIFT: f32 = 1.075;
 /// How fast a print is knocked, in radians per second: as it arrives, and as the pointer comes over

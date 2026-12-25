@@ -142,8 +142,10 @@ Rules that are easy to break:
   in a worker: on the page's own thread the browser encodes in idle time, and a busy page waits seconds.
 - **Copy and Snapshot never change the drawing.** People take several while they draw, and clear it
   themselves.
-- **The clothesline is a piece that another view embeds**, and the bar is the one that does.
-  `Clothesline` holds its state; the view around it implements `Embeds` and gives it a `Host`.
+- **The clothesline is a piece that another view embeds**, in the window and in the bar.
+  `Clothesline` holds its state. The view around it implements `Embeds` and gives it a `Host`.
+  Delete on a print uses the same `remove` as the keyboard. A departing print takes no input and
+  puts no weight on the cord. Keep its motion until rest so Undo can reverse it.
 - **The line is moved like the bar is.** The bar's `Motion` gives it the same fixed steps, `rope.rs`
   says where everything is, and `Clothesline::publish` sets `Live` values once per frame. `rope.rs`
   has no clock and no UI. The step never grows: the cord is close to the fastest thing it can follow.

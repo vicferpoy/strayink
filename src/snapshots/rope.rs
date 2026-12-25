@@ -52,6 +52,8 @@ pub struct Pose {
     pub drop: f32,
     /// How far it is swung from its resting angle.
     pub swing: f32,
+    /// From on the peg to gone.
+    pub fall: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -64,12 +66,15 @@ struct Hung {
     /// How far it still is from its new place along the row.
     shift: Spring,
     lifted: bool,
+    fall: Spring,
 }
 
 pub struct Rope {
     /// The width of the line.
     width: f32,
     prints: Vec<Hung>,
+    /// Still in sight, but no longer weighing on the cord.
+    leaving: Vec<Hung>,
     /// Whether the line is coming down or down, rather than going away.
     down: bool,
     /// The height of both ends.
@@ -95,6 +100,7 @@ impl Default for Rope {
         Self {
             width: 1_000.0,
             prints: Vec::new(),
+            leaving: Vec::new(),
             down: false,
             ends: Spring::rest(AWAY),
             heights: [AWAY; KNOTS],
@@ -121,8 +127,12 @@ impl Rope {
         let mut beside = Spring::default();
         self.prints = prints
             .map(|print| {
-                let hung = match old.iter().find(|hung| hung.print.id == print.id) {
-                    Some(&hung) => {
+                let previous = old.iter().find(|hung| hung.print.id == print.id).copied().or_else(|| {
+                    let index = self.leaving.iter().position(|hung| hung.print.id == print.id)?;
+                    Some(self.leaving.remove(index))
+                });
+                let hung = match previous {
+                    Some(hung) => {
                         let mut shift = hung.shift;
                         shift.shift(hung.print.left - print.left);
                         Hung { print, shift, ..hung }
@@ -132,7 +142,7 @@ impl Rope {
                         // it, while the row is still making room.
                         let arriving = newest.is_some_and(|newest| print.id > newest);
                         let shift = if arriving { beside } else { Spring::default() };
-                        Hung { print, swing: 0.0, swung: 0.0, speed: 0.0, shift, lifted: false }
+                        Hung { print, swing: 0.0, swung: 0.0, speed: 0.0, shift, lifted: false, fall: Spring::default() }
                     }
                 };
                 beside = hung.shift;
@@ -141,6 +151,20 @@ impl Rope {
             .collect();
         (self.width, self.max) = (width, max);
         self.goal = self.goal.min(max);
+    }
+
+    /// Release the load now. Keep the peg and its paper together in the view until the fade ends.
+    pub fn detach(&mut self, index: usize) {
+        self.leaving.push(self.prints.remove(index));
+    }
+
+    pub fn leaving(&self) -> impl Iterator<Item = (u64, Pose)> + '_ {
+        self.leaving.iter().map(|hung| (hung.print.id, self.shown(hung)))
+    }
+
+    /// After a completed deletion there is no fall left to reverse.
+    pub fn restore(&mut self, index: usize) {
+        self.prints[index].fall = Spring::rest(1.0);
     }
 
     /// Lets the line come down, or sends it away.
@@ -232,12 +256,16 @@ impl Rope {
 
     /// Where the print `index` of the row shows.
     pub fn pose(&self, index: usize) -> Pose {
-        let hung = &self.prints[index];
+        self.shown(&self.prints[index])
+    }
+
+    fn shown(&self, hung: &Hung) -> Pose {
         let left = hung.print.left + hung.shift.shown(self.blend) - self.scroll();
         let (knot, along) = self.under(left, hung.print.width);
         let knots = self.knots();
         let drop = mix(knots[knot], knots[knot + 1], along);
-        Pose { left, drop, swing: mix(hung.swung, hung.swing, self.blend) }
+        let fall = hung.fall.shown(self.blend).clamp(0.0, 1.0);
+        Pose { left, drop, swing: mix(hung.swung, hung.swing, self.blend), fall }
     }
 
     fn left(&self, hung: &Hung) -> f32 {
@@ -280,6 +308,12 @@ impl Rope {
         let run = (self.goal - self.scroll) * (1.0 - (-STEP / SCROLL).exp());
         self.scroll += run;
         for hung in &mut self.prints {
+            hung.fall.step(0.0, REFLOW);
+            hung.shift.step(0.0, REFLOW);
+            hung.swung = hung.swing;
+        }
+        for hung in &mut self.leaving {
+            hung.fall.step(1.0, REFLOW);
             hung.shift.step(0.0, REFLOW);
             hung.swung = hung.swing;
         }
@@ -323,7 +357,9 @@ impl Rope {
     pub fn settle(&mut self) {
         self.pushed = [0.0; 2];
         self.scroll = self.goal;
+        self.leaving.clear();
         for hung in &mut self.prints {
+            hung.fall = Spring::default();
             (hung.swing, hung.swung, hung.speed, hung.shift) = (0.0, 0.0, 0.0, Spring::default());
         }
         self.speeds = [0.0; KNOTS];
