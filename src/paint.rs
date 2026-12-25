@@ -441,7 +441,16 @@ fn emit(mut shape: Shape, layer: &Layer, color: Color) -> Shape {
             &Area::Disc(center, radius) => {
                 shape = shape.segment(center, center, 2.0 * radius, LineCap::Round, color);
             }
-            &Area::Quad([a, b, c, d]) => triangles.extend([a, b, c, a, c, d]),
+            // A tip without width leaves one of the two triangles flat, and Rune would still draw
+            // a speck of antialiasing for it.
+            &Area::Quad([a, b, c, d]) => {
+                if b != c {
+                    triangles.extend([a, b, c]);
+                }
+                if a != d {
+                    triangles.extend([a, c, d]);
+                }
+            }
             Area::Polygon(points) => shape = shape.fill(points.clone(), color),
         }
     }
