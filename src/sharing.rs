@@ -40,6 +40,14 @@ impl Status {
             Status::Idle | Status::Lost(_) => None,
         }
     }
+
+    /// Whether a shared window is still where it was last seen.
+    pub fn in_place(&self) -> bool {
+        match self {
+            Status::Sharing(Shared { source: source @ Source::Window(_), area, .. }) => source.locate() == Some(*area),
+            _ => true,
+        }
+    }
 }
 
 struct Screens {

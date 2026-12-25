@@ -150,8 +150,10 @@ struct Cropper<'a> {
     display: u32,
     /// The latest picture of the whole display.
     full: Option<Arc<Picture>>,
-    /// The part of it that was published last.
-    published: Rect,
+    /// The part of it that was published, if it was.
+    published: Option<Rect>,
+    /// The part to show at the last idle check.
+    checked: Option<Rect>,
 }
 
 impl Cropper<'_> {
@@ -163,20 +165,30 @@ impl Cropper<'_> {
 
     fn show(&mut self, picture: Picture) {
         self.full = Some(Arc::new(picture));
+        self.published = None;
         self.publish();
     }
 
-    /// Shows the new part right away, even if the screen is still.
+    /// Shows what is still missing or has changed place, even if the screen is still. A change of
+    /// place waits for a second check: a picture taken before it would show what was behind, and
+    /// the one that shows it may still be on its way.
     fn follow(&mut self) {
-        if self.rect().is_some_and(|rect| rect != self.published) {
+        let rect = self.rect();
+        let settled = std::mem::replace(&mut self.checked, rect) == rect;
+        if settled && rect != self.published {
             self.publish();
         }
     }
 
+    /// Waits while a shared window is not where it was last seen, as its place shows what is behind.
     fn publish(&mut self) {
         let (Some(rect), Some(full)) = (self.rect(), &self.full) else { return };
+        let status = self.status.borrow().clone();
+        if !status.in_place() {
+            return;
+        }
         self.publisher.send_replace(Some(full.cropped(rect)));
-        self.published = rect;
+        self.published = Some(rect);
     }
 }
 
@@ -199,12 +211,13 @@ impl Screen {
                 if runtime.block_on(status.wait_for(|status| status.area().is_some())).is_err() {
                     break;
                 }
-                if let Err(error) = record(&publisher, &tablets, &status) {
+                let recorded = record(&publisher, &tablets, &status);
+                // An old picture must not outlast the recording.
+                publisher.send_replace(None);
+                if let Err(error) = recorded {
                     eprintln!("screen recording stopped, retrying: {error}");
                     std::thread::sleep(RETRY_DELAY);
                 }
-                // The next tablet shouldn't start with an old picture of the screen.
-                publisher.send_replace(None);
             }
         });
         Self { pictures }
@@ -241,7 +254,7 @@ fn record(
 ) -> Result<()> {
     let Some(area) = status.borrow().area() else { return Ok(()) };
     let monitor = monitor(area.display)?;
-    let mut cropper = Cropper { publisher, status, display: area.display, full: None, published: area.rect };
+    let mut cropper = Cropper { publisher, status, display: area.display, full: None, published: None, checked: None };
     if HIDE_OVERLAY {
         // Windows only records changes, so a still screen needs a first picture of its own. On
         // macOS it would show the ink, and the recording starts with a picture anyway.

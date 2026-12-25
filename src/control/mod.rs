@@ -233,7 +233,8 @@ pub fn app() -> App<State> {
         min_size: Some(MIN_SIZE),
         ..AppSpec::without_init("Inkpane", SIZE, view)
     };
-    App::new(spec)
+    // It has thumbnails of everything there is to share, which a shared display would show.
+    App::new(spec).exclude_from_capture(crate::screen::HIDE_OVERLAY)
 }
 
 fn view(state: &State, cx: &mut Cx<State>) -> El {
