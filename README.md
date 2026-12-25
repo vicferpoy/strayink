@@ -13,9 +13,11 @@ computer's screen live to draw on.
   shows what is shared, and can be switched off. A window is followed as it moves and changes size,
   and whatever covers it is shared too.
 - Eight brushes with their own thickness and opacity, from a pressure-sensitive pen to a
-  highlighter, fifteen shapes with outline, tint or solid fills, and a stroke eraser. Fingers never
-  draw, so the palm can rest.
-- Write a note with the tablet's keyboard, dictation or pen handwriting, in a size from 12 to 96
+  highlighter, fifteen shapes with outline, tint or solid fills, and a stroke eraser.
+- Without a pen, one finger draws. From the first time the page sees a pen, fingers only move the
+  view, so the palm can rest, and the device remembers it. "Draw with finger" in the "More" panel
+  brings finger drawing back.
+- Write a note with the device's keyboard, dictation or pen handwriting, in a size from 12 to 96
   points, then tap where it goes. Long lines wrap to stay on the shared screen. It is one more stroke:
   erased, undone and copied like the others.
 - Hold the pen still before lifting it to make a rectangle or ellipse as wide as it is tall, or to
@@ -23,6 +25,9 @@ computer's screen live to draw on.
 - A grid of 165 tones, the latest colors used, any other one, or one picked from the shared screen.
 - The toolbar folds away, and its drawing tools can move to the other side for the left hand. With a
   keyboard: `Ctrl+Z` undoes, `Ctrl+Shift+Z` redoes and `0` shows the whole screen.
+- It works on a phone too, held either way: the toolbar is smaller, its panels open from the bottom
+  and folding moves into the "More" panel. On a narrow one full screen does too, and copying while
+  zoomed in.
 - Pinch with two fingers to zoom in up to 800% and draw on small details. Tap the percentage to
   see the whole screen again. With a mouse or trackpad, hold `Ctrl` and use the wheel.
 - The drawing lives on the computer. Every tablet shows the same one, and undoing, redoing or

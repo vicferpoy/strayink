@@ -48,13 +48,13 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 | Piece | Rules |
 |---|---|
 | Tabs | Plain nouns, 32 apart, 44 high. Underline the measured label with a gently tapered 4 px stroke. One selected tab in the focus order. Arrows wrap, Home and End reach the extremes. |
-| Switch | Entire 56 high row acts. Track 40 × 22, radius 6. Dark 16 × 16 thumb inset 3. Off on left over #858A91, on at right over paper. On press widen inward 5. On release travel 18. Cancel restores the starting side. |
+| Switch | The entire row acts, 56 high, or 48 among the rows of More. Track 40 × 22, radius 6. Dark 16 × 16 thumb inset 3. Off on left over #858A91, on at right over paper. On press widen inward 5. On release travel 18. Cancel restores the starting side. |
 | Icon button | Transparent at rest, raised on fine hover, contract on press. Give every icon a verb or noun as its accessible name. Disabled 36%, skip in navigation. |
 | Selection | One light tool face. Within a panel use one raised field and a 1.6 paper keyline. Current ink has a 2 ring and 3 gap. Source selection gets two opposite corners and a check. |
 | Focus | Keyboard ring 2, offset 3 outside, inset 3 in a dense toolbar. Reverse on pale controls. Independent of selection. Return to the opener on dismissal. |
 | Hint | After 480 ms stationary hover or visible keyboard focus. 13 on paper, 6 × 10 padding, gap 7. Flip at edges. Cancel on leave, press, typing or scroll. Never require hover to discover a critical consequence. |
 | Menu | One floating surface, padding 6, rows at least 36 or 48 on tablet. Separate destructive items. Arrows, Enter, Escape. Outside press passes through. |
-| Panel | One at a time, no scrim. Anchor to opener center and clamp to toolbar then safe viewport. Gap 9, padding 14. Scroll only if needed. Opener, outside contact or Escape closes. |
+| Panel | One at a time, no scrim. Anchor to opener center and clamp to toolbar then safe viewport. Gap 9, padding 14. Scroll only if needed. Opener, outside contact or Escape closes. On a phone it is a sheet at the bottom instead. |
 | Slider | 44 high target, 4 track, 13 × 20 paper handle. Fill up to the handle. Show value and unit at the end. Drag follows input exactly. Arrows step by one. |
 | Notice | One plain rectangle, radius 7, 10 × 16 padding, centered 18 above safe bottom. Replace, never queue. 2.5 s, hidden ink 1.8 s. A sampling instruction lasts until used or canceled. Announce politely. |
 
@@ -138,18 +138,24 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 - Fold to active tool and color, Undo and visibility. Keep zoom reset when zoomed. Never resize the picture for a panel.
 - Keep ink on every tablet when hidden on the computer. Strike out the monitor’s stroke, use amber and briefly say “Ink hidden on computer”.
 - Brushes 386 wide, Shapes 368, Color 862, Text 348, More 312. The opener provides the title. Keep brush names beside real stroke samples.
-- Color is one surface. 15 × 11 contiguous cells, 44 square at full size. Keep the 11-tone neutral axis at right and a continuous saturation/value field beside it. Hue below the field. Put selected color, hex entry, six recent inks and sampler on one baseline.
+- Color is one surface. 15 × 11 contiguous cells, 44 square at full size, 7 × 6 on a phone. Keep the 11-tone neutral axis at right and a continuous saturation/value field beside it. Hue below the field. Put selected color, hex entry, six recent inks and sampler on one baseline.
 - OKLCH hue columns 23, 46, 71, 97, 125, 151, 179, 202, 229, 254, 279, 306, 330, 350°. Lightness .955, .892, .829, .762, .691, .628, .55, .47, .384, .292, .212. Maximize sRGB chroma up to .245. Override row 6 column 1 with #E5484D.
 - Neutral sRGB bytes 255, 226, 200, 174, 151, 129, 106, 84, 63, 39, 0. Keep distinct light and dark edges around selection.
 - Tap or scrub with a captured pointer. Put a 66 wide sample away from the finger. Apply continuously, restore on cancellation. Arrows step. Enter accepts. Only drawing moves a color into recents. Three other recent inks stay in the wide toolbar.
 - Snap switches on square, circle and 45° constraints. Keep “Or hold still at the end.” Point sampling reads the clean image.
 - Copy and Snapshot keep the ink, so people can record a drawing step by step. Clearing is theirs. Update the count in place.
-- More holds the mark, latency, handedness and full screen. A usable toolbar implies connection.
+- More holds the mark, latency, handedness, full screen and, once a pen has been seen, the Draw with finger switch. A usable toolbar implies connection.
+- On a phone, narrow or as short as one on its side, use two rows upright; on its side, one from 700 wide and two below. Undo and redo join the actions. Clear ink stands past their divider, with the capture actions, so a tap that misses Redo doesn’t clear. Collapse moves to More. Below 360 wide, the actions go under a rule below Undo, Redo and More, and on the narrowest phones tools and colors take a line each. Below 400 wide, and from 700 to 719 on its side, Full screen moves to More too, and Copy while the zoom button takes its place. Elsewhere More has Full screen only while zoom takes its place. Panels rise from the bottom, and the color grid has cells of about 44.
 - On loss, disable input, dismiss panels and dim the last frame. Show the broken tablet, “Reconnecting…” and the recovery instruction. An expired QR needs a new scan.
 - A note wraps where it is placed, at 32 em at most, and moves only as far as it takes to stay on the
   shared screen. However its panel closes, except with Cancel, the next pen tap places it. A pen on the
-  picture with the panel open only closes it. A note lost with the connection returns to the field.
-- A pen contact removes panels, notices and their animations before sample zero. Fingers on the picture only move the view.
+  picture with the panel open only closes it. A finger that draws does the same, and places it on
+  lifting after a tap of under half a second, never with a pinch. A note lost with the connection returns to the field. On a
+  phone too the panel stays in the upper half, where the keyboard doesn’t reach. On its side it has two
+  rows: the field, then its size and the buttons.
+- A pen contact removes panels, notices and their animations before sample zero.
+- Until the device has shown a pen, one finger draws and two move the view. A finger’s tap that closes a panel draws nothing. From the first pen event, fingers only move the view, unless Draw with finger is on. A thumb resting beside the picture takes no part.
+- Above a finger that drags a shape or samples a color, show what it hides. Near the top, put it beside the finger.
 
 ## Motion
 
@@ -164,7 +170,7 @@ For elapsed t seconds, displacement d = x − target and b = v + ωd, use x′ =
 | Source | Move one image at ω 28. Fade siblings out 125, details in 200 and setup in 240 Settle. | Return from the visible rectangle. Drop a vanished source immediately. |
 | Connection | Window recedes 16 up to .97 in 160. Folded bar descends 14 in 260 Settle. | A reopen cancels the hide. A lost device swaps the monitor for the broken rim. |
 | Bar | Use the open fraction and direct movement above. Keep one body. | Reverse at the current width and velocity. Maintain pointer capture. |
-| Panel or menu | Scale .94 to 1 from the trigger, descend from 8 above, 220 Settle. Opacity 140. Exit 125. Menu alone travels 7 in 180. | Reverse from current transform. New trigger owns input immediately. Pen closes instantly. |
+| Panel or menu | Scale .94 to 1 from the trigger, descend from 8 above, or rise from 8 below as a phone’s sheet, 220 Settle. Opacity 140. Exit 125. Menu alone travels 7 in 180. | Reverse from current transform. New trigger owns input immediately. Pen closes instantly. |
 | Tool feedback | Ink icon 0.7 to 1 in 160. Caret turns 180° in 180. Toolbar descends 5 in 180 with type at full width. | Replace on input. Never animate the live picture. |
 | Drawer, rope, peg and scroll | Integrate together using Mechanics. | Carry the current positions and velocities into the next input. |
 | Color | Direct under pointer, no easing. | Cancel restores prior ink. A pen on the picture dismisses instantly. |

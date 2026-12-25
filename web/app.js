@@ -15,6 +15,25 @@ const MAX_ZOOM = 8;
 const SNAP_ZOOM = 1.05;
 /** Touches this soon after the pen was seen are taken for the palm of the hand holding it. */
 const PALM_GRACE_MS = 500;
+/** Where the page remembers that this device has a pen: "finger" if a finger is to draw all the same. */
+const PEN_DEVICE = "strayink.pen";
+/** A finger's stroke shows once it has gone this far, or lifted: a pinch that starts leaves no mark. */
+const FINGER_SLOP_PX = 8;
+/** A finger that stays this long rests on the picture, and places no note when it lifts. */
+const TAP_MS = 500;
+/**
+ * A second finger turns a stroke into a pinch while the stroke is younger than this or has gone less
+ * far than this. Past both, it was meant: a hand that rests or a thumb that strays must not take it.
+ * Time alone would lose a long line drawn quickly, and distance alone would leave no way to zoom after
+ * resting one finger.
+ */
+const PINCH_MS = 300;
+const PINCH_PX = 24;
+/** Size of what shows above a finger, the space between them, and how much it magnifies. */
+const SAMPLE_PX = 66;
+const LOUPE_PX = 96;
+const LOUPE_GAP = 40;
+const LOUPE_ZOOM = 2;
 /** With more points than this in the drawing, a gesture moves the traced layer instead. */
 const MAX_LIVE_POINTS = 5000;
 const WHEEL_SETTLE_MS = 150;
@@ -69,7 +88,7 @@ let shownOnComputer = true;
 let socket = null;
 /** Median round trip to the computer in milliseconds, once it is known. */
 let latency = null;
-/** What the pen that is down is doing: drawing a stroke or erasing. */
+/** What the pen, the mouse or the drawing finger that is down is doing: drawing, erasing or sampling. */
 let pen = null;
 let previewRequest = 0;
 /** How many snapshots the computer has taken since it started. */
@@ -162,6 +181,7 @@ function present(box = null) {
     if (current) drawLayer(live, sketched.area);
   });
   visible.drawImage(composed.canvas, ...part, ...part);
+  if (pen?.loupe) magnify();
 }
 
 /**
@@ -516,8 +536,8 @@ function snapshotTaken(saved) {
 
 /** Takes the colour of the next point of the screen the pen touches, if it is wanted. */
 let sampler = null;
-/** Whether the pen came down to write a text, which the panel asks for once it lifts. */
-let writing = false;
+/** The kind of pointer that is asking to write a text, for which the panel opens once it lifts. */
+let writing = null;
 /** Whether the font of texts has loaded, to measure them with. */
 let lettered = false;
 /**
@@ -527,13 +547,37 @@ let lettered = false;
 let unheard = [];
 
 const clamp = (value) => Math.min(Math.max(value, 0), 1);
-// Fingers never draw, so a resting palm is harmless.
+// A mouse counts as a pen.
 const isPen = (event) => event.pointerType !== "touch";
+
+/**
+ * Until a pen shows up, one finger draws. From then on fingers only move the view, unless drawing
+ * with one is chosen in "More".
+ */
+let penDevice = false;
+let fingerChosen = false;
+try {
+  const kept = localStorage.getItem(PEN_DEVICE);
+  penDevice = kept !== null;
+  fingerChosen = kept === "finger";
+} catch {
+  // Blocked storage: the pen is noticed again on the next visit.
+}
+const fingerDraws = () => !penDevice || fingerChosen;
+
+function rememberPen() {
+  try {
+    localStorage.setItem(PEN_DEVICE, fingerChosen ? "finger" : "1");
+  } catch {
+    // Blocked or full storage keeps it for this visit only.
+  }
+}
 
 // Rounded as the computer rounds them, so that both agree on whether two corners are the same.
 function toSample(event) {
   const [x, y] = onArea(onCanvas(event));
-  return [clamp(x), clamp(y), event.pressure].map(Math.fround);
+  // A finger has no pressure, and what browsers report for it varies. Brushes get their middle width.
+  return [clamp(x), clamp(y), isPen(event) ? event.pressure : 0.5].map(Math.fround);
 }
 
 /** Whether the pointer is over the screen and not over the bars around it. */
@@ -556,6 +600,46 @@ function colorAt([x, y]) {
 /** The strokes the pen touches between two samples, from bottom to top. */
 const crossed = (from, to) => shown().filter((stroke) => hits(stroke, from, to, screen));
 
+const loupe = byId("loupe").getContext("2d");
+
+/** Shows the loupe above a finger. With no room there it goes beside it, as the hand is below. */
+function placeLoupe({ clientX, clientY }, size) {
+  const element = loupe.canvas;
+  const pixels = Math.round(size * devicePixelRatio);
+  if (element.hidden || element.width !== pixels) {
+    element.hidden = false;
+    element.width = element.height = pixels;
+    element.style.width = element.style.height = `${size}px`;
+  }
+  const above = clientY - LOUPE_GAP - size;
+  const beside = clientX < innerWidth / 2 ? clientX + LOUPE_GAP : clientX - LOUPE_GAP - size;
+  const left = Math.min(Math.max(above < 4 ? beside : clientX - size / 2, 4), innerWidth - size - 4);
+  element.style.translate = `${left}px ${Math.max(above, 4)}px`;
+}
+
+/** Fills the loupe with the picture around the end of the shape under the finger. */
+function magnify() {
+  const end = current?.points.at(-1);
+  if (!end) return;
+  const { width } = loupe.canvas;
+  const side = width / LOUPE_ZOOM;
+  loupe.fillStyle = surround;
+  loupe.fillRect(0, 0, width, width);
+  loupe.drawImage(
+    composed.canvas,
+    area.left + end[0] * area.width - side / 2, area.top + end[1] * area.height - side / 2, side, side,
+    0, 0, width, width,
+  );
+}
+
+/** Shows the color under a finger that is picking one. */
+function probe(event) {
+  pen.color = colorAt(toSample(event));
+  placeLoupe(event, SAMPLE_PX);
+  loupe.fillStyle = `#${pen.color.toString(16).padStart(6, "0")}`;
+  loupe.fillRect(0, 0, loupe.canvas.width, loupe.canvas.height);
+}
+
 /** Hides the strokes under the eraser, which the computer removes when the pen lifts. */
 function erase(touched) {
   for (const stroke of touched) {
@@ -567,7 +651,7 @@ function erase(touched) {
 /** Erases all it crosses on the way to `event`, once the pen has moved from where it came down. */
 function sweep(event) {
   const [x, y] = pen.contact;
-  pen.swept ||= Math.hypot(event.clientX - x, event.clientY - y) > TREMBLE_PX;
+  pen.swept ||= Math.hypot(event.clientX - x, event.clientY - y) > (pen.dismissing ? FINGER_SLOP_PX : TREMBLE_PX);
   if (!pen.swept) return;
   const to = toSample(event);
   erase(crossed(pen.at, to));
@@ -623,15 +707,59 @@ function snap() {
   reshape();
 }
 
-canvas.addEventListener("pointerdown", (event) => {
-  if (!isPen(event) || !socket) return;
-  dropTouches();
-  // Read before the toolbar changes anything, or reading would wait for the styles to be worked out.
-  const sample = isOnScreen(event) ? toSample(event) : null;
-  const closed = toolbar.contact();
-  writing = false;
-  // A second pen is ignored.
-  if (pen || !sample) return;
+/**
+ * What a tap with the text tool does: places the note, or asks for one if there is none. `closed` is
+ * the panel the tap has just closed, as `toolbar.contact` says it.
+ */
+function tapText({ color, size, text }, sample, closed, pointerType) {
+  // Without a text there is nothing to place. A tap that only closed a panel asks for none.
+  if (!text) {
+    writing = closed ? null : pointerType;
+    return;
+  }
+  // The pen that closes the note's panel places nothing: a stroke of handwriting can start just outside
+  // the field. Nor can a note be measured before its font has loaded.
+  if (closed === "note" || !lettered) return;
+  if (tooLong(text)) {
+    toolbar.notify("500 characters max");
+    return;
+  }
+  const note = layOut(text, size, sample.slice(0, 2), screen);
+  if (!note) {
+    toolbar.notify("Doesn't fit here.");
+    return;
+  }
+  const id = Math.floor(Math.random() * 2 ** 53);
+  issue({ type: "text", id, color, size, ...note });
+  unheard.push({ id, text, placed: performance.now() });
+  toolbar.placed();
+}
+
+/**
+ * Starts what a contact on the screen does: sampling a color, writing, erasing or a stroke. `closed`
+ * is the panel it has just closed, if any: a finger that closed one only acts once it moves.
+ */
+function press(event, sample, closed = null) {
+  const finger = !isPen(event);
+  const dismissing = finger && Boolean(closed);
+  const down = {
+    pointer: event.pointerId,
+    finger,
+    dismissing,
+    contact: [event.clientX, event.clientY],
+    since: performance.now(),
+    /** The farthest a finger has gone from where it came down, and where it is on the canvas. */
+    reach: 0,
+    // Only for a finger: reading it costs a pen time on every contact.
+    last: finger ? onCanvas(event) : null,
+  };
+  if (sampler && finger) {
+    // Its own finger hides the point, so the color shows above it and is taken on lifting.
+    canvas.setPointerCapture(event.pointerId);
+    pen = { ...down, sampling: true };
+    probe(event);
+    return;
+  }
   if (sampler) {
     sampler(colorAt(sample));
     sampler = null;
@@ -639,76 +767,135 @@ canvas.addEventListener("pointerdown", (event) => {
   }
   const style = toolbar.style();
   if (style.tool === "text") {
-    const { color, size, text } = style;
-    // Without a text there is nothing to place. A tap that only closed a panel asks for none.
-    if (!text) {
-      writing = !closed;
+    if (!finger) {
+      tapText(style, sample, closed, event.pointerType);
       return;
     }
-    // The pen that closes the note's panel places nothing: a stroke of handwriting can start just outside
-    // the field. Nor can a note be measured before its font has loaded.
-    if (closed === "note" || !lettered) return;
-    if (tooLong(text)) {
-      toolbar.notify("Too long. 500 characters at most.");
-      return;
-    }
-    const note = layOut(text, size, sample.slice(0, 2), screen);
-    if (!note) {
-      toolbar.notify("Doesn't fit here.");
-      return;
-    }
-    const id = Math.floor(Math.random() * 2 ** 53);
-    issue({ type: "text", id, color, size, ...note });
-    unheard.push({ id, text, placed: performance.now() });
-    toolbar.placed();
+    // A finger acts on lifting, as it may be half of a pinch.
+    canvas.setPointerCapture(event.pointerId);
+    pen = { ...down, tap: { style, sample } };
     return;
   }
   canvas.setPointerCapture(event.pointerId);
   if (style.tool === "eraser") {
-    pen = { pointer: event.pointerId, erased: new Set(), at: sample, contact: [event.clientX, event.clientY], swept: false };
+    pen = { ...down, erased: new Set(), at: sample, swept: false };
     // A tap takes only the stroke in front of those under it.
-    erase(crossed(sample, sample).slice(-1));
+    if (!dismissing) erase(crossed(sample, sample).slice(-1));
     return;
   }
   const id = Math.floor(Math.random() * 2 ** 53);
-  pen = { pointer: event.pointerId, id, start: sample, end: sample, contact: [event.clientX, event.clientY] };
+  pen = { ...down, id, style, start: sample, end: sample };
+  // A finger's samples are held back at first, here and on the computer: it may be half of a pinch.
+  if (finger) {
+    pen.held = [sample];
+    return;
+  }
   send({ type: "hover", at: null });
-  issue({ type: "begin", id, ...style });
-  issue({ type: "points", points: [sample] });
+  begin([sample]);
+}
+
+/** Starts the stroke of the contact with its first samples. */
+function begin(points) {
+  pen.held = null;
+  issue({ type: "begin", id: pen.id, ...pen.style });
+  issue({ type: "points", points });
+  pen.loupe = pen.finger && !isBrush(pen.style.tool);
+}
+
+canvas.addEventListener("pointerdown", (event) => {
+  if (!isPen(event) || !socket) return;
+  dropTouches();
+  // Read before the toolbar changes anything, or reading would wait for the styles to be worked out.
+  const sample = isOnScreen(event) ? toSample(event) : null;
+  const closed = toolbar.contact();
+  writing = null;
+  // A second pen is ignored.
+  if (pen || !sample) return;
+  press(event, sample, closed);
 });
 
 // Only a click, after the pen lifts, may bring up the keyboard.
 canvas.addEventListener("click", (event) => {
-  if (writing && isPen(event)) toolbar.write();
-  writing = false;
+  if (writing && writing === event.pointerType) toolbar.write();
+  writing = null;
+});
+// A finger that draws gets no click, see `touchstart` below. The end of its touch may too, and comes
+// after the browser has closed panels for the lift.
+// A stylus sends touches too, and its own click is still to come.
+canvas.addEventListener("touchend", () => {
+  if (writing !== "touch") return;
+  toolbar.write();
+  writing = null;
 });
 
 // `pointerrawupdate` skips the wait for the next frame, but only exists in secure contexts.
 const moveEvent = "onpointerrawupdate" in window ? "pointerrawupdate" : "pointermove";
 canvas.addEventListener(moveEvent, (event) => {
-  if (!isPen(event) || (pen && pen.pointer !== event.pointerId)) return;
+  // The finger that draws goes the way of the pen. Other fingers only move the view.
+  if (pen ? pen.pointer !== event.pointerId : !isPen(event)) return;
   const coalesced = event.getCoalescedEvents?.() ?? [];
   const events = coalesced.length ? coalesced : [event];
+  if (pen?.finger) {
+    const [x, y] = pen.contact;
+    pen.reach = Math.max(pen.reach, Math.hypot(event.clientX - x, event.clientY - y));
+    pen.last = onCanvas(event);
+    if (pen.sampling) return probe(event);
+    // Nothing follows the finger until it lifts.
+    if (pen.tap) return;
+    if (pen.held) {
+      pen.held.push(...events.map(toSample));
+      if (pen.reach <= FINGER_SLOP_PX) return;
+      const { held } = pen;
+      begin(held);
+      if (!isBrush(current.tool)) {
+        drag(event, held.at(-1));
+        placeLoupe(event, LOUPE_PX);
+      }
+      return;
+    }
+  }
   if (pen && !pen.erased && current?.id === pen.id) {
     if (isBrush(current.tool)) issue({ type: "points", points: events.map(toSample) });
-    else drag(event, toSample(events.at(-1)));
+    else {
+      drag(event, toSample(events.at(-1)));
+      if (pen.loupe) placeLoupe(event, LOUPE_PX);
+    }
     return;
   }
   if (pen?.erased) events.forEach(sweep);
-  send({ type: "hover", at: isOnScreen(event) ? toSample(event).slice(0, 2) : null });
+  // Only what can hover points at the computer's screen.
+  if (!pen?.finger) send({ type: "hover", at: isOnScreen(event) ? toSample(event).slice(0, 2) : null });
 });
 
 /** Forgets what the pen is doing. */
 function dropPen() {
   clearTimeout(pen?.timer);
   pen = null;
+  loupe.canvas.hidden = true;
 }
 
 /** Finishes what the pen is doing, or takes it back if the contact was `cancelled`. */
 function liftPen(cancelled = false) {
   if (!pen) return;
-  const { id, erased } = pen;
+  // A finger that lifted without moving leaves its dot, unless the tap was to close a panel. With a
+  // shape it is a tap, jitter and all.
+  if (pen.held && !cancelled && !pen.dismissing) begin(isBrush(pen.style.tool) ? pen.held : pen.held.slice(0, 1));
+  const { id, erased, sampling, color, tap, reach, since, dismissing } = pen;
   dropPen();
+  if (tap) {
+    // Only a tap: a finger that dragged or rested asks for nothing.
+    const tapped = reach <= FINGER_SLOP_PX && performance.now() - since < TAP_MS;
+    if (!cancelled && !dismissing && tapped) tapText(tap.style, tap.sample, null, "touch");
+    return;
+  }
+  if (sampling) {
+    // Cancelled, the sampler keeps waiting.
+    if (!cancelled) {
+      sampler?.(color);
+      sampler = null;
+    }
+    return;
+  }
   if (erased) {
     if (cancelled) redraw();
     else if (erased.size) issue({ type: "erase", ids: [...erased] });
@@ -729,13 +916,20 @@ for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
 canvas.addEventListener("pointerleave", (event) => {
   if (isPen(event)) send({ type: "hover", at: null });
 });
-// While the pen draws, a press on the dock would resize the canvas or lose the stroke. This also
-// stops the keyboard shortcuts that press its buttons.
+// While the pen or a finger draws, a press on the dock would resize the canvas or lose the stroke.
+// This also stops the keyboard shortcuts that press its buttons.
 addEventListener("click", (event) => {
   if (!pen) return;
   event.preventDefault();
   event.stopPropagation();
 }, true);
+// Or a quick stroke or swipe on the picture would become a fling, and the next tap would only stop
+// it. On the window, as on the canvas it fails after a panel closes. Not with a panel still open:
+// that is a finger that doesn't draw, and the browser closes the panel on its tap. Never for a pen's
+// own contact, which needs its click to write a text.
+addEventListener("touchstart", (event) => {
+  if (event.target === canvas && !penTouching && (pen || !toolbar.panelOpen())) event.preventDefault();
+}, { passive: false });
 // The S Pen side button opens a context menu.
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 
@@ -749,6 +943,11 @@ let pinch = null;
 let untouched = view;
 let penTouching = false;
 let penSeen = -Infinity;
+/**
+ * The fingers that landed beside the picture and haven't moved since: when and where each did. A
+ * thumb that only holds the device is one of them.
+ */
+const beside = new Map();
 
 /** The distance between the first two fingers and the point halfway. */
 function span() {
@@ -773,6 +972,7 @@ function release() {
 
 function dropTouches() {
   touches.clear();
+  beside.clear();
   pinch = null;
   release();
 }
@@ -786,23 +986,51 @@ for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"])
     penSeen = performance.now();
     if (type === "pointerdown") penTouching = true;
     else if (type === "pointerup" || type === "pointercancel") penTouching = false;
-    // A pen coming near while fingers move the view means they were the palm.
+    if (!penDevice) {
+      penDevice = true;
+      rememberPen();
+      // "More" gets the switch.
+      refresh();
+    }
+    // A pen coming near while fingers draw or move the view means they were the palm.
+    if (pen?.finger) liftPen(true);
     if (!touches.size) return;
     if (moving) setView(untouched);
     dropTouches();
   }, true);
 }
 
-// Whether a touch counts is decided as it lands, so a palm never turns into a finger later.
+// What a touch does is decided as it lands, so a palm never turns into a finger later.
 canvas.addEventListener("pointerdown", (event) => {
   if (isPen(event) || !socket || penTouching || performance.now() - penSeen < PALM_GRACE_MS) return;
+  const drawing = pen?.finger ? pen : null;
+  if (drawing) {
+    // A mark worth keeping goes on, and this finger does nothing. Sampling and a tap have none to keep.
+    if (!drawing.sampling && !drawing.tap && performance.now() - drawing.since > PINCH_MS && drawing.reach > PINCH_PX) return;
+    liftPen(true);
+  } else if (fingerDraws() && !pen && isOnScreen(event)
+      && [...touches.keys()].every((id) => performance.now() - beside.get(id)?.since > PINCH_MS)) {
+    // Nothing else is down but what has rested beside the picture, and that takes no part.
+    dropTouches();
+    // What lies over the canvas goes, as for the pen. But tapping outside is how a panel is closed,
+    // and nobody means to draw with that.
+    const sample = toSample(event);
+    writing = null;
+    press(event, sample, toolbar.touch());
+    return;
+  }
   if (!moving) untouched = view;
+  // The finger that was drawing is now the first of the pinch.
+  if (drawing) touches.set(drawing.pointer, drawing.last);
   touches.set(event.pointerId, onCanvas(event));
+  if (!isOnScreen(event)) beside.set(event.pointerId, { since: performance.now(), x: event.clientX, y: event.clientY });
   grip();
 });
 canvas.addEventListener("pointermove", (event) => {
   if (!touches.has(event.pointerId)) return;
   touches.set(event.pointerId, onCanvas(event));
+  const rest = beside.get(event.pointerId);
+  if (rest && Math.hypot(event.clientX - rest.x, event.clientY - rest.y) > FINGER_SLOP_PX) beside.delete(event.pointerId);
   if (!pinch) return;
   const [distance, middle] = span();
   zoomAround(pinch.anchor, middle, (pinch.scale * distance) / pinch.distance);
@@ -810,6 +1038,7 @@ canvas.addEventListener("pointermove", (event) => {
 for (const type of ["pointerup", "pointercancel"]) {
   canvas.addEventListener(type, (event) => {
     if (!touches.delete(event.pointerId)) return;
+    beside.delete(event.pointerId);
     grip();
     if (!pinch) release();
   });
@@ -845,6 +1074,11 @@ const actions = {
   },
   /** Gives `callback` the colour under the next contact of the pen; `null` gives up. */
   sample: (callback) => (sampler = callback),
+  setFingerDraws: (draws) => {
+    fingerChosen = draws;
+    rememberPen();
+    refresh();
+  },
 };
 
 const toolbar = createToolbar(actions);
@@ -861,6 +1095,8 @@ function refresh() {
     connected: document.body.dataset.state === "ready",
     latency,
     snapshots,
+    penDevice,
+    fingerChosen,
   });
 }
 
@@ -981,7 +1217,7 @@ function connect() {
         break;
       case "clear":
         // The computer may have received the start of this stroke after it cleared.
-        if (pen && current?.id === pen.id) send({ type: "cancel" });
+        if (pen?.id && current?.id === pen.id) send({ type: "cancel" });
         apply(message);
         break;
       case "share":
@@ -989,7 +1225,9 @@ function connect() {
         // What was under the pen and the fingers is not there any more, so their gestures end. A new
         // size keeps what the pen did; something else drops it.
         if (message.type === "screen") {
-          liftPen();
+          // A color half picked is not taken from a picture that changed under the finger, nor does a
+          // finger that has not moved yet leave a mark.
+          liftPen(Boolean(pen?.sampling || pen?.held || pen?.tap));
         } else {
           dropPen();
           // What a panel or a notice was about is gone.
