@@ -192,7 +192,7 @@ fn placeholder(index: usize, height: f32) -> El {
         .gap(10.0)
         .label("Loading")
         .child(style::thumbnail(None, &style::REFRESH, height))
-        .child(col().px(6.0).pb(4.0).h(38.0).gap(9.0).justify_center().child(bar(110.0)).child(bar(70.0)))
+        .child(col().px(6.0).pb(4.0).h(42.0).gap(9.0).justify_center().child(bar(110.0)).child(bar(70.0)))
 }
 
 fn empty(title: &str, detail: &str) -> El {
