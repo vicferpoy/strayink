@@ -180,8 +180,12 @@ pub fn install(
 ) -> App<State> {
     let handle = app.handle();
     let pickers = Pickers::new(&mut app, displays, handle.clone());
-    let sharing = control.sharing.clone();
-    app.on_displays(move |_, displays| sharing.set_displays(displays.to_vec())).init(move || State {
+    let (sharing, selectors) = (control.sharing.clone(), pickers.clone());
+    let follow = move |_: &rune::DisplayEvent, displays: &[rune::Display]| {
+        selectors.set_displays(displays);
+        sharing.set_displays(displays.to_vec());
+    };
+    app.on_displays(follow).init(move || State {
         control,
         handle,
         pickers,

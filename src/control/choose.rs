@@ -41,7 +41,7 @@ pub fn view(state: &State, width: f32) -> El {
             grid(state, state.displays.as_deref(), count as f32, 660.0 / count as f32 - 60.0, &style::DISPLAY)
         }
         Mode::Window => grid(state, state.windows.as_deref(), columns, 140.0, &style::WINDOW),
-        Mode::Region => col().grow(1.0).padding(4.0).child(region()),
+        Mode::Region => col().key("region").grow(1.0).padding(4.0).child(region()),
     };
 
     col()
@@ -50,6 +50,7 @@ pub fn view(state: &State, width: f32) -> El {
         .gap(14.0)
         .child(
             col()
+                .key("intro")
                 .px(4.0)
                 .gap(18.0)
                 .child(style::heading(
@@ -61,7 +62,7 @@ pub fn view(state: &State, width: f32) -> El {
                 .child(row().h(38.0).gap(12.0).items_center().child(modes).child(spacer()).children(refresh)),
         )
         .child(content)
-        .children(footer(state).map(|footer| footer.px(4.0)))
+        .children(footer(state).map(|footer| footer.key("footer").px(4.0)))
 }
 
 /// Says that what was shared is gone.
@@ -93,7 +94,7 @@ fn grid(state: &State, cards: Option<&[Card]>, columns: f32, height: f32, symbol
         None => vec![row_of(columns, (0..columns).map(|index| placeholder(index, height)))],
         Some([]) => {
             let empty = empty("No windows to share", "Open one, then refresh the list.");
-            return col().grow(1.0).padding(4.0).child(empty);
+            return col().key("empty").grow(1.0).padding(4.0).child(empty);
         }
         Some(cards) => cards
             .chunks(columns)
@@ -200,7 +201,6 @@ fn empty(title: &str, detail: &str) -> El {
 
 fn region() -> El {
     style::panel()
-        .key("region")
         .grow(1.0)
         .center()
         .gap(16.0)

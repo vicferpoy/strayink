@@ -44,7 +44,7 @@ keeps the tablet awake. Enable USB debugging on the tablet, then:
 adb reverse tcp:7420 tcp:7420
 ```
 
-Open the USB address the app shows under the QR code.
+Open the USB address the app shows next to the QR code.
 
 ## Screenshots and screen sharing on Windows
 

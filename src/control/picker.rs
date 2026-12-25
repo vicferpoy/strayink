@@ -64,11 +64,9 @@ impl Pickers {
             .iter()
             .enumerate()
             .map(|(index, display)| {
-                let [x, y, ..] = display.native_bounds();
-                let origin = (x as i32, y as i32);
+                let origin = origin(display);
                 origins.push(origin);
-                let scale = display.scale as f32;
-                let size = [display.size.0 as f32 / scale, display.size.1 as f32 / scale];
+                let (scale, size) = measure(display);
                 let picker = Picker {
                     index,
                     origin,
@@ -97,20 +95,44 @@ impl Pickers {
         Self { all, origins }
     }
 
-    /// Shows every picker, with `current` selected on its display.
+    /// Shows every picker, with `current` selected on its display. That one gets the keys, so that
+    /// they act on the selection; a press on another picker moves them there.
     pub fn open(&self, current: Option<Area>) {
-        for (index, (picker, origin)) in self.all.get().into_iter().flatten().zip(&self.origins).enumerate() {
-            let selection = current.filter(|area| area.origin == *origin).map(|area| area.points());
+        let selected = current.and_then(|area| self.origins.iter().position(|origin| *origin == area.origin));
+        for (index, picker) in self.all.get().into_iter().flatten().enumerate() {
+            let selection = current.filter(|_| selected == Some(index)).map(|area| area.points());
             picker.update(move |picker, _| {
                 picker.selection = selection;
                 picker.drag = None;
             });
             picker.show();
-            if index == 0 {
-                picker.request_keys();
+        }
+        if let Some(picker) = self.all.get().and_then(|all| all.get(selected.unwrap_or(0))) {
+            picker.request_keys();
+        }
+    }
+
+    /// Keeps up with displays that changed resolution or scale.
+    pub fn set_displays(&self, displays: &[rune::Display]) {
+        for (picker, at) in self.all.get().into_iter().flatten().zip(&self.origins) {
+            if let Some(display) = displays.iter().find(|display| origin(display) == *at) {
+                let (scale, size) = measure(display);
+                picker.update(move |picker, _| (picker.scale, picker.size) = (scale, size));
             }
         }
     }
+}
+
+/// Where a display starts on the desktop, as `source::Area` has it.
+fn origin(display: &rune::Display) -> (i32, i32) {
+    let [x, y, ..] = display.native_bounds();
+    (x as i32, y as i32)
+}
+
+/// A display's scale and its size in points.
+fn measure(display: &rune::Display) -> (f32, [f32; 2]) {
+    let scale = display.scale as f32;
+    (scale, [display.size.0, display.size.1].map(|side| side as f32 / scale))
 }
 
 impl Picker {
