@@ -333,9 +333,14 @@ export function createToolbar(actions) {
     byId("ink-state").textContent = visible ? "Ink visible" : "Ink hidden";
 
     const zoomed = zoom > 1;
-    dock.classList.toggle("zoomed", zoomed);
+    // Resetting the zoom hides its button. If it had the focus, what takes its place gets it.
+    const orphaned = !zoomed && document.activeElement === byId("zoom");
     byId("zoom").hidden = !zoomed;
     byId("fullscreen").hidden = zoomed;
+    if (orphaned) {
+      const next = dock.classList.contains("collapsed") ? "expand" : byId("fullscreen").disabled ? "more" : "fullscreen";
+      byId(next).focus();
+    }
     byId("zoom-level").textContent = `${Math.max(Math.round(zoom * 100), 101)}%`;
 
     byId("latency").textContent = latency === null ? "" : `${latency} ms round trip`;
