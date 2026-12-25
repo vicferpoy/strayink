@@ -916,6 +916,7 @@ export function createToolbar(actions) {
     },
     notify,
     dismiss,
+    panelOpen: () => Boolean(openPanel()),
     /**
      * For a pen that touches the screen: what lies over the canvas is gone at once, also what was
      * on its way out, and stays gone until the pen lifts.

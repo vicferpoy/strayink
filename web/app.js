@@ -835,7 +835,7 @@ addEventListener("click", (event) => {
 // it. On the window, as on the canvas it fails after a panel closes. Not with a panel still open:
 // that is a finger that doesn't draw, and the browser closes the panel on its tap.
 addEventListener("touchstart", (event) => {
-  if (event.target === canvas && (pen || !document.querySelector(".panel:popover-open"))) event.preventDefault();
+  if (event.target === canvas && (pen || !toolbar.panelOpen())) event.preventDefault();
 }, { passive: false });
 // The S Pen side button opens a context menu.
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
