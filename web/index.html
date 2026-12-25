@@ -30,7 +30,7 @@
       <button type="button" class="quick"><span class="dot"></span></button>
       <button type="button" class="quick"><span class="dot"></span></button>
     </div>
-    <span class="sep"></span>
+    <span class="sep history"></span>
     <div class="cluster">
       <button type="button" id="undo" aria-label="Undo" data-tip="Undo"><svg data-icon="undo"></svg></button>
       <button type="button" id="redo" aria-label="Redo" data-tip="Redo"><svg data-icon="redo"></svg></button>
@@ -117,9 +117,14 @@
   </header>
   <hr>
   <button type="button" id="swap" class="wide"><svg data-icon="flip"></svg><span></span></button>
+  <button type="button" id="finger-draw" class="wide" role="switch" hidden><svg data-icon="finger"></svg>Draw with finger<span class="track"></span></button>
+  <button type="button" id="copy-row" class="wide"><svg data-icon="copy"></svg>Copy to computer</button>
   <button type="button" id="fullscreen-row" class="wide"><svg data-icon="full"></svg><span></span></button>
+  <button type="button" id="collapse-row" class="wide phone"><svg data-icon="up"></svg>Collapse toolbar</button>
 </div>
 
+<!-- Above a finger that draws a shape or picks a color, what it hides. Only while it is down. -->
+<canvas id="loupe" aria-hidden="true" hidden></canvas>
 <div id="notice" role="status"></div>
 <!-- What is only said to screen readers. -->
 <div id="spoken" role="status"></div>
