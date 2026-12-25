@@ -350,7 +350,8 @@ export function layOut(text, size, [x, y], [width, height]) {
     if (used <= room && tall <= height - 2 * NOTE_MARGIN) {
       const left = Math.max(Math.min(x * width, width - NOTE_MARGIN - used), NOTE_MARGIN);
       const top = Math.max(Math.min(y * height - line / 2, height - NOTE_MARGIN - tall), NOTE_MARGIN);
-      return { text: lines.join("\n"), at: [left / width, (top + line / 2) / height] };
+      // In the precision the computer keeps, as samples are.
+      return { text: lines.join("\n"), at: [left / width, (top + line / 2) / height].map(Math.fround) };
     }
     if (most >= room) return null;
   }

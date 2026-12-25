@@ -290,7 +290,8 @@ export function createToolbar(actions) {
     if (text) holdBack();
     // An empty notice has no box, so nothing lies over the canvas.
     notice.replaceChildren(...(text ? [Object.assign(document.createElement("span"), { textContent: text })] : []));
-    if (text && ms) noticeTimer = setTimeout(notify, ms, "");
+    // The hint of a note still to be placed comes back after whatever covered it.
+    if (text && ms) noticeTimer = setTimeout(() => notify(placing() ? PLACE_HINT : "", 0), ms);
   }
 
   /** Says to screen readers what the eye already sees. */
