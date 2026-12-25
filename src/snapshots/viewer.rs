@@ -1,6 +1,8 @@
-//! The photo viewer: one snapshot over the whole display, which grows out of its print and goes back
-//! into it. It holds no snapshots of its own: whoever opens it says what to show, and hears what the
-//! person does with it.
+//! The photo viewer: one snapshot over a display, or over a window's room, which grows out of its
+//! print and goes back into it. It holds no snapshots of its own: whoever opens it says what to
+//! show, and hears what the person does with it. A state that has one in it is [`Shows`].
+//!
+//! It is built when what it shows changes, and moved by `Live` values in between.
 //!
 //! It opens in two steps, so that the picture is never missing or seen twice: [`Viewer::show`] draws
 //! it exactly over its print, and [`Viewer::start`] lets it go once the print's own is gone. It comes
@@ -10,7 +12,7 @@ use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rune::{Cx, El, Icon, Key, KeyEvent, Phase, Pixels, Shadow, SurfaceFit, Tx, WheelEvent, el, row};
+use rune::{Cx, El, Icon, Key, KeyEvent, Live, Phase, Pixels, Shadow, SurfaceFit, Tx, WheelEvent, el, row};
 
 use super::clothesline::{Action, drag_item, save_dialog};
 use super::theme::{self, color};
@@ -126,6 +128,63 @@ impl Follow {
     }
 }
 
+/// The state of a view that has the viewer in it.
+pub trait Shows: 'static {
+    fn viewer(&mut self) -> &mut Viewer;
+}
+
+impl Shows for Viewer {
+    fn viewer(&mut self) -> &mut Viewer {
+        self
+    }
+}
+
+/// Where one of the pictures shows, which its elements are bound to.
+struct Moving {
+    /// Its paper, rim included, and the picture inside it.
+    paper: Live<[f32; 4]>,
+    inside: Live<[f32; 4]>,
+    turn: Live<f32>,
+    /// How solid the picture is, and the paper around it.
+    solid: Live<f32>,
+    rim: Live<f32>,
+}
+
+impl Default for Moving {
+    fn default() -> Self {
+        let rect = || Live::new([0.0; 4]);
+        Self { paper: rect(), inside: rect(), turn: Live::new(0.0), solid: Live::new(0.0), rim: Live::new(0.0) }
+    }
+}
+
+/// Everything that moves. The pictures take turns at the three places: a row index always has the
+/// same one, and no two that show together share it.
+struct Lives {
+    pictures: [Moving; 3],
+    dark: Live<f32>,
+    peg: Live<f32>,
+    /// How far below its place the menu is.
+    menu: Live<[f32; 2]>,
+    come: Live<f32>,
+}
+
+impl Default for Lives {
+    fn default() -> Self {
+        let pictures = Default::default();
+        Self { pictures, dark: Live::new(0.0), peg: Live::new(0.0), menu: Live::new([0.0; 2]), come: Live::new(0.0) }
+    }
+}
+
+/// What the view has in it: the pictures that are in sight, and whether the menu, the peg and the
+/// corners of a picture on its way are.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Parts {
+    pictures: [bool; 3],
+    menu: bool,
+    peg: bool,
+    corners: bool,
+}
+
 pub struct Viewer {
     tell: Arc<dyn Fn(Event) + Send + Sync>,
     scene: Option<Scene>,
@@ -149,8 +208,10 @@ pub struct Viewer {
     saving: bool,
     clock: Option<f64>,
     reduced: Cell<bool>,
-    /// The size of the window.
+    /// The size of the room it is over.
     room: Cell<[f32; 2]>,
+    live: Lives,
+    built: Cell<Parts>,
 }
 
 impl Viewer {
@@ -172,6 +233,8 @@ impl Viewer {
             clock: None,
             reduced: Cell::new(false),
             room: Cell::new([1280.0, 720.0]),
+            live: Lives::default(),
+            built: Cell::default(),
         }
     }
 
@@ -211,6 +274,13 @@ impl Viewer {
         let origin = old.origin;
         self.scene = Some(Scene { origin, ..scene });
         tx.wake_after(Duration::ZERO);
+    }
+
+    /// The person went elsewhere, unless it is to say where to save.
+    pub fn left(&mut self) {
+        if !self.saving && self.state != State::Landed {
+            (self.tell)(Event::Left);
+        }
     }
 
     /// Goes back to its print, which is at `origin` now.
@@ -271,7 +341,8 @@ impl Viewer {
                 (self.tell)(Event::Landed);
             }
         }
-        true
+        self.publish();
+        self.parts() != self.built.get()
     }
 
     /// Escape, the close button or a press beside the picture.
@@ -316,7 +387,7 @@ impl Viewer {
         }
     }
 
-    fn save(&mut self, tx: &mut Tx) {
+    fn save<S: Shows>(&mut self, tx: &mut Tx) {
         let Some(shot) = self.scene.as_ref().and_then(|scene| scene.plane(scene.current)).map(|plane| plane.shot.clone())
         else {
             return;
@@ -328,12 +399,12 @@ impl Viewer {
         save_dialog(
             shot,
             tx,
-            |viewer: &mut Viewer| viewer.saving = false,
+            |state: &mut S| state.viewer().saving = false,
             move |saved| tell(Event::Saved(id, saved)),
         );
     }
 
-    pub fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+    pub fn key<S: Shows>(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         if self.scene.is_none() {
             return false;
         }
@@ -353,7 +424,7 @@ impl Viewer {
             Key::Delete => self.delete(),
             _ if event.is_command('z') => self.undo(),
             _ if event.is_command('c') => self.copy(),
-            _ if event.is_command('s') => self.save(tx),
+            _ if event.is_command('s') => self.save::<S>(tx),
             _ => return false,
         }
         true
@@ -408,121 +479,175 @@ impl Viewer {
     }
 }
 
-pub fn view(viewer: &Viewer, cx: &mut Cx<Viewer>) -> El {
+impl Viewer {
+    fn parts(&self) -> Parts {
+        let Some(scene) = &self.scene else { return Parts::default() };
+        let mut pictures = [false; 3];
+        for plane in &scene.planes {
+            pictures[plane.index % 3] |= (plane.index as f32 - self.slide.at).abs() < 1.0;
+        }
+        let flight = self.flight.at.max(0.0);
+        Parts {
+            pictures,
+            menu: self.menu.at > 0.0,
+            // It stays behind, so it is drawn only while the paper is still under it.
+            peg: flight < 0.5 && self.rect_of(scene.current).is_some(),
+            corners: flight != 1.0,
+        }
+    }
+
+    /// Moves the elements to where things are now.
+    fn publish(&self) {
+        let Some(scene) = &self.scene else { return };
+        let (flight, presence) = (self.flight.at.max(0.0), self.presence.at.clamp(0.0, 1.0));
+        self.live.dark.set(flight.min(1.0) * presence);
+        let [width, _] = self.room.get();
+        let origin = scene.origin;
+        let from = [origin.center[0], origin.center[1], origin.size[0], origin.size[1]];
+        for plane in &scene.planes {
+            let current = plane.index == scene.current;
+            let Some(rest) = self.rect_of(plane.index) else { continue };
+            let rest = self.left_from.filter(|_| current).unwrap_or(rest);
+            // Only the current one comes from a print: the others pass by it, open.
+            let flight = if current { flight } else { 1.0 };
+            let [x, y, w, h]: [f32; 4] = std::array::from_fn(|i| from[i] + (rest[i] - from[i]) * flight);
+            let paper = (1.0 - flight).clamp(0.0, 1.0);
+            let aside = (plane.index as f32 - self.slide.at) * (width + theme::BETWEEN);
+            let shrink = 1.0 - 0.07 * (1.0 - presence);
+            let (w, h) = (w.max(1.0) * shrink, h.max(1.0) * shrink);
+            let (x, y) = (x + aside - w / 2.0, y - h / 2.0);
+            let rim = 3.0 * origin.scale * paper;
+            let moving = &self.live.pictures[plane.index % 3];
+            moving.paper.set([x, y, w, h]);
+            moving.inside.set([x + rim, y + rim, w - 2.0 * rim, h - 2.0 * rim]);
+            moving.turn.set(origin.angle * paper);
+            moving.solid.set(presence);
+            moving.rim.set(paper * presence);
+        }
+        if let Some(rect) = self.rect_of(scene.current) {
+            let away = flight * ((rect[0] - origin.center[0]).hypot(rect[1] - origin.center[1]));
+            self.live.peg.set((1.0 - away / 20.0).clamp(0.0, 1.0) * presence);
+        }
+        let come = self.menu.at.clamp(0.0, 1.0);
+        self.live.menu.set([0.0, theme::MENU_RISE * (1.0 - come)]);
+        self.live.come.set(come * presence);
+    }
+}
+
+/// The viewer over a room of `[width, height]` points, which starts at the corner of its parent.
+pub fn view<S: Shows>(viewer: &Viewer, [width, height]: [f32; 2], cx: &mut Cx<S>) -> El {
     cx.help_look(style::help_look());
     viewer.reduced.set(cx.is_reduced_motion());
-    let (width, height) = cx.window_size();
     viewer.room.set([width, height]);
     // Everything moves by the values here, so that whatever comes or goes does so at once.
-    let root = el().w_full().h_full().instant_changes().on_window_focus(|viewer: &mut Viewer, focused, _: &mut Tx| {
-        if !focused && !viewer.saving && viewer.state != State::Landed {
-            (viewer.tell)(Event::Left);
-        }
-    });
+    let root = el().size(width, height).instant_changes();
     let Some(scene) = &viewer.scene else { return root };
-    let (flight, presence) = (viewer.flight.at.max(0.0), viewer.presence.at.clamp(0.0, 1.0));
+    viewer.publish();
+    let parts = viewer.parts();
+    viewer.built.set(parts);
     let dark = el()
         .key("dark")
         .absolute(0.0, 0.0)
         .size(width, height)
-        .fill(color(theme::BACKDROP).alpha(flight.min(1.0) * presence))
+        .fill(color(theme::BACKDROP))
+        .live_opacity(&viewer.live.dark)
         .hit()
-        .on_press(|viewer: &mut Viewer, tx: &mut Tx| viewer.press(tx));
+        .on_press(|state: &mut S, tx: &mut Tx| state.viewer().press(tx));
 
-    let slide = viewer.slide.at;
-    let planes = scene
+    let pictures = scene
         .planes
         .iter()
-        .filter(|plane| (plane.index as f32 - slide).abs() < 1.0)
-        .filter_map(|plane| picture(viewer, scene, plane));
+        .filter(|plane| parts.pictures[plane.index % 3] && (plane.index as f32 - viewer.slide.at).abs() < 1.0)
+        .flat_map(|plane| picture::<S>(viewer, scene, plane, parts.corners));
 
-    // The peg stays behind, so it is drawn here only while the paper is still under it.
     let origin = scene.origin;
-    let peg = viewer.rect_of(scene.current).filter(|_| flight < 0.5).map(|rect| {
-        let away = flight * ((rect[0] - origin.center[0]).hypot(rect[1] - origin.center[1]));
+    let peg = parts.peg.then(|| {
         art::peg()
             .key("peg")
             .absolute(origin.peg[0] - art::PEG.0 / 2.0, origin.peg[1] - art::PEG.1 / 2.0)
             .rotate(origin.peg_angle)
-            .opacity((1.0 - away / 20.0).clamp(0.0, 1.0) * presence)
+            .live_opacity(&viewer.live.peg)
     });
 
-    let come = viewer.menu.at.clamp(0.0, 1.0);
-    let menu = (come > 0.0).then(|| {
+    let menu = parts.menu.then(|| {
         row()
             .key("menu-place")
-            .absolute(0.0, height - theme::MENU_FROM_BOTTOM + theme::MENU_RISE * (1.0 - come))
+            .absolute(0.0, height - theme::MENU_FROM_BOTTOM)
             .w(width)
             .justify_center()
-            .opacity(come * presence)
-            .child(menu_bar(viewer, scene))
+            .live_offset(&viewer.live.menu)
+            .live_opacity(&viewer.live.come)
+            .child(menu_bar::<S>(viewer, scene))
     });
     root.role("dialog")
         .label("Snapshot viewer")
         .child(dark)
-        .children(planes)
+        .children(pictures)
         .children(peg)
         .children(menu)
 }
 
-/// A snapshot on its way between its print and the middle, or beside it.
-fn picture(viewer: &Viewer, scene: &Scene, plane: &Plane) -> Option<El> {
-    let current = plane.index == scene.current;
-    let [width, _] = viewer.room.get();
-    let rest = viewer.rect_of(plane.index)?;
-    let rest = viewer.left_from.filter(|_| current).unwrap_or(rest);
-    // Only the current one comes from a print: the others pass by it, open.
-    let flight = if current { viewer.flight.at.max(0.0) } else { 1.0 };
-    let origin = scene.origin;
-    let from = [origin.center[0], origin.center[1], origin.size[0], origin.size[1]];
-    let [x, y, w, h]: [f32; 4] = std::array::from_fn(|i| from[i] + (rest[i] - from[i]) * flight);
-    let paper = (1.0 - flight).clamp(0.0, 1.0);
-    let aside = (plane.index as f32 - viewer.slide.at) * (width + theme::BETWEEN);
-    let shrink = 1.0 - 0.07 * (1.0 - viewer.presence.at.clamp(0.0, 1.0));
-    let (w, h) = (w.max(1.0) * shrink, h.max(1.0) * shrink);
-    let rim = 3.0 * origin.scale * paper;
+/// A snapshot on its way between its print and the middle, or beside it: the paper, what is behind
+/// a picture that doesn't fill it, and the picture, which takes the pointer.
+fn picture<S: Shows>(viewer: &Viewer, scene: &Scene, plane: &Plane, corners: bool) -> [El; 3] {
+    let moving = &viewer.live.pictures[plane.index % 3];
+    // Corners can't move: they are those of the print on its way, and gone once it is open.
+    let round = if corners || plane.index != scene.current { scene.origin.scale } else { 0.0 };
+    let id = plane.shot.id;
+    let paper = el()
+        .key(format!("paper-{id}"))
+        .absolute(0.0, 0.0)
+        .radius(7.0 * round)
+        .fill(color(theme::WHITE))
+        .live_rect(&moving.paper)
+        .live_rotation(&moving.turn)
+        .live_opacity(&moving.rim);
+    let paper = theme::PRINT_SHADOW.into_iter().fold(paper, |paper, (y, blur, alpha)| {
+        let shade = rune::Color::BLACK.alpha(alpha);
+        paper.box_shadow(Shadow { x: 0.0, y, blur, spread: 0.0, color: shade, inset: false })
+    });
+    let matte = el()
+        .key(format!("matte-{id}"))
+        .absolute(0.0, 0.0)
+        .radius(4.0 * round)
+        .fill(color(theme::MATTE))
+        .live_rect(&moving.inside)
+        .live_rotation(&moving.turn)
+        .live_opacity(&moving.rim);
 
-    let pixels = scene.full.as_ref().filter(|(id, _)| *id == plane.shot.id).map_or(&plane.preview, |(_, full)| full);
-    let inside = el()
-        .absolute(rim, rim)
-        .size(w - 2.0 * rim, h - 2.0 * rim)
-        .clip_rounded(4.0 * origin.scale * paper)
-        .fill(color(theme::MATTE).alpha(paper))
-        .child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
-
+    let pixels = scene.full.as_ref().filter(|(full, _)| *full == id).map_or(&plane.preview, |(_, full)| full);
     let shot = plane.shot.clone();
-    let frame = el()
-        .key(format!("picture-{}", plane.shot.id))
-        .absolute(x + aside - w / 2.0, y - h / 2.0)
-        .size(w, h)
-        .radius(7.0 * origin.scale * paper)
-        .fill(color(theme::WHITE).alpha(paper))
-        .rotate(origin.angle * paper)
-        .opacity(viewer.presence.at.clamp(0.0, 1.0))
+    let picture = el()
+        .key(format!("picture-{id}"))
+        .absolute(0.0, 0.0)
+        .radius(4.0 * round)
+        .clip_rounded(4.0 * round)
+        .pixels_fit(pixels, SurfaceFit::Fit)
+        .live_rect(&moving.inside)
+        .live_rotation(&moving.turn)
+        .live_opacity(&moving.solid)
         .hit()
         .label(format!("Snapshot, {} by {} pixels", plane.shot.width, plane.shot.height))
-        .on_press(|viewer: &mut Viewer, tx: &mut Tx| viewer.press(tx))
-        .on_wheel(|viewer: &mut Viewer, event, _: &mut Tx| {
-            viewer.wheel(event);
+        .on_press(|state: &mut S, tx: &mut Tx| state.viewer().press(tx))
+        .on_wheel(|state: &mut S, event, _: &mut Tx| {
+            state.viewer().wheel(event);
             true
-        })
-        .child(inside);
-    let frame = theme::PRINT_SHADOW.into_iter().fold(frame, |frame, (y, blur, alpha)| {
-        let shade = rune::Color::BLACK.alpha(alpha * paper);
-        frame.box_shadow(Shadow { x: 0.0, y, blur, spread: 0.0, color: shade, inset: false })
-    });
-    Some(match viewer.actual {
-        true => frame.cursor(rune::Cursor::Grab).on_drag(|viewer: &mut Viewer, drag, _: &mut Tx| viewer.pan_by(drag)),
+        });
+    let picture = match viewer.actual {
+        true => picture
+            .cursor(rune::Cursor::Grab)
+            .on_drag(|state: &mut S, drag, _: &mut Tx| state.viewer().pan_by(drag)),
         false => {
             let tell = viewer.tell.clone();
-            frame
-                .drag_out(move |_: &Viewer| {
+            picture
+                .drag_out(move |_: &S| {
                     tell(Event::Dragged);
                     Some(drag_item(&shot))
                 })
                 .drag_threshold(4.0)
         }
-    })
+    };
+    [paper, matte, picture]
 }
 
 /// A square button of the menu with only its symbol, `light` for the one that stands out.
@@ -533,12 +658,12 @@ fn button(key: &str, name: &str, symbol: &'static Icon, light: bool) -> El {
     style::pressable(base, key, name.to_owned()).help(name.to_owned()).child(style::glyph(symbol, 18.0, ink))
 }
 
-fn menu_bar(viewer: &Viewer, scene: &Scene) -> El {
+fn menu_bar<S: Shows>(viewer: &Viewer, scene: &Scene) -> El {
     let (number, total) = (scene.current + 1, scene.total);
     let step = |key, name, symbol, enabled: bool, delta: isize| {
         let button = button(key, name, symbol, false);
         match enabled {
-            true => button.on_press(move |viewer: &mut Viewer| viewer.step(delta)),
+            true => button.on_press(move |state: &mut S| state.viewer().step(delta)),
             false => button.disabled(true).opacity(0.36),
         }
     };
@@ -553,7 +678,8 @@ fn menu_bar(viewer: &Viewer, scene: &Scene) -> El {
     let zoom = style::pressable(row().size(52.0, 36.0).center().radius(7.0), "zoom", name.to_owned())
         .child(style::label(words, style::CONTROL, style::PAPER).a11y_hidden());
     let zoom = match shrunk {
-        true => zoom.hover_fill(paint(style::HOVER)).on_press(|viewer: &mut Viewer| {
+        true => zoom.hover_fill(paint(style::HOVER)).on_press(|state: &mut S| {
+            let viewer = state.viewer();
             viewer.actual = !viewer.actual;
             viewer.pan = [0.0; 2];
         }),
@@ -565,13 +691,13 @@ fn menu_bar(viewer: &Viewer, scene: &Scene) -> El {
             Action::Copy => ("viewer-copy", scene.copy),
             Action::Save => ("viewer-save", scene.save),
         };
-        button(key, name, symbol, action == Action::Copy).on_press(move |viewer: &mut Viewer, tx: &mut Tx| match action {
-            Action::Copy => viewer.copy(),
-            Action::Save => viewer.save(tx),
+        button(key, name, symbol, action == Action::Copy).on_press(move |state: &mut S, tx: &mut Tx| match action {
+            Action::Copy => state.viewer().copy(),
+            Action::Save => state.viewer().save::<S>(tx),
         })
     };
     let undo = (scene.removed > 0).then(|| {
-        button("viewer-undo", "Undo delete", &style::UNDO, false).on_press(|viewer: &mut Viewer| viewer.undo())
+        button("viewer-undo", "Undo delete", &style::UNDO, false).on_press(|state: &mut S| state.viewer().undo())
     });
     let surface = row()
         .key("menu")
@@ -583,7 +709,7 @@ fn menu_bar(viewer: &Viewer, scene: &Scene) -> El {
         .border(1.0, color(theme::EDGE))
         .hit()
         // Its blank parts are not the backdrop.
-        .on_press(|_: &mut Viewer| {})
+        .on_press(|_: &mut S| {})
         .child(step("previous", "Previous snapshot", &style::LEFT, scene.current > 0, -1))
         .child(position)
         .child(step("next", "Next snapshot", &style::RIGHT, number < total, 1))
@@ -591,9 +717,9 @@ fn menu_bar(viewer: &Viewer, scene: &Scene) -> El {
         .child(zoom)
         .child(action(Action::Copy))
         .child(action(Action::Save))
-        .child(button("delete", "Delete snapshot", &style::TRASH, false).on_press(|viewer: &mut Viewer| viewer.delete()))
+        .child(button("delete", "Delete snapshot", &style::TRASH, false).on_press(|state: &mut S| state.viewer().delete()))
         .children(undo)
         .child(separator())
-        .child(button("close-viewer", "Close viewer", &style::CLOSE, false).on_press(|viewer: &mut Viewer| viewer.leave()));
+        .child(button("close-viewer", "Close viewer", &style::CLOSE, false).on_press(|state: &mut S| state.viewer().leave()));
     art::lifted(surface, theme::MENU_SHADOW)
 }

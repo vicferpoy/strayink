@@ -10,3 +10,4 @@ pub mod viewer;
 
 pub use clothesline::{Change, Clothesline, Embeds, Host, Stamp};
 pub use store::{Kind, Snapshot, Snapshots};
+pub use theme::BAR;

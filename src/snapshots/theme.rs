@@ -15,26 +15,37 @@ pub const CORD: u32 = 0xadb1b5;
 // Type. Numbers keep their width as they change.
 pub const SMALL: TextStyle = TextStyle::new(13.0, 500.0).features("tnum");
 
-// The line, in points from the bottom of the bar's tools.
-/// How far down it reaches, without and with a scrollbar.
-pub const DEPTH: f32 = 259.0;
-pub const DEPTH_SCROLLING: f32 = 276.0;
-/// The height of its header.
-pub const HEADER: f32 = 48.0;
-/// Where the cord is at its ends once it is down.
-pub const ROPE: f32 = 61.0;
-/// Where the slots of the prints start, and where the top of a print on a taut cord would be.
-pub const SLOT: f32 = 65.0;
-pub const PRINT_Y: f32 = 70.0;
-/// Where the captions go.
-pub const CAPTION: f32 = 220.0;
-pub const EMPTY_Y: f32 = 124.0;
-/// Where the scrollbar is, how far from the sides, and its colors.
-pub const SCRUB: f32 = 253.0;
+// The line, in points from its top: the bottom of the bar's tools, or of the window's header.
+
+/// Where the parts of the line are in each of the places it hangs. What hangs from the cord keeps
+/// its place under it in both.
+#[derive(Clone, Copy)]
+pub struct Setting {
+    /// The height of a header of its own, 0 where the window's header holds what it would.
+    pub header: f32,
+    /// Where the cord is at its ends once it is down.
+    pub cord: f32,
+    /// The scrollbar: its top, how high its target is and where the middle of its track is in it.
+    pub scrub: [f32; 3],
+    /// How far down the line reaches, without and with a scrollbar.
+    pub depth: [f32; 2],
+}
+
+/// Under the bar's tools.
+pub const BAR: Setting = Setting { header: 48.0, cord: 61.0, scrub: [253.0, 19.0, 9.5], depth: [259.0, 276.0] };
+
+// Under the cord: where the slots of the prints start and end, where the top of a print on a taut
+// cord would be, where the captions go and what is said when there are none.
+pub const SLOT: f32 = 4.0;
+pub const SLOT_END: f32 = 192.0;
+pub const PRINT_Y: f32 = 9.0;
+pub const CAPTION: f32 = 159.0;
+pub const EMPTY_Y: f32 = 63.0;
+/// How far from the sides the scrollbar is, and its colors.
 pub const TRACK_SIDE: f32 = 34.0;
 pub const TRACK: u32 = 0x484a4e;
 pub const HANDLE: u32 = 0xc3c4c6;
-/// How far above its place the cord and the prints start as the line comes.
+/// How far above its place the cord and the prints start as the line comes out of the bar.
 pub const RAIL_TRAVEL: f32 = 148.0;
 pub const TITLE: TextStyle = TextStyle::new(16.0, 595.0).lh(21.0);
 

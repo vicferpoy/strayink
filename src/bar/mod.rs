@@ -27,7 +27,7 @@ use crate::actions::{Action, Actions};
 use crate::screen;
 use crate::sharing::{self, BarMode, Status};
 use crate::snapshots::viewer::Viewer;
-use crate::snapshots::{Change, Clothesline, Embeds, Host, Snapshots, Stamp};
+use crate::snapshots::{BAR, Change, Clothesline, Embeds, Host, Snapshots, Stamp};
 use crate::source::Source;
 use motion::Motion;
 
@@ -195,7 +195,7 @@ impl Bar {
             }),
             close: Arc::new(move || close.take_back()),
         };
-        let line = Clothesline::new(snapshots, host);
+        let line = Clothesline::new(snapshots, host, BAR);
         Self {
             run,
             handle,
@@ -268,7 +268,7 @@ impl Bar {
         live.rest.set(parts.rest);
         let pinned = place.y < 0.5;
         let squared = std::mem::replace(&mut self.pinned, pinned) != pinned;
-        self.line.publish(self.motion.drawer()) || squared
+        self.line.publish_from_bar(self.motion.drawer()) || squared
     }
 
     /// Takes in a change, and asks for frames while something of the bar is on its way.
@@ -287,6 +287,7 @@ impl Bar {
     /// Drops the line once it is all the way back.
     fn put_away(&mut self) {
         if self.line.out() && !self.motion.line() && self.motion.drawer() == 0.0 {
+            self.line.forget();
             self.line.put_away();
             self.stale = true;
         }

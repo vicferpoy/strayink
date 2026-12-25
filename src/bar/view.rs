@@ -60,7 +60,7 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
 fn drawer(bar: &Bar, cx: &mut Cx<Bar>) -> El {
     let live = &bar.live;
     let (width, depth) = (bar.line.width, Clothesline::DEEPEST);
-    let held = el().absolute(0.0, 0.0).size(width, depth).live_offset(&live.drawer).child(bar.line.view(cx));
+    let held = el().absolute(0.0, 0.0).size(width, depth).live_offset(&live.drawer).child(bar.line.view("Tap Snapshot on your device.", cx));
     let follows = el().absolute(0.0, 0.0).size(width, depth).clip_rounded(0.0).live_offset(&live.reveal).child(held);
     el().key("drawer")
         .absolute(0.0, 0.0)

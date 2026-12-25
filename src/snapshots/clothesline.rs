@@ -2,10 +2,11 @@
 //! that can be done with them.
 //!
 //! The view that embeds it keeps a [`Clothesline`] in its state, implements [`Embeds`] and gives it a
-//! [`Host`]. It calls `show` when the line appears and `put_away` once it is gone, `changed` when the
-//! snapshots change, `step` for every fixed step of a movement, `publish` once per frame and `key`
-//! for every key, and lays out `view`. It also opens the viewer, from `pose` and `scene`, and calls
-//! `landed` once the picture is back.
+//! [`Host`] and the [`Setting`] it hangs in. It calls `show` when the line appears and `put_away`
+//! once it is gone, `changed` when the snapshots change, `step` for every fixed step of a movement,
+//! `publish` once per frame and `key` for every key, and lays out `view`. It also opens the viewer,
+//! from `pose` and `scene`, tells the line what was done there with `heard`, and calls `landed` once
+//! the picture is back.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -15,8 +16,9 @@ use rune::{Color, Cx, DragItem, El, FileDialogOptions, Icon, Key, KeyEvent, Live
 use xcap::image;
 
 use super::rope::{self, CORD_END, KNOTS, Rope};
-use super::viewer::{Plane, Pose, Scene};
-use super::{Snapshot, Snapshots, art, line, theme};
+use super::theme::{self, Setting};
+use super::viewer::{Event, Plane, Pose, Scene};
+use super::{Snapshot, Snapshots, art, line};
 use crate::control::style;
 use crate::screen;
 
@@ -112,6 +114,7 @@ pub type Stamp = (Option<u64>, Option<usize>, usize, bool, usize, Option<(&'stat
 pub struct Clothesline {
     host: Host,
     snapshots: Snapshots,
+    pub setting: Setting,
     /// Set from `show` to `put_away`.
     out: bool,
     /// The snapshots on the line, oldest first.
@@ -143,11 +146,14 @@ pub struct Clothesline {
     pub wire: LiveShape,
     /// Where the handle of the scrollbar is.
     pub handle: Live<[f32; 2]>,
-    /// How far above its place the cord with its prints still is, and how solid the header and what
-    /// is read under the prints are.
+    /// How far above its place the cord with its prints still is, and how solid its own header,
+    /// what is read under the prints and the scrollbar are.
     pub rail: Live<[f32; 2]>,
     pub titles: Live<f32>,
     pub readout: Live<f32>,
+    pub scroller: Live<f32>,
+    /// What `rail` was last set to, for `pose`.
+    railed: f32,
     /// The prints that exist, which are the ones the view draws.
     pub prints: HashMap<u64, Print>,
     /// Whether the line is down and the row at rest, which a print needs to straighten.
@@ -160,10 +166,11 @@ pub struct Clothesline {
 }
 
 impl Clothesline {
-    pub fn new(snapshots: Snapshots, host: Host) -> Self {
+    pub fn new(snapshots: Snapshots, host: Host, setting: Setting) -> Self {
         Self {
             host,
             snapshots,
+            setting,
             out: false,
             shots: Vec::new(),
             removed: 0,
@@ -184,6 +191,8 @@ impl Clothesline {
             rail: Live::new([0.0; 2]),
             titles: Live::new(0.0),
             readout: Live::new(0.0),
+            scroller: Live::new(0.0),
+            railed: 0.0,
             prints: HashMap::new(),
             calm: false,
             done: None,
@@ -192,10 +201,11 @@ impl Clothesline {
         }
     }
 
-    /// The line itself, `width` by `depth` points.
-    pub fn view<S: Embeds>(&self, cx: &mut Cx<S>) -> El {
+    /// The line itself, `width` points by the deepest it reaches, which says `empty` while nothing
+    /// hangs from it.
+    pub fn view<S: Embeds>(&self, empty: &'static str, cx: &mut Cx<S>) -> El {
         self.reduced.set(cx.is_reduced_motion());
-        line::view::<S>(self)
+        line::view::<S>(self, empty)
     }
 
     /// Takes the line back.
@@ -213,12 +223,13 @@ impl Clothesline {
         self.rope.max() > 0.0
     }
 
-    /// The furthest down it reaches, which is how much room its view takes.
-    pub const DEEPEST: f32 = theme::DEPTH_SCROLLING;
+    /// The furthest down it reaches from the bar, which is how much room its view takes there.
+    pub const DEEPEST: f32 = theme::BAR.depth[1];
 
     /// How far down it shows: a row that starts to run makes room for its scrollbar.
     pub fn depth(&self) -> f32 {
-        theme::DEPTH + (Self::DEEPEST - theme::DEPTH) * self.rope.scrollbar()
+        let [depth, scrolling] = self.setting.depth;
+        depth + (scrolling - depth) * self.rope.scrollbar()
     }
 
     /// Which moment between the last two steps is shown, from 0 to 1. Set it before reading where
@@ -248,10 +259,8 @@ impl Clothesline {
         self.rope.set_down(false);
     }
 
-    /// Drops everything that was only needed while it showed, and what was removed from it: Undo is
-    /// only offered while it is out.
+    /// Drops everything that was only needed while it showed.
     pub fn put_away(&mut self) {
-        self.snapshots.forget_removed();
         self.out = false;
         self.done = None;
         (self.viewing, self.away, self.full) = (None, None, None);
@@ -302,27 +311,39 @@ impl Clothesline {
         }
     }
 
-    /// Moves the elements to where things are now, with the line `portion` of the way out. True if
-    /// the view has to be built again: the prints that exist move without that.
-    pub fn publish(&mut self, portion: f32) -> bool {
+    /// Forgets what was removed: the bar only offers Undo while its line is out.
+    pub fn forget(&self) {
+        self.snapshots.forget_removed();
+    }
+
+    /// [`Self::publish`] for a line `portion` of the way out of the bar.
+    pub fn publish_from_bar(&mut self, portion: f32) -> bool {
+        self.publish(portion, (portion - 1.0) * theme::RAIL_TRAVEL, smooth((portion - 0.875) / 0.125))
+    }
+
+    /// Moves the elements to where things are now, with the line `portion` of the way out, the cord
+    /// `rail` points below its place and the scrollbar `scroller` solid. True if the view has to be
+    /// built again: the prints that exist move without that.
+    pub fn publish(&mut self, portion: f32, rail: f32, scroller: f32) -> bool {
         if !self.out {
             return false;
         }
-        let calm = portion > 1.0 - 4.0 / theme::DEPTH
+        let calm = portion > 1.0 - 4.0 / self.setting.depth[0]
             && (self.rope.goal() - self.rope.scroll()).abs() < 2.0
             && self.rope.ends().abs() <= 1.0;
         let calm_changed = std::mem::replace(&mut self.calm, calm) != calm;
         self.rope.lift(self.hovered.filter(|_| calm));
 
-        let (width, ends) = (self.width, self.rope.ends());
-        let rail = (portion - 1.0) * theme::RAIL_TRAVEL;
+        let (width, ends, cord) = (self.width, self.rope.ends(), self.setting.cord);
+        self.railed = rail;
         self.rail.set([0.0, rail]);
         // The title comes as the screws pass under it, and the rest as the line arrives.
-        self.titles.set(smooth((theme::ROPE + ends + rail - 43.0) / 18.0));
+        self.titles.set(smooth((cord + ends + rail - 43.0) / 18.0));
         self.readout.set(smooth((portion - 0.875) / 0.125));
+        self.scroller.set(scroller);
         let knots = self.rope.knots();
-        let points: Vec<[f32; 2]> = (0..KNOTS).map(|i| [self.rope.knot_x(i), theme::ROPE + knots[i]]).collect();
-        self.wire.update(|shape| draw_wire(shape, points, [CORD_END, width - CORD_END], theme::ROPE + ends));
+        let points: Vec<[f32; 2]> = (0..KNOTS).map(|i| [self.rope.knot_x(i), cord + knots[i]]).collect();
+        self.wire.update(|shape| draw_wire(shape, points, [CORD_END, width - CORD_END], cord + ends));
         let handle = self.handle_width();
         let at = if self.rope.max() > 0.0 { self.rope.scroll() / self.rope.max() } else { 0.0 };
         self.handle.set([at * (self.track_width() - handle), 0.0]);
@@ -425,7 +446,8 @@ impl Clothesline {
         let swing = resting_tilt(id) + at.swing;
         // One that is in use is straightened and larger.
         let (angle, scale) = if self.is_hot(id) { (at.swing, theme::LIFT) } else { (swing, 1.0) };
-        let pivot = [at.left + width / 2.0, theme::PRINT_Y + at.drop - theme::PIVOT];
+        let top = self.setting.cord + theme::PRINT_Y + self.railed;
+        let pivot = [at.left + width / 2.0, top + at.drop - theme::PIVOT];
         let below = |angle: f32, far: f32| [pivot[0] - far * angle.sin(), pivot[1] + far * angle.cos()];
         Some(Pose {
             center: below(angle, scale * (height / 2.0 + theme::PIVOT)),
@@ -523,6 +545,30 @@ impl Clothesline {
         self.stage(id);
     }
 
+    /// Does to the line what was asked for in the viewer. Gives where the snapshot it showed was, if
+    /// that one is gone. Closing it, and what follows, is for whoever has the viewer.
+    pub fn heard(&mut self, event: &Event) -> Option<usize> {
+        let mut deleted = None;
+        match *event {
+            Event::Step(delta) => self.look(delta),
+            Event::Copy => {
+                if let Some(id) = self.viewing {
+                    self.copy(id);
+                }
+            }
+            Event::Saving => self.saving = true,
+            Event::Saved(id, saved) => self.saved(id, saved),
+            Event::Delete => deleted = self.remove_viewed(),
+            Event::Undo => self.undo_viewed(),
+            _ => {}
+        }
+        // The paper that is away is the one of what is shown.
+        if self.away.is_some() {
+            self.away = self.viewing;
+        }
+        deleted
+    }
+
     /// Gets the line ready for the picture to come back, `keys` if the keyboard was used: the print
     /// is in sight and still.
     pub fn close_viewer(&mut self, keys: bool) {
@@ -600,6 +646,8 @@ impl Clothesline {
         self.cursor = self.cursor.filter(|id| self.index(*id).is_some());
         self.hang();
         let Some(&newest) = arrived.last() else { return true };
+        // What it asked about is no longer what is there.
+        self.confirming = false;
         if self.rope.ends() > -10.0 && !self.reduced.get() {
             for &id in &arrived {
                 self.rope.knock(id, theme::ARRIVAL);
