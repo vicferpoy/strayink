@@ -21,6 +21,8 @@ computer's screen live to draw on.
 - A grid of 165 tones, the latest colors used, any other one, or one picked from the shared screen.
 - The toolbar folds away, and its drawing tools can move to the other side for the left hand. With a
   keyboard: `Ctrl+Z` undoes, `Ctrl+Shift+Z` redoes and `0` shows the whole screen.
+- It works on a phone too, held either way: the toolbar is smaller, its panels open from the bottom
+  and clearing and folding move into the "More" panel.
 - Pinch with two fingers to zoom in up to 800% and draw on small details. Tap the percentage to
   see the whole screen again. With a mouse or trackpad, hold `Ctrl` and use the wheel.
 - The drawing lives on the computer. Every tablet shows the same one, and undoing, redoing or

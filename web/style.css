@@ -226,7 +226,7 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
 
 /* ---- Narrower screens ----------------------------------------------------- */
 
-@media (width <= 980px), (orientation: portrait) {
+@media (width <= 980px) and (height > 500px), (width < 700px), (orientation: portrait) {
   #dock:not(.collapsed) {
     flex-direction: column;
     align-items: stretch;
@@ -295,7 +295,7 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
 @media (prefers-reduced-motion: no-preference) {
   .panel {
     opacity: 0;
-    transform: scale(.96) translateY(-8px);
+    transform: scale(.96) translateY(var(--rise, -8px));
     transition: transform 125ms var(--settle), opacity 110ms var(--settle),
       overlay 125ms allow-discrete, display 125ms allow-discrete;
   }
@@ -305,7 +305,7 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
     transition-duration: 220ms, 140ms, 0s, 0s;
   }
   @starting-style {
-    .panel:popover-open { opacity: 0; transform: scale(.94) translateY(-8px); }
+    .panel:popover-open { opacity: 0; transform: scale(.94) translateY(var(--rise, -8px)); }
   }
 }
 
@@ -432,7 +432,7 @@ input[type="range"]::-webkit-slider-thumb {
   position: relative;
   flex: 1;
   display: grid;
-  grid-template-rows: repeat(11, 1fr);
+  grid-template-rows: repeat(var(--rows), 1fr);
   height: clamp(200px, calc(100dvh - var(--top) - 114px), 484px);
   overflow: hidden;
   border-radius: 6px;
@@ -442,9 +442,9 @@ input[type="range"]::-webkit-slider-thumb {
   forced-color-adjust: none;
 }
 #palette:focus-visible { outline-offset: 3px; }
-#palette [role="row"] { display: grid; grid-template-columns: repeat(15, 1fr); }
+#palette [role="row"] { display: grid; grid-template-columns: repeat(var(--columns), 1fr); }
 #cursor, #probe { position: absolute; top: 0; left: 0; pointer-events: none; }
-#cursor { width: calc(100% / 15); height: calc(100% / 11); }
+#cursor { width: calc(100% / var(--columns)); height: calc(100% / var(--rows)); }
 /* A light and a dark edge, to show on any tone. */
 #cursor::before {
   content: "";
@@ -608,6 +608,69 @@ input[type="range"]::-webkit-slider-thumb {
   box-shadow: 0 2px 9px #0006, 0 0 0 1px #0004;
   pointer-events: none;
   forced-color-adjust: none;
+}
+
+/* ---- Phones --------------------------------------------------------------- */
+
+/* Rows of "More" for what a phone's toolbar leaves out. */
+#more-panel .phone { display: none; }
+
+/* `toolbar.js` has the same query. It also moves undo and redo to the row of the actions. */
+@media (width < 600px), (orientation: landscape) and (height <= 500px) {
+  #dock:not(.collapsed) { margin-block: 4px; padding: 4px; }
+  #dock:not(.collapsed) :is(#clear, #collapse) { display: none; }
+  #dock button { inline-size: 44px; }
+  #dock .selector { inline-size: 50px; }
+  #dock #current-color { inline-size: 44px; }
+  #dock #snapshot { inline-size: 56px; }
+  #dock .quick:nth-of-type(4) { display: flex; }
+  .row { justify-content: space-between; }
+  .cluster { gap: 0; }
+  .sep { margin-inline: 2px; }
+  #more-panel button.phone { display: flex; }
+  #more-panel hr.phone { display: block; }
+
+  /* Panels are sheets at the bottom, under the thumb, as tall as the screen allows. */
+  .panel {
+    --rise: 8px;
+    top: auto;
+    right: env(safe-area-inset-right);
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    left: env(safe-area-inset-left);
+    width: min(var(--panel-width), 100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    margin-inline: auto;
+    transform-origin: 50% 100%;
+  }
+  #hex { width: 96px; padding-inline: 8px; }
+}
+
+@media (width < 400px) {
+  #recents .swatch:nth-child(n + 4) { display: none; }
+}
+
+@media (width < 360px) {
+  #dock .quick:nth-of-type(4) { display: none; }
+}
+
+/* Upright: the free color field goes under the grid. */
+@media (width < 600px) {
+  #spectrum { flex-direction: column; }
+  #palette { flex: none; height: 264px; }
+  #mix { width: auto; }
+  #area { flex: none; height: 96px; }
+}
+
+/* On its side there is width to spare and little height. */
+@media (orientation: landscape) and (height <= 500px) {
+  #brushes-panel { --panel-width: 660px; }
+  #brush-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #brush-list button { padding-inline: 8px; }
+  #shapes-panel { --panel-width: 460px; }
+  #shape-list { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  #color-panel { --panel-width: 640px; }
+  #mix { width: 230px; }
+  #palette { height: clamp(180px, 100dvh - 92px - env(safe-area-inset-top) - env(safe-area-inset-bottom), 264px); }
 }
 
 /* ---- The screen ----------------------------------------------------------- */

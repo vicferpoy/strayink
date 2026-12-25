@@ -94,6 +94,12 @@ const LIGHTNESS = [0.955, 0.892, 0.829, 0.762, 0.691, 0.628, 0.55, 0.47, 0.384, 
 const GRAYS = [255, 226, 200, 174, 151, 129, 106, 84, 63, 39, 0];
 const MAX_CHROMA = 0.245;
 
+/** Narrow, or as short as a phone on its side. style.css has the same query. */
+const PHONE = "(width < 600px), (orientation: landscape) and (height <= 500px)";
+/** Which columns and rows of the colors a grid shows. A phone's has cells that a finger can hit. */
+const WHOLE_GRID = { columns: COLUMNS.map((_, column) => column), rows: LIGHTNESS.map((_, row) => row) };
+const PHONE_GRID = { columns: [0, 1, 3, 5, 9, 11, 14], rows: [0, 2, 5, 6, 8, 10] };
+
 const byId = (id) => document.getElementById(id);
 const hex = (color) => `#${color.toString(16).padStart(6, "0").toUpperCase()}`;
 const clamp = (value) => Math.min(Math.max(value, 0), 1);
@@ -248,8 +254,12 @@ export function createToolbar(actions) {
   let hsv = toHsv(color, 0);
   let sampling = false;
   let noticeTimer = 0;
+  const phone = matchMedia(PHONE);
+  /** The colors of the grid as it is shown, row by row, and how many there are in a row. */
+  let tones = TONES;
+  let across = COLUMNS.length;
   /** The cell of the grid the cursor was last put on. Some colors are in it twice. */
-  let cell = TONES.indexOf(color);
+  let cell = 0;
   /** The drag going on in the color panel, and what to go back to if it is cancelled. */
   let held = null;
   const state = { canUndo: false, canRedo: false, empty: true, visible: true, zoom: 1, connected: false, latency: null, snapshots: 0 };
@@ -435,7 +445,7 @@ export function createToolbar(actions) {
   /** Marks the color in the grid, if it is one of its own. */
   function renderCursor() {
     const grid = byId("palette");
-    const index = TONES[cell] === color ? cell : TONES.indexOf(color);
+    const index = tones[cell] === color ? cell : tones.indexOf(color);
     const found = byId(`tone-${index}`);
     grid.querySelector("[aria-selected]")?.removeAttribute("aria-selected");
     byId("cursor").hidden = !found;
@@ -446,7 +456,7 @@ export function createToolbar(actions) {
     cell = index;
     found.ariaSelected = "true";
     grid.setAttribute("aria-activedescendant", found.id);
-    byId("cursor").style.transform = `translate(${(index % 15) * 100}%, ${Math.floor(index / 15) * 100}%)`;
+    byId("cursor").style.transform = `translate(${(index % across) * 100}%, ${Math.floor(index / across) * 100}%)`;
   }
 
   function renderRecents() {
@@ -459,7 +469,7 @@ export function createToolbar(actions) {
     const { canUndo, canRedo, empty, visible, zoom, connected, latency, snapshots } = state;
     byId("undo").disabled = !canUndo;
     byId("redo").disabled = !canRedo;
-    byId("clear").disabled = empty;
+    byId("clear").disabled = byId("clear-row").disabled = empty;
     // The figure stops at 99 to keep its room. The name has the exact one.
     const snapshot = "Snapshot, save and clear ink";
     label(byId("snapshot"), snapshots ? `${snapshot}, ${snapshots} saved` : snapshot, snapshot);
@@ -513,9 +523,20 @@ export function createToolbar(actions) {
     return button;
   }
 
-  byId("palette").insertAdjacentHTML("afterbegin", LIGHTNESS.map((_, row) => `<div role="row">${TONES.slice(row * 15, row * 15 + 15)
-    .map((value, column) => `<div role="gridcell" id="tone-${row * 15 + column}" aria-label="${COLUMNS[column]}, ${row + 1} of ${LIGHTNESS.length}, ${hex(value)}" style="background: ${hex(value)}"></div>`)
-    .join("")}</div>`).join(""));
+  function buildGrid() {
+    const { columns, rows } = phone.matches ? PHONE_GRID : WHOLE_GRID;
+    const grid = byId("palette");
+    across = columns.length;
+    tones = rows.flatMap((row) => columns.map((column) => TONES[row * COLUMNS.length + column]));
+    cell = Math.max(tones.indexOf(color), 0);
+    grid.style.setProperty("--columns", across);
+    grid.style.setProperty("--rows", rows.length);
+    for (const row of grid.querySelectorAll('[role="row"]')) row.remove();
+    grid.insertAdjacentHTML("afterbegin", rows.map((_, row) => `<div role="row">${columns.map((column, at) => {
+      const value = hex(tones[row * across + at]);
+      return `<div role="gridcell" id="tone-${row * across + at}" aria-label="${COLUMNS[column]}, ${row + 1} of ${rows.length}, ${value}" style="background: ${value}"></div>`;
+    }).join("")}</div>`).join(""));
+  }
   byId("brush-list").replaceChildren(...Object.entries(BRUSHES).map(([id, { name }]) =>
     element(`<button type="button" data-tool="${id}">${svg(id)}<span><span>${name}</span>${preview(id)}</span></button>`)));
   byId("shape-list").replaceChildren(...Object.entries(SHAPES).map(([id, name]) =>
@@ -604,12 +625,18 @@ export function createToolbar(actions) {
   /** The toolbar comes down into its new shape. */
   const settle = () => animate(dock, [{ opacity: 0.7, transform: "translateY(-5px)" }, { opacity: 1, transform: "none" }], 180);
 
-  for (const button of [byId("collapse"), byId("expand")]) {
+  // On a phone these two are in "More".
+  byId("clear-row").addEventListener("click", () => {
+    closePanel();
+    byId("clear").click();
+  });
+  for (const button of [byId("collapse"), byId("collapse-row"), byId("expand")]) {
     button.addEventListener("click", ({ detail }) => {
+      closePanel();
       const collapsed = dock.classList.toggle("collapsed");
       settle();
       // The button that was pressed is gone, so the keyboard goes on from the one that undoes it.
-      if (detail === 0) byId(collapsed ? "expand" : "collapse").focus();
+      if (detail === 0) byId(collapsed ? "expand" : phone.matches ? "more" : "collapse").focus();
     });
   }
 
@@ -617,10 +644,15 @@ export function createToolbar(actions) {
   // document changes with them, so the keyboard walks what the eye sees.
   const rows = [...dock.querySelectorAll(".row")];
   const between = dock.querySelector(".between");
-  const [drawing, acting] = rows.map((row) => [...row.children]);
-  const twoRows = matchMedia("(width <= 980px), (orientation: portrait)");
+  const [tools, toolsRule, colors, historyRule, history] = rows[0].children;
+  const [capture, viewRule, view] = rows[1].children;
+  const twoRows = matchMedia("(width <= 980px) and (height > 500px), (width < 700px), (orientation: portrait)");
   function arrange() {
     const order = (items) => (settings.right ? items.toReversed() : items);
+    // On a phone undo and redo go with the actions, so that each half fits in a row.
+    const [drawing, acting] = phone.matches
+      ? [[tools, toolsRule, colors], [history, historyRule, capture, viewRule, view]]
+      : [[tools, toolsRule, colors, historyRule, history], [capture, viewRule, view]];
     rows[0].append(...order(drawing));
     rows[1].append(...order(acting));
     // In a single line the groups of actions change sides with the drawing ones too.
@@ -628,6 +660,12 @@ export function createToolbar(actions) {
     byId("swap").lastElementChild.textContent = `Move tools ${settings.right ? "left" : "right"}`;
   }
   twoRows.addEventListener("change", arrange);
+  phone.addEventListener("change", () => {
+    cancelDrag();
+    arrange();
+    buildGrid();
+    renderStyle();
+  });
   byId("swap").addEventListener("click", () => {
     settings.right = !settings.right;
     save();
@@ -742,30 +780,31 @@ export function createToolbar(actions) {
   const grid = byId("palette");
   draggable(grid, (event) => {
     const [x, y, box] = within(grid, event);
-    const [column, row] = [Math.min(Math.floor(x * 15), 14), Math.min(Math.floor(y * LIGHTNESS.length), LIGHTNESS.length - 1)];
-    cell = row * 15 + column;
+    const down = tones.length / across;
+    const [column, row] = [Math.min(Math.floor(x * across), across - 1), Math.min(Math.floor(y * down), down - 1)];
+    cell = row * across + column;
     // A large sample of the color, above the finger that covers its cell, or below it at the top.
     const probe = byId("probe");
     probe.hidden = false;
-    const middle = [((column + 0.5) * box.width) / 15, ((row + 0.5) * box.height) / LIGHTNESS.length];
+    const middle = [((column + 0.5) * box.width) / across, ((row + 0.5) * box.height) / down];
     const left = Math.min(Math.max(middle[0] - 33, 0), box.width - 66);
     probe.style.transform = `translate(${Math.round(left)}px, ${Math.round(middle[1] + (middle[1] < 110 ? 42 : -108))}px)`;
-    selectColor(TONES[cell]);
+    selectColor(tones[cell]);
   });
   grid.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === " ") {
       // Or the same key press would reach the button that gets the focus back.
       event.preventDefault();
-      selectColor(TONES[cell]);
+      selectColor(tones[cell]);
       closePanel();
       return;
     }
-    const column = cell % 15;
-    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -15, ArrowDown: 15, Home: -column, End: 14 - column }[event.key];
+    const column = cell % across;
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -across, ArrowDown: across, Home: -column, End: across - 1 - column }[event.key];
     if (step === undefined) return;
     event.preventDefault();
-    cell = Math.min(Math.max(cell + step, 0), TONES.length - 1);
-    selectColor(TONES[cell]);
+    cell = Math.min(Math.max(cell + step, 0), tones.length - 1);
+    selectColor(tones[cell]);
   });
 
   const field = byId("hex");
@@ -834,6 +873,7 @@ export function createToolbar(actions) {
   }
 
   arrange();
+  buildGrid();
   renderFullscreen();
   renderRecents();
   renderState();
