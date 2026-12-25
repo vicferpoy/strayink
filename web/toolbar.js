@@ -146,13 +146,30 @@ function preview(tool) {
   return `<svg class="preview" viewBox="0 0 100 26" aria-hidden="true">${art[tool]()}</svg>`;
 }
 
+/** The remembered settings, or the defaults if there are none or any of them can't be used. */
 function load() {
+  const within = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
   try {
-    return JSON.parse(localStorage.getItem(SETTINGS)) ?? {};
+    const saved = JSON.parse(localStorage.getItem(SETTINGS));
+    const valid = Object.entries(BRUSHES).every(([tool, { max }]) =>
+        within(saved.brushes[tool].width, 1, max) && within(saved.brushes[tool].opacity, 1, 100))
+      && within(saved.shapeWidth, 1, Number(byId("shape-width").max))
+      && ["outline", "tint", "solid"].includes(saved.fill)
+      && typeof saved.constrain === "boolean"
+      && typeof saved.right === "boolean"
+      && saved.recents.every((color) => within(color, 0, 0xffffff));
+    if (valid) return saved;
   } catch {
-    // Blocked or damaged storage only loses what was remembered.
-    return {};
+    // Nothing stored, storage that is blocked, or something of another shape.
   }
+  return {
+    brushes: Object.fromEntries(Object.entries(BRUSHES).map(([tool, { width, opacity }]) => [tool, { width, opacity }])),
+    shapeWidth: 4,
+    fill: "outline",
+    constrain: false,
+    recents: [],
+    right: false,
+  };
 }
 
 /**
@@ -161,21 +178,12 @@ function load() {
  * the next point of the screen the pen touches, or is cancelled with `null`.
  */
 export function createToolbar(actions) {
-  const saved = load();
-  const settings = {
-    brushes: Object.fromEntries(Object.entries(BRUSHES).map(([tool, { width, opacity }]) =>
-      [tool, { width, opacity, ...saved.brushes?.[tool] }])),
-    shapeWidth: saved.shapeWidth ?? 4,
-    fill: saved.fill ?? "outline",
-    constrain: saved.constrain ?? false,
-    recents: saved.recents ?? [],
-    right: saved.right ?? false,
-  };
+  const settings = load();
   const save = () => {
     try {
       localStorage.setItem(SETTINGS, JSON.stringify(settings));
     } catch {
-      // See `load`.
+      // Blocked storage only loses what would be remembered.
     }
   };
 
