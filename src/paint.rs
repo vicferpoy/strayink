@@ -68,6 +68,38 @@ impl Layer {
     fn lines(color: u32, alpha: f32, lines: Vec<Line>, width: f32) -> Self {
         Self { color, alpha, areas: Vec::new(), lines, width, flat: false }
     }
+
+    /// Every point of the layer, with how far its ink reaches around it.
+    fn points(&mut self) -> impl Iterator<Item = (&mut Point, f32)> {
+        let half = self.width / 2.0;
+        let areas = self.areas.iter_mut().flat_map(|area| {
+            let (points, reach) = match area {
+                Area::Disc(center, radius) => (std::slice::from_mut(center), *radius),
+                Area::Quad(points) => (points.as_mut_slice(), 0.0),
+                Area::Polygon(points) => (points.as_mut_slice(), 0.0),
+            };
+            points.iter_mut().map(move |point| (point, reach))
+        });
+        let lines = self.lines.iter_mut().flat_map(|line| &mut line.points);
+        areas.chain(lines.map(move |point| (point, half)))
+    }
+
+    /// Moves the layer to the corner of a box around it, and returns that box of the screen, as
+    /// `[left, top, width, height]`.
+    fn fit(&mut self) -> [f32; 4] {
+        let [mut low, mut high] = [[f32::MAX; 2], [f32::MIN; 2]];
+        for (point, reach) in self.points() {
+            low = std::array::from_fn(|side| low[side].min(point[side] - reach));
+            high = std::array::from_fn(|side| high[side].max(point[side] + reach));
+        }
+        // With room for the antialiasing, from a point that is a whole pixel at any display scale
+        // in steps of 25 %. Rune would move the stroke to the nearest one.
+        let [left, top] = low.map(|side| ((side - 1.0) / 4.0).floor() * 4.0);
+        for (point, _) in self.points() {
+            *point = [point[0] - left, point[1] - top];
+        }
+        [left, top, high[0].ceil() + 1.0 - left, high[1].ceil() + 1.0 - top]
+    }
 }
 
 fn line(points: Vec<Point>) -> Line {
@@ -467,36 +499,43 @@ fn emit(mut shape: Shape, layer: &Layer, color: Color) -> Shape {
     shape
 }
 
-/// The strokes as shapes, each with the alpha of the element that paints it. A translucent stroke
-/// needs one of its own, so that the alpha applies once where its pieces overlap.
-pub fn sheets<'a>(strokes: impl IntoIterator<Item = &'a Stroke>, screen: Point) -> Vec<(Shape, f32)> {
-    let mut sheets: Vec<(Shape, f32)> = Vec::new();
-    for layer in strokes.into_iter().flat_map(|stroke| layers(stroke, screen)) {
+/// Shapes painted together and faded as one, in a box `[left, top, width, height]` of the screen.
+pub struct Sheet<S = Shape> {
+    shape: S,
+    opacity: f32,
+    area: [f32; 4],
+}
+
+/// The strokes as sheets. A translucent stroke needs one of its own, so that the alpha applies once
+/// where its pieces overlap. `fit` makes those as small as their stroke, because Rune keeps a
+/// texture of that size for each one.
+pub fn sheets<'a>(strokes: impl IntoIterator<Item = &'a Stroke>, screen: Point, fit: bool) -> Vec<Sheet> {
+    let whole = [0.0, 0.0, screen[0], screen[1]];
+    let mut sheets: Vec<Sheet> = Vec::new();
+    for mut layer in strokes.into_iter().flat_map(|stroke| layers(stroke, screen)) {
         // A single area doesn't overlap itself, so its colour can carry the alpha.
         let single = layer.lines.is_empty() && layer.areas.len() == 1;
         let (alpha, opacity) = if single { (layer.alpha, 1.0) } else { (1.0, layer.alpha) };
         let color = Color::srgb(layer.color).alpha(alpha);
         match sheets.last_mut() {
-            Some((shape, 1.0)) if opacity == 1.0 => *shape = emit(std::mem::take(shape), &layer, color),
-            _ => sheets.push((emit(Shape::new(), &layer, color), opacity)),
+            Some(sheet) if sheet.opacity == 1.0 && opacity == 1.0 => {
+                sheet.shape = emit(std::mem::take(&mut sheet.shape), &layer, color);
+            }
+            _ => {
+                let area = if fit && opacity < 1.0 { layer.fit() } else { whole };
+                sheets.push(Sheet { shape: emit(Shape::new(), &layer, color), opacity, area });
+            }
         }
     }
     sheets
 }
 
-/// One element of the overlay: shapes painted together and faded as one.
-#[derive(Default)]
-struct Sheet {
-    shape: LiveShape,
-    opacity: f32,
-}
-
 /// What the overlay window paints. Changing it repaints the window from any thread.
 #[derive(Clone, Default)]
 pub struct Layers {
-    finished: Arc<Mutex<Vec<Sheet>>>,
+    finished: Arc<Mutex<Vec<Sheet<LiveShape>>>>,
     /// The stroke being drawn, kept apart so a new sample never rebuilds the finished ones.
-    current: Arc<Mutex<Vec<Sheet>>>,
+    current: Arc<Mutex<Vec<Sheet<LiveShape>>>>,
     cursor: LiveShape,
     /// Which start of sharing the outline is shown for, if it is shown.
     pub outline: Option<u64>,
@@ -510,11 +549,11 @@ impl Layers {
         self.rebuild.set(Box::new(rebuild)).ok();
     }
 
-    pub fn show_finished(&self, sheets: Vec<(Shape, f32)>) {
+    pub fn show_finished(&self, sheets: Vec<Sheet>) {
         self.show(&self.finished, sheets);
     }
 
-    pub fn show_current(&self, sheets: Vec<(Shape, f32)>) {
+    pub fn show_current(&self, sheets: Vec<Sheet>) {
         self.show(&self.current, sheets);
     }
 
@@ -529,28 +568,35 @@ impl Layers {
 
     /// The content of the overlay window.
     pub fn view(&self) -> El {
-        let layer = |key: String, shape: &LiveShape| {
-            canvas_live(shape).key(key).absolute(0.0, 0.0).w_full().h_full()
-        };
         // The outline goes under the ink, so that the pen can draw over it, and stays while the ink
         // is hidden.
         let mut view = el().w_full().h_full().children(self.outline.map(outline::outline));
         for (name, sheets) in [("finished", &self.finished), ("current", &self.current)] {
             for (index, sheet) in lock(sheets).iter().enumerate() {
-                view = view.child(layer(format!("{name}-{index}"), &sheet.shape).layer_opacity(sheet.opacity));
+                let [left, top, width, height] = sheet.area;
+                let shape = canvas_live(&sheet.shape).w_full().h_full();
+                // Faded on the canvas itself, Rune would fade a lone list of triangles one by one, and
+                // darken it where they overlap. The element around it fades the shape as a whole.
+                let element = el().key(format!("{name}-{index}")).absolute(left, top).size(width, height);
+                view = view.child(element.child(shape).layer_opacity(sheet.opacity));
             }
         }
-        view.child(layer("cursor".to_owned(), &self.cursor))
+        view.child(canvas_live(&self.cursor).key("cursor").absolute(0.0, 0.0).w_full().h_full())
     }
 
-    fn show(&self, sheets: &Mutex<Vec<Sheet>>, next: Vec<(Shape, f32)>) {
+    fn show(&self, sheets: &Mutex<Vec<Sheet<LiveShape>>>, next: Vec<Sheet>) {
         let mut sheets = lock(sheets);
         let same_elements = sheets.len() == next.len()
-            && sheets.iter().zip(&next).all(|(sheet, (_, opacity))| sheet.opacity == *opacity);
-        sheets.resize_with(next.len(), Sheet::default);
-        for (sheet, (shape, opacity)) in sheets.iter_mut().zip(next) {
-            sheet.opacity = opacity;
-            sheet.shape.set(shape);
+            && sheets.iter().zip(&next).all(|(old, new)| old.opacity == new.opacity && old.area == new.area);
+        sheets.truncate(next.len());
+        for (index, Sheet { shape, opacity, area }) in next.into_iter().enumerate() {
+            match sheets.get_mut(index) {
+                Some(sheet) => {
+                    (sheet.opacity, sheet.area) = (opacity, area);
+                    sheet.shape.set(shape);
+                }
+                None => sheets.push(Sheet { shape: LiveShape::new(shape), opacity, area }),
+            }
         }
         drop(sheets);
         if !same_elements && let Some(rebuild) = self.rebuild.get() {
@@ -559,6 +605,6 @@ impl Layers {
     }
 }
 
-fn lock(sheets: &Mutex<Vec<Sheet>>) -> MutexGuard<'_, Vec<Sheet>> {
+fn lock(sheets: &Mutex<Vec<Sheet<LiveShape>>>) -> MutexGuard<'_, Vec<Sheet<LiveShape>>> {
     sheets.lock().expect("no code panics while holding the sheets")
 }

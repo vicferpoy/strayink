@@ -310,13 +310,13 @@ impl Ink {
     }
 
     fn paint_all(&self) {
-        let sheets = self.painted().map(|screen| paint::sheets(&self.strokes, screen));
+        let sheets = self.painted().map(|screen| paint::sheets(&self.strokes, screen, true));
         self.layers.show_finished(sheets.unwrap_or_default());
         self.paint_current();
     }
 
     fn paint_current(&self) {
-        let sheets = self.painted().map(|screen| paint::sheets(&self.current, screen));
+        let sheets = self.painted().map(|screen| paint::sheets(&self.current, screen, false));
         self.layers.show_current(sheets.unwrap_or_default());
     }
 }
