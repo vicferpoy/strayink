@@ -109,8 +109,8 @@ default), including uncommitted ones.
 
 CI has two independent workflows, and each one starts only when its files change:
 
-- **Check** (`check.yml`): any change in `src/`, `build.rs` or the dependencies. It only runs `cargo check` for Windows
-  and macOS, from Linux.
+- **Check** (`check.yml`): any change in `src/`, `build.rs` or the dependencies. It only runs `cargo check`
+  for Windows and macOS, from Linux.
 - **Test** (`test.yml`): files with tests. It runs the script above on Windows.
 
 - Don't run the whole suite "just in case", and don't repeat tests that passed if the code hasn't changed.

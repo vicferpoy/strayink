@@ -5,6 +5,9 @@ Two frame corners and a red stroke that escapes them. Red is `#e5484d`.
 There are two drawings of it. At 24 physical px or less use the compact one, with straight returns and
 wider openings; above that use the main one.
 
+Rune loads only the 32 and 128 px images of `icon.ico` for the app's windows. The smaller ones show where
+Windows reads the `.exe`, such as in Explorer.
+
 | File | What it is | Used by |
 |---|---|---|
 | `mark.svg` | Main drawing | Source of the app icon and the lockups |
