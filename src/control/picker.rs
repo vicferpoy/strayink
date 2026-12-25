@@ -352,7 +352,8 @@ fn readout(picker: &Picker, [x, y, width, height]: Selection) -> El {
         .radius(7.0)
         .fill(Color::srgb(style::SURFACE))
         .border(1.0, style::wash(0.12))
-        .child(text(size).font(style::LABEL).color(Color::srgb(TEXT)))
+        // The app's default features don't reach a layer created while it runs.
+        .child(text(size).font(style::LABEL.features("'tnum' 1")).color(Color::srgb(TEXT)))
 }
 
 /// Confirm or cancel, under the selection, or wherever there is room.
