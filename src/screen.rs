@@ -4,7 +4,7 @@ use std::error::Error;
 use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::mpsc::RecvTimeoutError;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
@@ -24,6 +24,10 @@ const RETRY_DELAY: Duration = Duration::from_secs(1);
 /// How often recording checks, while the screen is still, that a tablet is still there and what
 /// is shared hasn't changed.
 const IDLE_CHECK: Duration = Duration::from_millis(100);
+/// How long what is shared has to stay in a place before its picture goes out. A moved window is
+/// reported in its new place before the screen shows it there, and a picture takes a moment to
+/// arrive.
+const SETTLE: Duration = Duration::from_millis(200);
 
 /// Whether the overlay must hide from every capture so the ink isn't streamed back to the tablet
 /// that drew it. macOS leaves this app's windows out of the recording instead.
@@ -152,8 +156,8 @@ struct Cropper<'a> {
     full: Option<Arc<Picture>>,
     /// The part of it that was published, if it was.
     published: Option<Rect>,
-    /// The part to show at the last idle check.
-    checked: Option<Rect>,
+    /// The part to show and since when.
+    place: Option<(Rect, Instant)>,
 }
 
 impl Cropper<'_> {
@@ -169,22 +173,24 @@ impl Cropper<'_> {
         self.publish();
     }
 
-    /// Shows what is still missing or has changed place, even if the screen is still. A change of
-    /// place waits for a second check: a picture taken before it would show what was behind, and
-    /// the one that shows it may still be on its way.
+    /// Shows what is still missing or has changed place, even if the screen is still.
     fn follow(&mut self) {
-        let rect = self.rect();
-        let settled = std::mem::replace(&mut self.checked, rect) == rect;
-        if settled && rect != self.published {
+        if self.rect() != self.published {
             self.publish();
         }
     }
 
-    /// Waits while a shared window is not where it was last seen, as its place shows what is behind.
+    /// Waits while what is shared has just got to its place, or a shared window has left it, as
+    /// that part of the screen may show what is behind.
     fn publish(&mut self) {
         let (Some(rect), Some(full)) = (self.rect(), &self.full) else { return };
+        let since = match self.place {
+            Some((place, since)) if place == rect => since,
+            _ => Instant::now(),
+        };
+        self.place = Some((rect, since));
         let status = self.status.borrow().clone();
-        if !status.in_place() {
+        if since.elapsed() < SETTLE || !status.in_place() {
             return;
         }
         self.publisher.send_replace(Some(full.cropped(rect)));
@@ -254,7 +260,7 @@ fn record(
 ) -> Result<()> {
     let Some(area) = status.borrow().area() else { return Ok(()) };
     let monitor = monitor(area.display)?;
-    let mut cropper = Cropper { publisher, status, display: area.display, full: None, published: None, checked: None };
+    let mut cropper = Cropper { publisher, status, display: area.display, full: None, published: None, place: None };
     if HIDE_OVERLAY {
         // Windows only records changes, so a still screen needs a first picture of its own. On
         // macOS it would show the ink, and the recording starts with a picture anyway.

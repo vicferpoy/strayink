@@ -49,7 +49,8 @@ Rules that are easy to break:
 - **What is shared is part of one display** (`source::Area`): the recorder crops to it, the overlay
   covers it and `Ink` has its size in points. Change it through `Sharing`, which keeps the three
   together. Sharing something else clears the drawing; resizing a window keeps it. A shared window's
-  picture goes out only while the window is where it was last seen, or it would show what is behind.
+  picture goes out only while the window is where it was last seen and has been there for a moment
+  (`SETTLE` in `src/screen.rs`), or it would show what is behind.
 - **A new size reaches tablets on `/ink`** as `{"type":"screen","screen":[w,h]}`, with `null` while
   nothing is shared, as in `ready`. Only the computer sends it. The page keeps `/screen` open only while
   something is shared.
