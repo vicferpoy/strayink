@@ -89,6 +89,10 @@ fn source(state: &State, shared: &Shared, left: f32, [width, height]: [f32; 2]) 
         }
     };
     let mode = Mode::of(shared.source);
+    let (note, color) = match state.stalled {
+        true => ("Can’t capture the screen. Trying again…", style::HIDDEN_INK),
+        false => (mode.privacy(), style::SECONDARY),
+    };
     let names = col()
         .grow(1.0)
         .w(0.0)
@@ -135,7 +139,7 @@ fn source(state: &State, shared: &Shared, left: f32, [width, height]: [f32; 2]) 
                 .child(change),
         )
         .child(
-            style::label(mode.privacy(), style::SMALL, style::SECONDARY)
+            style::label(note, style::SMALL, color)
                 .absolute(privacy_at[0], privacy_at[1])
                 .live_offset(&privacy_offset),
         )

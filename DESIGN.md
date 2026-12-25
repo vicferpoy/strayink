@@ -88,6 +88,8 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - Elide the source before reducing targets. Expose the full name on hover. The monitor keeps working while folded.
 - Drag mark or grip after 4 points. Follow without easing. Clamp to usable bounds. Snap flush within 10 of the top. Record the desired center and top separately from the clamped position.
 - Hide removes bar, line and outline. Preserve the outline preference, sharing and ink. The clock-area icon restores the bar or the main window.
+- When the last device is lost, not when it leaves, the broken rim turns hidden ink. Folded, a hint under the bar says “Connection lost” for 4 s. Unfolded, those words stand where the Ink switch was, and the window’s line under the QR code says it too. A device connecting or sharing stopping ends it. A screen that turns off or an app switch is not a loss.
+- A recording that keeps failing for 3 s says “Can’t capture the screen” in place of the source’s name and in a hint under the folded bar, until a picture arrives.
 - No invisible edge trigger. No polling, passive keyboard capture, hit areas in shadows or clicks replayed to another app.
 - Bar, outline, line, hints and ink stay out of the clean stream. Exports add only the intended ink.
 
@@ -170,7 +172,7 @@ For elapsed t seconds, displacement d = x − target and b = v + ωd, use x′ =
 | Switch release | Thumb 18 in 220, track crossfade 160, Settle | Reverse the remaining distance. Never queue two toggles. |
 | Tab | Stroke and incoming content move together at ω 34. Content moves 26 toward the chosen side. Prior pane leaves at ω 49. | Retarget the stroke. Old panes become inert immediately. |
 | Source | Move one image at ω 28. Fade siblings out 125, details in 200 and setup in 240 Settle. | Return from the visible rectangle. Drop a vanished source immediately. |
-| Connection | Window recedes 16 up to .97 in 160. Folded bar descends 14 in 260 Settle. | A reopen cancels the hide. A lost device swaps the monitor for the broken rim. |
+| Connection | Window recedes 16 up to .97 in 160. Folded bar descends 14 in 260 Settle. | A reopen cancels the hide. A device that leaves swaps the monitor for the broken rim, warm if it was lost. |
 | Bar | Use the open fraction and direct movement above. Keep one body. | Reverse at the current width and velocity. Maintain pointer capture. |
 | Panel or menu | Scale .94 to 1 from the trigger, descend from 8 above, or rise from 8 below as a phone’s sheet, 220 Settle. Opacity 140. Exit 125. Menu alone travels 7 in 180. | Reverse from current transform. New trigger owns input immediately. Pen closes instantly. |
 | Tool feedback | Ink icon 0.7 to 1 in 160. Caret turns 180° in 180. Toolbar descends 5 in 180 with type at full width. | Replace on input. Never animate the live picture. |

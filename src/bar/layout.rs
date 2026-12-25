@@ -8,6 +8,8 @@ pub const FOLDED: [f32; 2] = [108.0, 38.0];
 const HEIGHT: f32 = 56.0;
 /// The ink switch unfolded, and the group beside it.
 pub const EYE: f32 = 115.0;
+/// What takes its place once the last device is lost.
+pub const LOST: f32 = 156.0;
 pub const MIDDLE: f32 = 300.0;
 /// Where the name of what is shared starts.
 const SOURCE: f32 = 73.0;
@@ -34,10 +36,10 @@ fn eye_start(width: f32, eye: f32) -> f32 {
     (width - eye - MIDDLE - 11.0) / 2.0
 }
 
-/// How wide the name of what is shared can be.
-pub fn source_room(room: [f32; 2]) -> f32 {
+/// How wide the name of what is shared can be, with the eye `eye` points wide.
+pub fn source_room(room: [f32; 2], eye: f32) -> f32 {
     // Its button also has an icon, a swap mark and padding.
-    (eye_start(open_width(room), EYE) - SOURCE - 12.0 - 65.0).clamp(40.0, 280.0)
+    (eye_start(open_width(room), eye) - SOURCE - 12.0 - 65.0).clamp(40.0, 280.0)
 }
 
 #[derive(Clone, Copy)]
@@ -78,15 +80,14 @@ pub struct Parts {
     pub rest: f32,
 }
 
-/// With a device connected the eye is a switch, which grows as the bar unfolds.
-pub fn parts(room: [f32; 2], place: Place, connected: bool) -> Parts {
+/// The eye is `eye` points wide once unfolded: it grows with the bar when it has words to show.
+pub fn parts(room: [f32; 2], place: Place, eye: f32) -> Parts {
     let open = open_width(room);
     let p = place.unfolded;
     // What only the unfolded bar has comes in at the end, once there is room for it.
     let start = if open < 945.0 { 0.92 } else { 0.72 };
     let u = ((p - start) / (1.0 - start)).clamp(0.0, 1.0);
     let rest = u * u * (3.0 - 2.0 * u);
-    let eye = if connected { EYE } else { NARROW };
     let eye_at = eye_start(open, eye);
     let compact = (place.height - COMPACT) / 2.0;
     let tall = (place.height - 36.0) / 2.0;

@@ -163,6 +163,14 @@ Rules that are easy to break:
   `Clothesline::pose` repeats where `line.rs` puts a print; change them together.
 - **Overlay changes made from outside its window need `Tx::animated`**, or Rune applies them without
   motion. `follow` in `bar/mod.rs` and the clothesline's `Host` do it.
+- **A device that drops is lost only if it didn't say it was leaving**: with a close frame, or with
+  `{"type":"away"}`, which the page sends as it goes to the background (`back` when it returns).
+  Android cuts the socket of a page there, without a close frame, seconds after the screen goes off.
+  `Canvas::lost` is set when the last one is lost, and cleared by one that joins or by unsharing.
+- **When the app quits, `/ink` closes with code 4001** and the page stops retrying. `run` waits for
+  that before the runtime goes. If the server ends by itself the app quits and says why.
+- **A recording that keeps failing** sets `Canvas::stalled`, which reaches tablets on `/ink` as
+  `{"type":"recording","failing":bool}`. The first picture that goes out clears it.
 - **Record only while a tablet is connected and something is shared.** With no tablet the app should
   use no CPU, except to follow a shared window, so that the outline stays on it.
 - **Over Wi-Fi the page is not a secure context**, so `pointerrawupdate` and the wake lock are missing

@@ -16,8 +16,13 @@ const LINE: f32 = 341.0;
 /// The QR code with what to do with it, placed in the column at `x`, `width` wide, of a room
 /// `height` high. The code gets smaller with the line of snapshots out, so that it all fits.
 pub fn code(state: &State, [x, width]: [f32; 2], height: f32) -> El {
+    let (words, color) = match state.dropped {
+        true => ("Connection lost. Your device reconnects by itself, or scan the code again.", style::HIDDEN_INK),
+        false => ("On the same network, scan with your phone or tablet.", style::PAPER),
+    };
     // What is under the code: the sentence, the ways and, while the ink is hidden, its warning.
-    let tail = if state.hidden { 117.0 } else { 96.0 };
+    // A lost connection takes one more line of the sentence.
+    let tail = if state.hidden { 117.0 } else { 96.0 } + if state.dropped { 26.0 } else { 0.0 };
     let over = |depth: f32| mix(22.0, 12.0, drawer::portion(depth));
     let side = move |depth: f32| QR_SIZE.min(height - depth - over(depth) - tail - 24.0);
     let top = move |depth: f32| depth + session::center(height, depth) - (side(depth) + over(depth) + tail) / 2.0;
@@ -35,7 +40,8 @@ pub fn code(state: &State, [x, width]: [f32; 2], height: f32) -> El {
         .items_center()
         .live_offset(&under)
         .child(
-            style::label("On the same network, scan with your phone or tablet.", style::LEAD, style::PAPER)
+            style::label(words, style::LEAD, color)
+                .role("status")
                 .max_w(LINE)
                 .align(Align::Center)
                 .wrap(),

@@ -25,7 +25,8 @@ mod tray;
 use std::error::Error;
 use std::net::{Ipv4Addr, TcpListener};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use rune::{Cx, El, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, WindowSpec};
 use tokio::sync::watch;
@@ -85,13 +86,16 @@ fn run() -> Result<(), Box<dyn Error>> {
     rune::set_app_icon_resource(1);
     #[cfg(target_os = "macos")]
     rune::set_app_icon(include_bytes!("../assets/logo/icon-dock.png").as_slice())?;
+    let layers = Layers::default();
+    let canvas = Canvas::new(Ink::new(layers.clone()));
+    let tablets = watch::Sender::new(0);
+    let (quitting, mut connected) = (canvas.clone(), tablets.subscribe());
+    let stopped = Arc::new(OnceLock::new());
+    let failed = stopped.clone();
     // `run_windows` would print why it can't start and exit.
     let ended = rune::try_run_windows_with(Default::default(), move |displays| {
         // The overlay stays hidden until something is shared, and takes its size then.
         let size = (1920.0, 1080.0);
-        let layers = Layers::default();
-        let canvas = Canvas::new(Ink::new(layers.clone()));
-        let tablets = watch::Sender::new(0);
         let snapshots = Snapshots::default();
 
         let mut app = control::app();
@@ -110,7 +114,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         });
 
         let sharing = Sharing::new(runtime.clone(), canvas.clone(), overlay.clone(), displays.to_vec());
-        let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), sharing.status());
+        let stalled = canvas.stalled().clone();
+        let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), sharing.status(), stalled);
         let window = app.handle();
         let actions = Actions { canvas: canvas.clone(), sharing: sharing.clone(), window, bar: bar::Handle::default() };
         bar::install(&mut app, &runtime, actions.clone(), tablets.subscribe(), snapshots.clone());
@@ -126,11 +131,33 @@ fn run() -> Result<(), Box<dyn Error>> {
             actions,
         };
         let app = control::install(app, control);
-        runtime.spawn(server::serve(listener, Session { token, canvas, screen, snapshots, tablets }));
+        let session = Session { token, canvas, screen, snapshots, tablets };
+        let serving = runtime.spawn(server::serve(listener, session));
+        // Without the server, the window offers a code that leads nowhere: better to close and say so.
+        let window = app.handle();
+        runtime.spawn(async move {
+            let why = match serving.await {
+                Ok(Ok(())) => "it just ended".to_owned(),
+                Ok(Err(error)) => error.to_string(),
+                Err(error) => error.to_string(),
+            };
+            stopped.set(format!("the server stopped: {why}")).ok();
+            window.quit();
+        });
         [WindowSpec::from_app("control", app)]
+    });
+    // Read before the runtime goes, which ends the server too.
+    let failure = failed.get().cloned();
+    // Tablets are told that the app was closed, or they would wait for it to come back.
+    quitting.quit();
+    server.block_on(async {
+        tokio::time::timeout(Duration::from_secs(1), connected.wait_for(|count| *count == 0)).await.is_ok()
     });
     // Threads may still be waiting on the runtime, and quitting doesn't wait for them.
     server.shutdown_background();
     ended?;
-    Ok(())
+    match failure {
+        Some(why) => Err(why.into()),
+        None => Ok(()),
+    }
 }

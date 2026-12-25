@@ -24,9 +24,13 @@ pub const PORT: u16 = 7420;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Tablets ping several times per second, so a silent one is gone.
 const TABLET_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a tablet has to answer that the app is quitting.
+const GOODBYE: Duration = Duration::from_millis(500);
 const CHANGE_BACKLOG: usize = 1024;
 /// Close code telling the tablet that its pairing code is no longer valid.
 const INVALID_TOKEN: u16 = 4401;
+/// Close code telling the tablet that the app is quitting, so there is nothing to wait for.
+const APP_CLOSED: u16 = 4001;
 /// A binary message on `/ink` is an action byte followed by a PNG of the drawing, which the tablet
 /// paints at the size of the picture of the screen.
 const COPY: u8 = 0;
@@ -43,6 +47,12 @@ pub struct Canvas {
     inked: watch::Sender<bool>,
     /// The tablet that began the latest stroke. Read and written under the ink's lock.
     author: Arc<AtomicU64>,
+    /// Whether the last tablet left without a word and none has come back.
+    lost: watch::Sender<bool>,
+    /// Whether recording the screen keeps failing.
+    stalled: watch::Sender<bool>,
+    /// Set when the app quits.
+    quitting: watch::Sender<bool>,
 }
 
 #[derive(Clone)]
@@ -57,7 +67,27 @@ impl Canvas {
         let visible = watch::Sender::new(ink.visible());
         let inked = watch::Sender::new(false);
         let changes = broadcast::Sender::new(CHANGE_BACKLOG);
-        Self { ink: Arc::new(Mutex::new(ink)), changes, visible, inked, author: Arc::default() }
+        let (lost, stalled, quitting) = Default::default();
+        let ink = Arc::new(Mutex::new(ink));
+        Self { ink, changes, visible, inked, author: Arc::default(), lost, stalled, quitting }
+    }
+
+    pub fn lost(&self) -> watch::Receiver<bool> {
+        self.lost.subscribe()
+    }
+
+    /// The recorder writes it, and everyone who says so follows it.
+    pub fn stalled(&self) -> &watch::Sender<bool> {
+        &self.stalled
+    }
+
+    /// Tells the tablets that the app is quitting.
+    pub fn quit(&self) {
+        self.quitting.send_replace(true);
+    }
+
+    fn set_lost(&self, lost: bool) {
+        self.lost.send_if_modified(|was| std::mem::replace(was, lost) != lost);
     }
 
     pub fn visibility(&self) -> watch::Receiver<bool> {
@@ -115,6 +145,10 @@ impl Canvas {
     /// changes the same as the ink's.
     fn record(&self, ink: &mut Ink, origin: Option<u64>, command: Command) {
         ink.apply(command.clone());
+        // With nothing shared there is nothing a tablet is missing.
+        if let Command::Screen { screen: None } = command {
+            self.set_lost(false);
+        }
         if let (Command::Begin { .. }, Some(tablet)) = (&command, origin) {
             self.author.store(tablet, Ordering::Relaxed);
         }
@@ -160,13 +194,19 @@ pub struct Session {
 struct Tablet<'a> {
     id: u64,
     session: &'a Session,
+    /// Whether its connection ended without it saying that it was leaving.
+    lost: bool,
 }
 
 impl<'a> Tablet<'a> {
     fn new(session: &'a Session) -> Self {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-        session.tablets.send_modify(|count| *count += 1);
-        Self { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), session }
+        // Changed together with the count, so that one leaving can't undo what one arriving did.
+        session.tablets.send_modify(|count| {
+            *count += 1;
+            session.canvas.set_lost(false);
+        });
+        Self { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), session, lost: false }
     }
 
     fn apply(&self, command: Command) {
@@ -178,7 +218,13 @@ impl Drop for Tablet<'_> {
     fn drop(&mut self) {
         self.session.canvas.leave(self.id);
         self.apply(Command::Hover { at: None });
-        self.session.tablets.send_modify(|count| *count -= 1);
+        let canvas = &self.session.canvas;
+        let lost = self.lost && canvas.lock().screen().is_some();
+        self.session.tablets.send_modify(|count| {
+            *count -= 1;
+            // While another one is connected, only the count changes.
+            canvas.set_lost(lost && *count == 0);
+        });
     }
 }
 
@@ -194,6 +240,10 @@ enum Incoming {
 enum Request {
     Hello { token: String },
     Ping { sent: f64 },
+    /// The page went to the background, where the system can cut it off at any moment.
+    Away,
+    /// And came back.
+    Back,
 }
 
 #[derive(Serialize)]
@@ -210,6 +260,8 @@ enum Reply {
         snapshots: u64,
     },
     Pong { sent: f64 },
+    /// Whether recording the screen keeps failing.
+    Recording { failing: bool },
     Copied { ok: bool },
     /// `count` is how many snapshots were taken since the app started.
     Snapshot { saved: bool, count: u64 },
@@ -277,7 +329,15 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
     if !send(&mut socket, &ready).await {
         return;
     }
-    let tablet = Tablet::new(&session);
+    let mut tablet = Tablet::new(&session);
+    let mut stalled = session.canvas.stalled.subscribe();
+    if *stalled.borrow() {
+        stalled.mark_changed();
+    }
+    let mut quitting = session.canvas.quitting.subscribe();
+    // Leaving is a close frame, or whatever ends a page that said it went to the background.
+    // Silence, an error and an end without either lose the tablet.
+    let (mut closed, mut away) = (false, false);
     loop {
         let open = tokio::select! {
             message = tokio::time::timeout(TABLET_TIMEOUT, socket.recv()) => match message {
@@ -292,13 +352,24 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
                         }
                         true
                     }
-                    Ok(Incoming::Request(request)) => answer(&mut socket, request).await,
+                    Ok(Incoming::Request(request)) => {
+                        away = match request {
+                            Request::Away => true,
+                            Request::Back => false,
+                            Request::Hello { .. } | Request::Ping { .. } => away,
+                        };
+                        answer(&mut socket, request).await
+                    }
                     Err(error) => {
                         eprintln!("ignored a malformed message: {error}");
                         true
                     }
                 },
                 Ok(Some(Ok(Message::Binary(data)))) => receive_drawing(&mut socket, &session, data).await,
+                Ok(Some(Ok(Message::Close(_)))) => {
+                    closed = true;
+                    true
+                }
                 Ok(Some(Ok(_))) => true,
                 Ok(Some(Err(_)) | None) | Err(_) => false,
             },
@@ -306,10 +377,27 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
                 Ok(change) if change.origin == Some(tablet.id) => true,
                 Ok(change) => send(&mut socket, &change.command).await,
                 // A tablet that fell behind reconnects and gets the whole drawing again.
-                Err(_) => false,
+                Err(_) => {
+                    closed = true;
+                    false
+                }
             },
+            Ok(()) = stalled.changed() => {
+                let failing = *stalled.borrow_and_update();
+                send(&mut socket, &Reply::Recording { failing }).await
+            }
+            Ok(()) = quitting.changed() => {
+                let frame = CloseFrame { code: APP_CLOSED, reason: "closed".into() };
+                socket.send(Message::Close(Some(frame))).await.ok();
+                // Read until it answers: a process that ends with pings unread resets the
+                // connection, and the frame can be lost with it.
+                while let Ok(Some(Ok(_))) = tokio::time::timeout(GOODBYE, socket.recv()).await {}
+                closed = true;
+                false
+            }
         };
         if !open {
+            tablet.lost = !(closed || away);
             return;
         }
     }
@@ -317,7 +405,7 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
 
 async fn answer(socket: &mut WebSocket, request: Request) -> bool {
     match request {
-        Request::Hello { .. } => true,
+        Request::Hello { .. } | Request::Away | Request::Back => true,
         Request::Ping { sent } => send(socket, &Reply::Pong { sent }).await,
     }
 }
