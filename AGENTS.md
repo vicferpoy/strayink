@@ -224,6 +224,8 @@ CI has two independent workflows, and each one starts only when its files change
   with the real tablet. Copying, saving and dragging a print into a browser have not been tried on a
   real desktop.
 - **USB:** never tried.
+- **Phones and drawing with a finger:** checked only in headless Chrome with simulated touch and pen,
+  never on a real phone.
 
 Possible next steps, none of them started:
 
