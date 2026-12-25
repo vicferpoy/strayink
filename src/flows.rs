@@ -83,6 +83,17 @@ impl Tablet {
         serde_json::from_str(self.0.read().unwrap().to_text().unwrap()).unwrap()
     }
 
+    /// Receives the next message, past the ends: tablets joining or leaving end the stroke in progress
+    /// on every other one.
+    fn next_change(&mut self) -> Value {
+        loop {
+            let message = self.receive();
+            if message["type"] != "end" {
+                return message;
+            }
+        }
+    }
+
     /// Receives a change of the screen: its width and height, and the change's left and top.
     fn receive_change(&mut self) -> [u16; 4] {
         let message = self.0.read().unwrap().into_data();
@@ -125,13 +136,6 @@ fn shared_drawing() {
     let stroke = |id: u32, tool: &str, points: &Value| {
         json!({ "id": id, "tool": tool, "color": 255, "width": 4.0, "opacity": 0.5, "fill": "tint", "points": points })
     };
-    // Tablets joining or leaving end the stroke in progress on every other one.
-    let next_change = |tablet: &mut Tablet| loop {
-        let message = tablet.receive();
-        if message["type"] != "end" {
-            return message;
-        }
-    };
     let draw = |author: &mut Tablet, viewer: &mut Tablet, id, tool: &str, points: &Value| {
         for message in [begin(id, tool), json!({ "type": "points", "points": points }), json!({ "type": "end" })] {
             author.send(message.clone());
@@ -148,7 +152,7 @@ fn shared_drawing() {
     // Sends a change and waits until the computer has it.
     let change = |from: &mut Tablet, to: &mut Tablet, message: Value| {
         from.send(message.clone());
-        assert_eq!(next_change(to), message);
+        assert_eq!(to.next_change(), message);
     };
 
     // Hovering stays on the computer, so the viewer's next message is the stroke.
@@ -181,7 +185,7 @@ fn shared_drawing() {
     change(&mut author, &mut viewer, begin(3, "pen"));
     change(&mut author, &mut viewer, points.clone());
     computer.canvas.clear();
-    assert_eq!(next_change(&mut viewer), json!({ "type": "clear" }));
+    assert_eq!(viewer.next_change(), json!({ "type": "clear" }));
     change(&mut author, &mut viewer, points);
     assert_eq!(computer.join().1, json!([]));
     let (mut late, _) = computer.join();
@@ -228,13 +232,28 @@ fn live_screen() {
 fn snapshots() {
     let computer = Computer::start();
     let (mut tablet, _) = computer.join();
+    let (mut other, _) = computer.join();
     computer.show(RgbaImage::from_pixel(100, 60, Rgba([0, 0, 255, 255])));
+    let draw = |author: &mut Tablet, viewer: &mut Tablet, id: u64| {
+        for message in [
+            json!({ "type": "begin", "id": id, "tool": "pen", "color": 0, "width": 4.0, "opacity": 1.0, "fill": "tint" }),
+            json!({ "type": "points", "points": [[0.5, 0.5, 0.5]] }),
+            json!({ "type": "end" }),
+        ] {
+            author.send(message.clone());
+            let received = if message["type"] == "end" { viewer.receive() } else { viewer.next_change() };
+            assert_eq!(received, message);
+        }
+    };
+    let ids = |strokes: Value| strokes.as_array().unwrap().iter().map(|stroke| stroke["id"].clone()).collect::<Vec<_>>();
+    draw(&mut tablet, &mut other, 1);
+    draw(&mut tablet, &mut other, 2);
     let take = |tablet: &mut Tablet, drawing: &RgbaImage| {
         let mut message = Cursor::new(vec![1]);
         message.set_position(1);
         drawing.write_to(&mut message, ImageFormat::Png).unwrap();
         tablet.0.send(Message::binary(message.into_inner())).unwrap();
-        tablet.receive()
+        tablet.next_change()
     };
 
     let mut drawing = RgbaImage::new(100, 60);
@@ -246,6 +265,20 @@ fn snapshots() {
     assert_eq!((png.dimensions(), kept[0].width, kept[0].height), ((100, 60), 100, 60));
     assert_eq!(png.get_pixel(30, 20), &Rgba([255, 0, 0, 255]));
     assert_eq!(png.get_pixel(0, 0), &Rgba([0, 0, 255, 255]));
+
+    // A tablet that joins knows how many there are.
+    assert_eq!(computer.connect("ink", TOKEN).receive()["snapshots"], 1);
+
+    // The tablet then erases what was in the picture, which one Undo brings back. What was drawn
+    // meanwhile stays through both.
+    draw(&mut other, &mut tablet, 3);
+    let erase = json!({ "type": "erase", "ids": [1, 2] });
+    tablet.send(erase.clone());
+    assert_eq!(other.next_change(), erase);
+    assert_eq!(ids(computer.join().1), [3]);
+    tablet.send(json!({ "type": "undo" }));
+    assert_eq!(other.next_change(), json!({ "type": "undo" }));
+    assert_eq!(ids(computer.join().1), [1, 2, 3]);
 
     // A drawing painted for another size of screen is refused.
     let reply = take(&mut tablet, &RgbaImage::new(60, 100));

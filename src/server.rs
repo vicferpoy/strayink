@@ -114,14 +114,15 @@ impl Canvas {
     }
 
     /// The drawing as it is now and the changes that follow it.
-    fn join(&self) -> (Reply, broadcast::Receiver<Change>) {
+    fn join(&self, snapshots: u64) -> (Reply, broadcast::Receiver<Change>) {
         // The drawing is sent as finished strokes, so whatever is being drawn ends here.
         self.apply(None, Command::End);
         let ink = self.lock();
         let strokes = ink.strokes().to_vec();
         let (undo, redo) = ink.history();
         let (undo, redo) = (undo.to_vec(), redo.to_vec());
-        let ready = Reply::Ready { screen: ink.screen(), strokes, undo, redo, visible: ink.visible() };
+        let ready =
+            Reply::Ready { screen: ink.screen(), strokes, undo, redo, visible: ink.visible(), snapshots };
         (ready, self.changes.subscribe())
     }
 
@@ -184,7 +185,15 @@ enum Request {
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Reply {
     /// The drawing and its history, so that a tablet that joins can undo and redo too.
-    Ready { screen: Option<[f32; 2]>, strokes: Vec<Stroke>, undo: Vec<Step>, redo: Vec<Step>, visible: bool },
+    /// `snapshots` is how many were taken since the app started.
+    Ready {
+        screen: Option<[f32; 2]>,
+        strokes: Vec<Stroke>,
+        undo: Vec<Step>,
+        redo: Vec<Step>,
+        visible: bool,
+        snapshots: u64,
+    },
     Pong { sent: f64 },
     Copied { ok: bool },
     /// `count` is how many snapshots were taken since the app started.
@@ -244,7 +253,7 @@ where
 }
 
 async fn serve_ink(mut socket: WebSocket, session: Session) {
-    let (ready, mut changes) = session.canvas.join();
+    let (ready, mut changes) = session.canvas.join(session.snapshots.taken());
     if !send(&mut socket, &ready).await {
         return;
     }

@@ -33,6 +33,7 @@ const ICONS = {
   visibility: "M2 12q10-16 20 0-10 16-20 0Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   hide: "m3 3 18 18M9 5q8-2 13 7l-3 4M6 7l-4 5q6 9 14 6m-7-9a4 4 0 0 0 6 6",
   copy: "M9 10q0-2 2-2h8q2 0 2 2v9q0 2-2 2h-8q-2 0-2-2ZM15 8V5q0-2-2-2H5q-2 0-2 2v8q0 2 2 2h4",
+  camera: "M4 7h3l2-3h6l2 3h3q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 2-2Zm12 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
   full: "M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5",
   exit: "M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5",
   flip: "M3 7h18l-4-4M21 17H3l4 4",
@@ -176,7 +177,7 @@ function load() {
 
 /**
  * Builds the toolbar. `actions` are what it asks of the page: `undo`, `redo`, `clear`,
- * `setVisible(visible)`, `copy`, `resetZoom` and `sample(callback)`, which calls back with the color of
+ * `setVisible(visible)`, `copy`, `snapshot`, `resetZoom` and `sample(callback)`, which calls back with the color of
  * the next point of the screen the pen touches, or is cancelled with `null`.
  */
 export function createToolbar(actions) {
@@ -196,7 +197,7 @@ export function createToolbar(actions) {
   let hsv = toHsv(color, 0);
   let sampling = false;
   let noticeTimer = 0;
-  const state = { canUndo: false, canRedo: false, empty: true, visible: true, zoom: 1, connected: false, latency: null };
+  const state = { canUndo: false, canRedo: false, empty: true, visible: true, zoom: 1, connected: false, latency: null, snapshots: 0 };
 
   const dock = byId("dock");
   const panels = [...document.querySelectorAll(".panel")];
@@ -321,10 +322,12 @@ export function createToolbar(actions) {
 
   /** Shows what the page says about the drawing, the view and the connection. */
   function renderState() {
-    const { canUndo, canRedo, empty, visible, zoom, connected, latency } = state;
+    const { canUndo, canRedo, empty, visible, zoom, connected, latency, snapshots } = state;
     byId("undo").disabled = !canUndo;
     byId("redo").disabled = !canRedo;
     byId("clear").disabled = empty;
+    label(byId("snapshot"), `Snapshot · Save and clear · ${snapshots} this session`);
+    byId("snapshot-count").textContent = snapshots > 99 ? "99+" : snapshots;
 
     const visibility = byId("visibility");
     press(visibility, visible);
@@ -447,6 +450,7 @@ export function createToolbar(actions) {
   });
   byId("visibility").addEventListener("click", () => actions.setVisible(!state.visible));
   byId("copy").addEventListener("click", () => actions.copy());
+  byId("snapshot").addEventListener("click", () => actions.snapshot());
   byId("zoom").addEventListener("click", () => actions.resetZoom());
 
   for (const button of [byId("collapse"), byId("expand")]) {
