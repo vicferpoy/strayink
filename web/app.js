@@ -486,11 +486,11 @@ function snapshotTaken(saved) {
   const ids = strokes.filter(({ id }) => taking.has(id)).map(({ id }) => id);
   taking = null;
   if (!saved) {
-    toolbar.notify("Couldn't save snapshot · Drawing kept");
+    toolbar.notify("Couldn't save. Try again.");
     return;
   }
   if (ids.length) issue({ type: "erase", ids });
-  toolbar.notify(ids.length ? "Snapshot saved · Undo restores the drawing" : "Snapshot saved");
+  toolbar.notify("Snapshot saved");
 }
 
 // ---- Pen input -------------------------------------------------------------

@@ -176,7 +176,7 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
 
 #copy svg { width: 21px; height: 21px; }
 #dock #snapshot { inline-size: 70px; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
-#snapshot svg { width: 21px; height: 21px; }
+#snapshot-count:empty { display: none; }
 
 #dock #zoom {
   flex-direction: column;

@@ -448,8 +448,10 @@ export function createToolbar(actions) {
     byId("undo").disabled = !canUndo;
     byId("redo").disabled = !canRedo;
     byId("clear").disabled = empty;
-    label(byId("snapshot"), `Snapshot · Save and clear · ${snapshots} this session`);
-    byId("snapshot-count").textContent = snapshots > 99 ? "99+" : snapshots;
+    // The figure stops at 99 to keep its room. The name has the exact one.
+    const snapshot = "Snapshot, save and clear ink";
+    label(byId("snapshot"), snapshots ? `${snapshot}, ${snapshots} saved` : snapshot, snapshot);
+    byId("snapshot-count").textContent = snapshots ? (snapshots > 99 ? "99+" : snapshots) : "";
 
     const visibility = byId("visibility");
     visibility.classList.toggle("off", !visible);
@@ -833,9 +835,13 @@ export function createToolbar(actions) {
     constrain: () => settings.constrain,
     update(changes) {
       if (Object.entries(changes).every(([key, value]) => state[key] === value)) return;
-      const shown = state.visible;
+      const { visible: shown, snapshots: taken, connected } = state;
       Object.assign(state, changes);
       renderState();
+      // Not for the count a tablet finds when it joins.
+      if (connected && state.snapshots > taken) {
+        animate(byId("snapshot-count"), [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], 200);
+      }
       if (state.visible === shown) return;
       animate(byId("visibility").firstElementChild, [{ transform: "scale(0.7)" }, { transform: "none" }], 160);
       // Said for a moment, as the crossed eye says it from then on.
