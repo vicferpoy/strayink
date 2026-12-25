@@ -472,7 +472,13 @@ impl Embeds for Bar {
     }
 
     fn moved(&mut self, tx: &mut Tx) {
-        self.motion.wake();
+        // Under the open picture there is nothing to watch move: what changes there while the line
+        // is still is put straight at rest.
+        if self.line.away.is_some() && !self.motion.moving() {
+            self.line.settle();
+        } else {
+            self.motion.wake();
+        }
         self.animate(tx);
         self.sync_viewer(None);
     }
