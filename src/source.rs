@@ -194,14 +194,14 @@ pub fn displays() -> Vec<Choice> {
         .enumerate()
         .map(|(index, (monitor, display))| {
             let pixels = display.pixels();
-            let mut detail = format!("{} × {}", pixels.width, pixels.height);
-            if monitor.is_primary().unwrap_or(false) {
-                detail = format!("Main display · {detail}");
-            }
+            let title = match monitor.is_primary().unwrap_or(false) {
+                true => "Main screen".to_owned(),
+                false => format!("Screen {}", index + 1),
+            };
             Choice {
                 source: Source::Display(display.id),
-                title: format!("Display {}", index + 1),
-                detail,
+                title,
+                detail: format!("{} × {}", pixels.width, pixels.height),
                 thumbnail: monitor.capture_image().ok().map(|image| thumbnail(&image)),
             }
         })

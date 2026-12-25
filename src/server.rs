@@ -36,6 +36,8 @@ pub struct Canvas {
     changes: broadcast::Sender<Change>,
     /// Whether the computer shows the drawing, for the control window to follow.
     visible: watch::Sender<bool>,
+    /// Whether anything is drawn, for the control window to follow.
+    inked: watch::Sender<bool>,
 }
 
 #[derive(Clone)]
@@ -48,11 +50,22 @@ struct Change {
 impl Canvas {
     pub fn new(ink: Ink) -> Self {
         let visible = watch::Sender::new(ink.visible());
-        Self { ink: Arc::new(Mutex::new(ink)), changes: broadcast::Sender::new(CHANGE_BACKLOG), visible }
+        let inked = watch::Sender::new(false);
+        let changes = broadcast::Sender::new(CHANGE_BACKLOG);
+        Self { ink: Arc::new(Mutex::new(ink)), changes, visible, inked }
     }
 
     pub fn visibility(&self) -> watch::Receiver<bool> {
         self.visible.subscribe()
+    }
+
+    pub fn inked(&self) -> watch::Receiver<bool> {
+        self.inked.subscribe()
+    }
+
+    /// Shows or hides the drawing on this computer.
+    pub fn set_visible(&self, visible: bool) {
+        self.apply(None, Command::Visibility { visible });
     }
 
     /// Clears the drawing here and on every tablet.
@@ -88,6 +101,8 @@ impl Canvas {
     /// changes the same as the ink's.
     fn record(&self, ink: &mut Ink, origin: Option<u64>, command: Command) {
         ink.apply(command.clone());
+        let drawn = !ink.strokes().is_empty();
+        self.inked.send_if_modified(|inked| std::mem::replace(inked, drawn) != drawn);
         if let Command::Visibility { visible } = command {
             self.visible.send_replace(visible);
         }

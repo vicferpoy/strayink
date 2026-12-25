@@ -1,0 +1,180 @@
+# Inkpane
+
+The picture comes first. The controls borrow two things from the mark, an open frame and a stroke.
+The frame says where the action applies. The stroke says which thing you chose.
+
+## Before adding a control
+
+- Put it beside the thing it changes. Keep the picture in place while changing a tool.
+- Give it a home when collapsed, disconnected, hidden, focused and interrupted.
+- Make the first pen contact count, including the contact that dismisses a panel.
+- Show a state once. Change the drawing of a control as well as its color.
+- Spend words on privacy, setup, unfamiliar gestures and recovery.
+- At rest, stop. A waiting user should see no pulse, spinner or idle tip.
+
+## Materials
+
+Logical points on the computer, CSS pixels on the tablet. Respect system scaling and safe areas.
+
+| Role | Value | Use |
+|---|---|---|
+| Ground | #17181A | Main window, dark text on a light face |
+| Canvas surround | #151619 | Unused space around the shared picture |
+| Floating surface | #222427 | Bar, toolbar, panels, notices and menus |
+| Hover | #333539 | One target under the pointer |
+| Rule | #45484D | Between groups only, 1 thick |
+| Paper | #F6F5F1 | Text, selected tool, focus, active tab stroke |
+| Secondary | #BCBEC2 | Source detail, captions and hints |
+| Hidden ink | #FFCC87 | Crossed eye or hidden setting, dark glyph on light amber on tablet |
+| Brand red | #E5484D | Logo and actual ink, including tool samples |
+
+- A floating surface may have one static shadow, black 20%, y 8, blur 24, plus 1 px light edge at 12%.
+- Keep the surface opaque on light and dark pictures. Only color fields interpolate colors.
+- MuseoModerno variable throughout app-owned UI. Keep the font license with both files. Leave native menus to the OS.
+- Use lockup-on-dark.svg at 128 wide in the header and 102 in More. Never typeset the name beside the mark. Tabs 19/26 at 550 in both states, tracking −0.4.
+- Source 16/21 at 580, session source 18/24 at 575, scan line 17/26 at 530.
+- Controls 14/20 at 530, prose 14/21 at 480, secondary 13/19 at 460. Minimum 13. Inputs 16.
+- Reserve stable widths for changing numbers. Use tabular figures if present. Never stretch type.
+- Space in 4s. Typical gaps 4, 8, 12, 16, 24 and 36. Group by proximity before adding a rule.
+- Radius 4 on thumbs, 5 on source pictures, 7 on controls, 11 on floating surfaces. Pinned edges are square.
+- Standard hit area 36 × 36 on computer, 44 × 44 on tablet. Compact computer controls may use 32.
+- Icons use a 24 grid, 1.75 stroke, round caps and joins. Render at 18–21 on computer, 21–24 on tablet.
+- Use an eraser with a short baseline for Clear ink on the computer. Reserve the bin for deleting snapshots.
+- Keep the logo intact. Use mark-small.svg through 24 physical px, mark.svg above. Never animate its paths.
+
+## Shared controls
+
+| Piece | Rules |
+|---|---|
+| Tabs | Plain nouns, 32 apart, 44 high. Underline the measured label with a gently tapered 4 px stroke. One selected tab in the focus order. Arrows wrap, Home and End reach the extremes. |
+| Switch | Entire 56 high row acts. Track 40 × 22, radius 6. Dark 16 × 16 thumb inset 3. Off on left over #858A91, on at right over paper. On press widen inward 5. On release travel 18. Cancel restores the starting side. |
+| Icon button | Transparent at rest, raised on fine hover, contract on press. Give every icon a verb or noun as its accessible name. Disabled 36%, skip in navigation. |
+| Selection | One light tool face. Within a panel use one raised field and a 1.6 paper keyline. Current ink has a 2 ring and 3 gap. Source selection gets two opposite corners and a check. |
+| Focus | Keyboard ring 2, offset 3 outside, inset 3 in a dense toolbar. Reverse on pale controls. Independent of selection. Return to the opener on dismissal. |
+| Hint | After 480 ms stationary hover or visible keyboard focus. 13 on paper, 6 × 10 padding, gap 7. Flip at edges. Cancel on leave, press, typing or scroll. Never require hover to discover a critical consequence. |
+| Menu | One floating surface, padding 6, rows at least 36 or 48 on tablet. Separate destructive items. Arrows, Enter, Escape. Outside press passes through. |
+| Panel | One at a time, no scrim. Anchor to opener center and clamp to toolbar then safe viewport. Gap 9, padding 14. Scroll only if needed. Opener, outside contact or Escape closes. |
+| Slider | 44 high target, 4 track, 13 × 20 paper handle. Fill up to the handle. Show value and unit at the end. Drag follows input exactly. Arrows step by one. |
+| Notice | One plain rectangle, radius 7, 10 × 16 padding, centered 18 above safe bottom. Replace, never queue. 2.5 s, hidden ink 1.8 s. A sampling instruction lasts until used or canceled. Announce politely. |
+
+## Computer
+
+- Window 940 × 680, minimum 820 × 640. Side margins 36. Brand and window actions stay in place.
+- Screen, Window, Region. Two screen columns, three window columns. Fit the entire picture. Put names below.
+- Extend the scrolling viewport 14 on each side and give it matching internal padding. Corners need 9 and focus needs 5. Retain the 36 margin to the image. Never change scroll extent for hover, focus, selection or press.
+- Keep changing type metrics out of the tab row. Reserve each numeric field. Lay out a moving picture in a separate layer above the scroll viewport.
+- Name the exact source. Before choosing a window and while connecting or controlling it, say “Anything on top of this window is shared too.”
+- While changing, identify the still-shared source and warn about clearing ink. Cancel leaves it intact.
+- A lost source stops sharing. Name it, announce the loss and offer the chooser again.
+- Region selection shades the outside. Drag, move or resize with eight handles. Show dimensions, Cancel and Share. Esc cancels, Enter confirms.
+- The chosen picture lands on the left. The QR code takes the right, with a four-module quiet zone.
+- “On the same network, scan with your phone or tablet.” Over USB replaces the QR in place. Keep copy actions beside each value.
+- The action to connect a device has an interrupted frame when waiting. On connection its frame closes around a short pen stroke.
+- On first connection retire the window and leave the folded bar. Reopening keeps the picture and replaces setup with Ink on computer and Outline on screen.
+- The hidden ink switch moves left and its label becomes warm. The QR view instead needs the crossed eye and “Ink hidden on this computer”.
+- Group Clear ink and Add device on two equal 40 high buttons. Stop sharing owns the full row below.
+- Closing a window leaves the app running. Only Quit Inkpane ends the session and empties snapshots. Until the bar is built, closing the window quits.
+- A change of screen takes the focus along: to Change on a shared source, to the selected tab in the chooser. Never leave it to fall on Close.
+- A source without a picture shows the icon of its kind in its place.
+
+## The bar
+
+- Attach to the top center of the shared screen’s usable bounds. Stay clear of system menus and notches.
+- Folded, about 105 × 38. Mark opens Inkpane, eye in a tablet toggles computer ink, chevron expands.
+- The eye sits inside the complete tablet frame. A slash means hidden. If the last tablet leaves, replace the eye with the interrupted tablet and let it reopen pairing.
+- Expanded, 56 high. On each side reserve clamp(12, screen width / 32, 64). Keep the mark, eye and chevron mounted through the fold.
+- Left group moves the bar and changes source. Center has matching Ink and Outline switches, Clear ink and snapshot count. Right has Stop sharing, a horizontal minimize stroke and Fold. Below 1071 wide drop the Stop label.
+- Elide the source before reducing targets. Expose the full name on hover. The eye keeps working while folded.
+- Drag mark or grip after 4 points. Follow without easing. Clamp to usable bounds. Snap flush within 10 of the top. Record the desired center and top separately from the clamped position.
+- Hide removes bar, line and outline. Preserve the outline preference, sharing and ink. The clock-area icon restores the bar or the main window.
+- No invisible edge trigger. No polling, passive keyboard capture, hit areas in shadows or clicks replayed to another app.
+- Bar, outline, line, hints and ink stay out of the clean stream. Exports add only the intended ink.
+
+## Snapshots
+
+- The bar’s Snapshots button opens and closes this part of the bar. Show the count once. Use aria-expanded. Click, tap, Enter or Space on the same target. Nothing at the screen edge.
+- Keep one continuous surface. Extend 259 underneath the tools, or 276 with a scrollbar. Lift by the deficit on a low screen and restore the preferred top when closing.
+- Let prints emerge directly from behind the tools. Move the entire rail from −148 to 0 with drawer depth, in addition to the rope motion. Never clip at the title row.
+- Fade the title as the end screws pass 43…61 below the tools. Fade captions and scrubber over the final 12.5% of drawer depth. Use smoothstep u²(3−2u) on clamped progress.
+- Keep the two end screws, hinged pegs, 3 paper rims, original proportions, 26 gaps and level time captions. Center short runs. Empty shows the bare rope and “Tap Snapshot on your device.”
+- Oldest left, newest right. Open at the newest. Continuous bounded travel, no pages or wrap. Show a bottom scrollbar on overflow. Home and End jump, arrows move one.
+- Fine hover or keyboard focus straightens and enlarges to 107.5% in 150, exposing Copy and Save as…. Tap opens a fit viewer. Keep Delete there.
+- Confirm Clear all inline. Undo restores one deletion or the cleared set. Preserve the reader’s place when a snapshot arrives away from the end.
+- Escape returns from viewer, cancels confirmation, retracts line, then folds bar. Outside press retracts. Leaving with the pointer alone does nothing.
+
+### Mechanics
+
+Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after speed adjustment. Carry the remainder across frames.
+
+1. Step h = 1/120. For a spring (k,c), v += h(k(target − x) − cv), then x += hv. Retarget without resetting either state.
+2. Open fraction p uses (550,43) toward 1 or, when folding, current drawer depth divided by open depth. Clamp presentation to [0,1]. Interpolate width from 105, height from 38, and retained control centers. Rotate chevron by πp. Fade secondary controls over the final 28% of progress, 8% when open width <945.
+3. Drawer depth uses (390,32) to open and (530,43) to close. End anchors use (490,28), moving from −60 to 0 relative to y = 61 in the drawer.
+4. Sample 17 equally spaced heights y[0…16] from x = 21 to width − 21. Start all at −60 with zero velocity. Set both ends to current anchor height. Index each peg by fractional horizontal position × 16, clamped.
+5. Every interior knot gets load 1850. Each visible photo adds 6200m split linearly between its adjacent knots. Mass m = displayed width × height / 20000. Hover takes 40% of its load.
+6. Approach scroll target by 1−exp(−h/.086). Large wheel steps ≥90 points count triple. Drag the rail or scrubber directly. Let X = clamp((bar Δx − scroll Δx)/h, ±2100) and Y = clamp(bar Δy/h, ±1650). Consume input once.
+7. For i = 1…15 update v[i] += h(10800(y[i−1]+y[i+1]−2y[i])+load[i]−17v[i]) − .2Y. Only then advance all y[i] += hv[i]. Interpolate y and velocity W at each peg. Anchor velocity samples for W are zero.
+8. Pivot 9 above the paper. Rest angle b in degrees cycles through −2.1, 1.9, −1.3, 1.5, −1.8, 2.2, −1.1, 1.7. Convert to radians.
+9. Angular velocity ω += h(−235 sin(a)/m −11ω + clamp(.042X, ±22) + .72Wb). Add sign(b) × 1.35 on arrival, × .43 on hover entry. Clamp a + hω to ±.17 and store as a. Draw at b+a.
+10. Removing a print unloads its knots. New input restarts the sleep clock. Keep all visible targets usable during travel. Suppress hover enlargement while dropping or scrolling.
+11. After at least 130 quiet steps open, 56 retracting or 54 for the bar alone, wait for width error under .125 and settle exactly. Set angular offsets and velocities to zero. Set scroll to target. With ends at zero, solve the static difference equation by starting slope Σ(load[i] × (16−i))/(16×10800), subtracting load[i]/10800 after each knot. Stop requesting frames.
+12. Reduced motion uses this same exact equilibrium immediately. Direct manipulation follows the pointer. No inertial tail.
+
+### Photo viewer
+
+- Take the chosen print’s presented center, size, angle, rim and hover scale, including rope travel and scroll. Leave the peg. Keep the slot in place and hide only its paper.
+- Grow one copy to fit the picture inside margins 32 left and right, 30 top and 98 bottom. Preserve the aspect of the inked picture. Straighten to zero, remove the 3 rim, corners and shadow, and darken the background to #101113 together.
+- Use the critical spring below at ω 24. Bring controls in last, rising 9 at ω 32 once darkness passes .76. Fully target them at .975. Fade them out first at ω 46.
+- Next enters from the right, Previous from the left. Translate both planes by one viewport width + 16 at ω 29. Reuse an incoming or outgoing image on reversal.
+- On exit use the current snapshot ID. Move its slot into full view first. If the background is already opaque, finish scrolling underneath it. Return from the displayed rectangle, including a zoomed and panned view, at ω 27.
+- Keep aiming for the moving peg. Restore the paper and focus in the same frame the traveling image disappears. Add .54 rad/s in the rest angle’s direction. No automatic hover enlargement on landing.
+- Escape or a background click reverses opening. Clicking the image or Enter reverses closing. Keep each property’s velocity. When deleting, show the next surviving ID or the preceding one at the end. With no survivor fade to 93% size and focus Undo.
+- Reduced motion sets final positions, focus, darkness and visible controls immediately. Never animate return to a deleted ID.
+
+## Tablet
+
+- Keep the toolbar in its own strip above the canvas. Safe insets outside. Single row in wide landscape, two in portrait or through 980 wide.
+- Preserve tool, color, history, visibility, capture and view groups. Reverse group order for the other hand. Keep focus in visual order.
+- Fold to active tool and color, Undo and visibility. Keep zoom reset when zoomed. Never resize the picture for a panel.
+- Keep ink on every tablet when hidden on the computer. Cross the eye, use amber and briefly say “Ink hidden on computer”.
+- Brushes 386 wide, Shapes 368, Color 862, Text 348, More 312. The opener provides the title. Keep brush names beside real stroke samples.
+- Color is one surface. 15 × 11 contiguous cells, 44 square at full size. Keep the 11-tone neutral axis at right and a continuous saturation/value field beside it. Hue below the field. Put selected color, hex entry, six recent inks and sampler on one baseline.
+- OKLCH hue columns 23, 46, 71, 97, 125, 151, 179, 202, 229, 254, 279, 306, 330, 350°. Lightness .955, .892, .829, .762, .691, .628, .55, .47, .384, .292, .212. Maximize sRGB chroma up to .245. Override row 6 column 1 with #E5484D.
+- Neutral sRGB bytes 255, 226, 200, 174, 151, 129, 106, 84, 63, 39, 0. Keep distinct light and dark edges around selection.
+- Tap or scrub with a captured pointer. Put a 66 wide sample away from the finger. Apply continuously, restore on cancellation. Arrows step. Enter accepts. Only drawing moves a color into recents. Three other recent inks stay in the wide toolbar.
+- Snap switches on square, circle and 45° constraints. Keep “Or hold still at the end.” Point sampling reads the clean image.
+- Copy keeps the ink. Snapshot saves and clears only after success. Update the count in place. Undo restores marks without taking another snapshot.
+- More holds the mark, latency, handedness and full screen. A usable toolbar implies connection.
+- On loss, disable input, dismiss panels and dim the last frame. Show the broken tablet, “Reconnecting…” and the recovery instruction. An expired QR needs a new scan.
+- A pen contact removes panels, notices and their animations before sample zero. Fingers on the picture only move the view.
+
+## Motion
+
+Milliseconds. Settle = cubic-bezier(.2,0,0,1). A critical spring takes ω in radians/s. Preserve position and velocity on retargeting.
+For elapsed t seconds, displacement d = x − target and b = v + ωd, use x′ = target + (d + bt) exp(−ωt) and v′ = (v − ωbt) exp(−ωt).
+
+| Change | Geometry and time | Interruption |
+|---|---|---|
+| Button or switch press | Button scale .955 in 85, thumb width ×1.32 in 80, Settle | Release or cancel from the width reached. Commit only on activation. |
+| Switch release | Thumb 18 in 220, track crossfade 160, Settle | Reverse the remaining distance. Never queue two toggles. |
+| Tab | Stroke and incoming content move together at ω 34. Content moves 26 toward the chosen side. Prior pane leaves at ω 49. | Retarget the stroke. Old panes become inert immediately. |
+| Source | Move one image at ω 28. Fade siblings out 125, details in 200 and setup in 240 Settle. | Return from the visible rectangle. Drop a vanished source immediately. |
+| Connection | Window recedes 16 up to .97 in 160. Folded bar descends 14 in 260 Settle. | A reopen cancels the hide. A lost tablet swaps the eye for reconnect. |
+| Bar | Use the open fraction and direct movement above. Keep one body. | Reverse at the current width and velocity. Maintain pointer capture. |
+| Panel or menu | Scale .94 to 1 from the trigger, descend from 8 above, 220 Settle. Opacity 140. Exit 125. Menu alone travels 7 in 180. | Reverse from current transform. New trigger owns input immediately. Pen closes instantly. |
+| Tool feedback | Eye 0.7 to 1 in 160. Caret turns 180° in 180. Toolbar descends 5 in 180 with type at full width. | Replace on input. Never animate the live picture. |
+| Drawer, rope, peg and scroll | Integrate together using Mechanics. | Carry the current positions and velocities into the next input. |
+| Color | Direct under pointer, no easing. | Cancel restores prior ink. A pen on the picture dismisses instantly. |
+| Hint or notice | Hint fades in 90. Notice rises 5 in 140. Count rises 6 in 200. Settle. | Replace and restart expiry. No delayed exits. |
+
+- Reduced motion lands immediately. Keep final selection, icon, count, focus and announcements. No scale, translation, rotation, sway or momentum.
+- No loops. Never delay input for motion. Only animate transform and opacity on the tablet.
+
+## Voice and exclusions
+
+- English sentence case. Use ink, screen, window, region, pen, computer, toolbar and snapshot consistently.
+- Any browser will do, a phone’s too. Say nothing about the device where the sentence works without it, “phone or tablet” where someone has to know what to pick up, and “device” elsewhere. Never “tablet” alone.
+- Use verbs for actions. “Change”, “Add device”, “Clear ink”. Use short nouns for switches and tabs.
+- Never repeat visible state in a heading, badge or hint. Give the action an accessible name and announce changes when needed.
+- Never use a status dot, pill, glowing edge or numbered instructions. Draw the state into the control and keep the one instruction that matters.
+- Never border every item. Separate groups with space and reserve marks for selection, focus and the shared boundary.
+- Never use a decorative gradient, blur or red action button. Use a solid surface and let the pen supply the color.

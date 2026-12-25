@@ -3,6 +3,9 @@
 Draw with a tablet's stylus on top of a computer screen. See [README.md](README.md) for what it does
 and how to run it. "Inkpane" is a provisional name.
 
+[DESIGN.md](DESIGN.md) is how the interface looks, reads and moves. A change to the interface follows
+it, or updates it. It also describes parts that are not built yet.
+
 - **Main use:** notes and feedback on user interfaces, at work.
 - **Devices:** Samsung Galaxy Tab S11 with S Pen (Chrome), a Windows desktop and an M1 MacBook Pro. An
   Ubuntu machine may come later, with low priority.
@@ -32,7 +35,7 @@ and how to run it. "Inkpane" is a provisional name.
 | `src/source.rs` | Displays, windows and regions: listing them and where each one is |
 | `src/sharing.rs` | `Sharing`, what is shared now: places the overlay, follows a shared window |
 | `src/outline.rs` | The frame on the computer that shows what is shared |
-| `src/control/` | Control window: choosing what to share, pairing, settings and the region selector |
+| `src/control/` | Control window: choosing what to share, the shared source with its pairing code or controls, and the region selector. Its tokens and shared pieces are in `style.rs` |
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
 | `web/ink.js` | What each stroke looks like on the tablet, and what the eraser touches |
@@ -181,6 +184,8 @@ CI has two independent workflows, and each one starts only when its files change
   the recorded picture matched the chosen area, and a shared window was followed as it moved, changed
   size and was minimized. The region selector covered both displays and worked with the keyboard.
   Dragging a region with a pointer and using the control window by hand have not been tried there.
+  Since they got the look of DESIGN.md, the window, with its title bar and close button, and the
+  region selector have only been checked headless.
   An overlay that moves to a display with another scale can be one pixel too large, because Rune
   sizes it before it moves it.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
