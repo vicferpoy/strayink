@@ -1,6 +1,6 @@
 //! The controls of the session, while tablets draw on it.
 
-use rune::{El, col, el, row};
+use rune::{El, Tx, col, el, row};
 
 use super::State;
 use super::style::{self, Weight};
@@ -24,9 +24,12 @@ pub fn view(state: &State) -> El {
         false => clear.disabled(true).opacity(0.36),
     };
     let add = style::button("add", "Connect another device", "Add device", None, Weight::Control)
-        .on_press(|state: &mut State| state.pair(true));
+        .on_press(|state: &mut State, tx: &mut Tx| {
+            state.pair(true);
+            tx.focus("done", tx.by_keys());
+        });
     let stop = style::button("stop", "Stop sharing", "Stop sharing", Some((&style::STOP, 16.0)), Weight::Control)
-        .on_press(|state: &mut State| state.stop());
+        .on_press(|state: &mut State, tx: &mut Tx| state.stop(tx));
 
     col()
         .child(ink)

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
 <meta name="theme-color" content="#151619">
 <title>Inkpane</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -20,6 +20,7 @@
     <div class="cluster">
       <button type="button" id="brushes" class="selector" popovertarget="brushes-panel"><svg data-icon="pen"></svg><svg data-icon="down" class="caret"></svg></button>
       <button type="button" id="shapes" class="selector" popovertarget="shapes-panel"><svg data-icon="arrow"></svg><svg data-icon="down" class="caret"></svg></button>
+      <button type="button" id="text" popovertarget="text-panel" aria-label="Text" data-tip="Text"><svg data-icon="text"></svg></button>
       <button type="button" id="eraser" aria-label="Eraser" data-tip="Eraser"><svg data-icon="eraser"></svg></button>
     </div>
     <span class="sep"></span>
@@ -81,6 +82,16 @@
   <label class="meter"><span>Size</span><input type="range" id="shape-width" min="1" max="20" aria-label="Size"><output></output></label>
   <button type="button" id="constrain" role="switch">Snap to square, circle or 45°<span class="track"></span></button>
   <p>Or hold still at the end.</p>
+</div>
+
+<!-- A plain field: the keyboard, dictation and pen handwriting of the device work in it on their own. -->
+<div id="text-panel" class="panel" popover role="dialog" aria-label="Text">
+  <textarea id="note" rows="1" maxlength="500" placeholder="Type a note" aria-label="Note" autocapitalize="sentences" autofocus></textarea>
+  <label class="meter"><span>Size</span><input type="range" id="text-size" min="12" max="96" aria-label="Size"><output></output></label>
+  <div class="actions">
+    <button type="button" id="note-cancel">Cancel</button>
+    <button type="button" id="note-place">Place text</button>
+  </div>
 </div>
 
 <div id="color-panel" class="panel" popover role="dialog" aria-label="Color">

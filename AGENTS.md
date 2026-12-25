@@ -41,6 +41,7 @@ it, or updates it. It also describes parts that are not built yet.
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
 | `web/ink.js` | What each stroke looks like on the tablet, and what the eraser touches |
 | `web/toolbar.js` | The toolbar and its panels: the choice of tool, color and style, remembered in the browser |
+| `web/text.js` | The panel where a text is written before it is placed |
 | `assets/logo/` | The logo and app icons. `build.rs` puts the Windows one in the `.exe` |
 | `assets/fonts/` | The font of the interface, embedded in the binary too |
 
@@ -55,6 +56,13 @@ Rules that are easy to break:
   whole when it joins. Sharing something else (`Share`) drops the drawing and that history.
 - **`src/paint.rs` and `web/ink.js` draw the same thing**, with the same names in the same order, and
   repeat the sizes, which are in points of the computer's screen. Change them together.
+- **A text is one stroke, made by one command** (`Command::Text`), placed by the left end and the middle
+  of its first line. The page that places it breaks its long lines, once, so that it stays on the shared
+  screen (`layOut` in `web/ink.js`), and sends the breaks as part of the text. Nobody else decides a
+  break: each side draws the lines one at a time, from the same font. What the computer accepts
+  (`is_text` and `TEXT_SIZES` in `src/ink.rs`) is repeated in `web/text.js` and `web/index.html`, and
+  has to hold whatever `layOut` returns: the tablet draws a text before the computer has seen it.
+  Characters the font lacks come from each system, so their width can differ a little.
 - **A see-through layer never darkens where it overlaps itself.** The overlay fades a whole element,
   the one around the canvas and as small as the stroke; the tablet fills one path, or a canvas of its
   own.
@@ -69,8 +77,9 @@ Rules that are easy to break:
   (`fingerDraws` in `web/app.js`). The switch is in "More" once a pen has been seen, and the pen never
   turns it off. Otherwise fingers only move the view. A thumb that rests beside the picture takes no
   part. A drawing finger goes the way of the pen, but sends nothing until it has moved or lifted, so
-  that the start of a pinch leaves no mark anywhere. A finger's tap that closes a panel draws
-  nothing; every contact of the pen counts.
+  that the start of a pinch leaves no mark anywhere. With the text tool it places the note, or asks
+  for one, on lifting after a tap, where the pen does on contact. A finger's tap that closes a panel
+  draws nothing; every contact of the pen counts.
 - **The phone layout is one media query,** the same in `web/style.css` and `web/toolbar.js` (`PHONE`):
   narrow, or as short as a phone on its side. There the toolbar leaves Clear and Collapse to "More",
   undo and redo change rows, panels are sheets and the color grid is coarser.
@@ -98,6 +107,9 @@ Rules that are easy to break:
   capture, so Snipping Tool, OBS and video calls don't show the drawing either. On macOS the recorder
   leaves out this app's windows. The control window is excluded from captures too, as it has
   thumbnails of everything there is to share.
+- **Known limit: two snapshot pictures do show in captures.** The save dialog, and the picture under the
+  pointer while a print is dragged out, are windows of the system, and Rune offers no way to leave them
+  out.
 - **Screenshots never capture the screen again.** The tablet paints the strokes on a transparent canvas
   of the picture's size and sends one binary message on `/ink`: byte 0 is the action (0 is copy, 1 is
   snapshot), the rest is a PNG. `Picture::with_drawing` puts it over the latest picture.
@@ -167,10 +179,10 @@ Don't add tests by default. Most changes need none.
 `src/flows.rs` protects these flows by connecting WebSocket clients to the real server:
 
 1. **Pairing** (`pairing`): a valid token connects, an invalid one is rejected with close code 4401.
-2. **Shared drawing** (`shared_drawing`): a stroke, erase, undo, redo, clear or visibility change
-   reaches the other tablets, and a tablet that joins or reconnects gets the current drawing and its
-   history. A new shared size, or that nothing is shared, reaches them too, and undo after sharing
-   something else brings nothing back.
+2. **Shared drawing** (`shared_drawing`): a stroke, text, erase, undo, redo, clear or visibility
+   change reaches the other tablets, and a tablet that joins or reconnects gets the current drawing and
+   its history. A text over the limits reaches nobody. A new shared size, or that nothing is shared,
+   reaches them too, and undo after sharing something else brings nothing back.
 3. **Live screen** (`live_screen`): the first picture arrives whole, then only changes, each one after the
    previous acknowledgment. The pictures are simulated, so recording the real screen is not covered.
 4. **Snapshots** (`snapshots`): a snapshot is stored with the drawing over the picture, answered and
@@ -221,18 +233,26 @@ CI has two independent workflows, and each one starts only when its files change
   An overlay that moves to a display with another scale can be one pixel too large, because Rune
   sizes it before it moves it.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
-- **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it
-  reached other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace
-  with a 143 Hz display. A print dragged into an Explorer folder arrived as a PNG file. The toolbar
+- **Text:** compared between headless Rune and headless Chrome, and the panel tried in headless Chrome
+  with a simulated pen and keyboard. Not tried on the real overlay or tablet: the keyboard coming up,
+  dictation, handwriting in the field, a pen tap on the picture with nothing written, and how wrapped
+  lines come out with the tablet's fonts for other scripts and emoji.
+- **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it reached
+  other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace with a
+  143 Hz display. After scrolling, the app used no frames and 0.4% of one core for a minute. 40
+  snapshots of 4K with little detail took about 140 MB. A print dragged into an Explorer folder
+  arrived as a PNG file once; later scripted tries left the folder empty, with the build that had
+  worked too, so try it by hand. A print dragged onto a page in Edge made the browser write a copy
+  into `%TEMP%`, still there after Edge was stopped, and the page never got the drop. The toolbar
   button and what it erases were checked with headless Chrome and a simulated computer. Not tried
-  with the real tablet. Copying, saving and dragging a print into a browser have not been tried on a
-  real desktop.
+  with the real tablet. Copying and saving a print have not been tried on a real desktop.
 - **USB:** never tried.
 - **Phones and drawing with a finger:** checked only in headless Chrome with simulated touch and pen,
   never on a real phone.
 
 Possible next steps, none of them started:
 
-1. Feedback from the real tablet: pen delay while the screen moves, and sharpness of small text.
+1. Feedback from the real tablet: pen delay while the screen moves, sharpness of small text, and
+   writing a text with the keyboard, dictation and handwriting.
 2. A switch to show the drawing in screen sharing on Windows.
 3. The first run on the Mac.

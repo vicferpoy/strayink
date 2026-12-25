@@ -154,15 +154,16 @@ svg {
 }
 
 /* The selected tool is a light tile, so the ink can be any color. */
-#dock :is(.selector, #eraser)[aria-pressed="true"] {
+#dock :is(.selector, #text, #eraser)[aria-pressed="true"] {
   background: var(--paper);
   color: var(--ground);
 }
-#dock :is(.selector, #eraser)[aria-pressed="true"]:focus-visible { outline-color: var(--ground); }
+#dock :is(.selector, #text, #eraser)[aria-pressed="true"]:focus-visible { outline-color: var(--ground); }
 #dock .selector[aria-pressed="true"] .caret { stroke-width: 2; }
 
 /* A button whose panel is open. */
 body:has(#color-panel:popover-open) #current-color,
+body:has(#text-panel:popover-open) #text:not([aria-pressed="true"]),
 body:has(#more-panel:popover-open) #more { background: var(--raised); }
 body:has(#brushes-panel:popover-open) #brushes .caret,
 body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg); }
@@ -226,6 +227,13 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
 
 /* ---- Narrower screens ----------------------------------------------------- */
 
+/* The single row is compact where it would barely fit. */
+@media (980px < width <= 1150px) and (orientation: landscape) {
+  #dock button { inline-size: 44px; }
+  .sep { margin-inline: 4px; }
+  #dock .quick:nth-of-type(4) { display: none; }
+}
+
 @media (width <= 980px) and (height > 500px), (width < 700px), (orientation: portrait) {
   #dock:not(.collapsed) {
     flex-direction: column;
@@ -286,6 +294,7 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
 #brushes-panel { --panel-width: 386px; }
 #shapes-panel { --panel-width: 368px; }
 #color-panel { --panel-width: 862px; }
+#text-panel { --panel-width: 348px; }
 #more-panel { --panel-width: 312px; padding-bottom: 10px; }
 
 /* A panel on its way out is only a picture: the pen or finger reaches what is under it. */
@@ -422,6 +431,34 @@ input[type="range"]::-webkit-slider-thumb {
   border-radius: 4px;
   background: var(--paper);
 }
+
+/* ---- Text ----------------------------------------------------------------- */
+
+/* It grows with its lines. Where it wraps them is not where the picture will: see `layOut`. */
+#note {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  /* Five whole lines and the padding. */
+  max-height: calc(5lh + 18px);
+  field-sizing: content;
+  resize: none;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ground);
+  color: var(--paper);
+  font: 500 16px/22px "MuseoModerno", system-ui, sans-serif;
+  caret-color: var(--paper);
+  user-select: text;
+}
+#note::placeholder { color: var(--muted); opacity: .7; }
+#note:focus-visible { outline-offset: 0; }
+#text-panel .meter { margin-block: 6px 2px; }
+#text-panel .meter output { width: 56px; }
+.actions { display: grid; grid-template-columns: 2fr 3fr; gap: 16px; }
+#note-place { background: var(--paper); color: var(--ground); }
+#note-place:focus-visible { outline-color: var(--ground); }
 
 /* ---- Color ---------------------------------------------------------------- */
 
@@ -647,6 +684,14 @@ input[type="range"]::-webkit-slider-thumb {
     margin-inline: auto;
     transform-origin: 50% 100%;
   }
+  /* The note's panel is no sheet: the keyboard covers the bottom. `text.js` says where it goes. */
+  #text-panel {
+    top: max(var(--top), env(safe-area-inset-top) + 8px);
+    bottom: auto;
+    max-height: calc(100dvh - var(--top) - 8px - env(safe-area-inset-bottom));
+    transform-origin: 50% 0;
+    --rise: -8px;
+  }
   /* At 200% page zoom the hex field and the recent colors don't fit in one line. */
   .entry { flex-wrap: wrap; }
   #recents { min-width: min-content; }
@@ -657,7 +702,9 @@ input[type="range"]::-webkit-slider-thumb {
   #recents .swatch:nth-child(n + 4) { display: none; }
 }
 
-@media (width < 360px) {
+/* A narrow phone keeps two quick colors beside the current one, to fit the tools: upright, and on its
+   side where one row only just starts to be used. */
+@media (width < 400px), (700px <= width < 720px) and (orientation: landscape) {
   #dock .quick:nth-of-type(4) { display: none; }
 }
 
@@ -680,6 +727,13 @@ input[type="range"]::-webkit-slider-thumb {
   #color-panel { --panel-width: 640px; padding: 10px; }
   #mix { width: 230px; }
   #palette { height: clamp(180px, 100dvh - 92px - env(safe-area-inset-top) - env(safe-area-inset-bottom), 264px); }
+  /* Above the keyboard there is room for two rows: the field, then its size and the buttons. */
+  #text-panel { --panel-width: 540px; padding: 10px; }
+  #text-panel:popover-open { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; }
+  #note { grid-column: 1 / -1; max-height: calc(2lh + 18px); }
+  #text-panel .meter { min-height: 44px; margin: 0; }
+  .actions { grid-template-columns: auto auto; gap: 8px; }
+  .actions button { padding-inline: 16px; }
 }
 
 /* ---- The screen ----------------------------------------------------------- */
@@ -726,15 +780,16 @@ body[data-state="idle"] #message svg { display: none; }
 body[data-state="idle"] #canvas { visibility: hidden; }
 
 @media (forced-colors: active) {
-  #dock :is(.selector, #eraser)[aria-pressed="true"],
+  #dock :is(.selector, #text, #eraser)[aria-pressed="true"],
   #dock #visibility.off,
+  #note-place,
   .choices button[aria-pressed="true"] {
     background: Highlight;
     color: HighlightText;
     forced-color-adjust: none;
   }
   /* Shadows are dropped, so what floats and what is marked by one needs a line. */
-  #dock, .panel, #notice span, #tip, #hex { border: 1px solid CanvasText; }
+  #dock, .panel, #notice span, #tip, #hex, #note { border: 1px solid CanvasText; }
   /* An outline, as a thicker border would move the text. */
   #hex[aria-invalid="true"] { outline: 2px dashed CanvasText; outline-offset: 2px; }
   .track { background: Canvas; outline: 1px solid CanvasText; forced-color-adjust: none; }

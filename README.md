@@ -17,6 +17,9 @@ computer's screen live to draw on.
 - Without a pen, one finger draws. From the first time the page sees a pen, fingers only move the
   view, so the palm can rest, and the device remembers it. "Draw with finger" in the "More" panel
   brings finger drawing back.
+- Write a note with the device's keyboard, dictation or pen handwriting, in a size from 12 to 96
+  points, then tap where it goes. Long lines wrap to stay on the shared screen. It is one more stroke:
+  erased, undone and copied like the others.
 - Hold the pen still before lifting it to make a rectangle or ellipse as wide as it is tall, or to
   turn a line or arrow to the nearest 45°. A switch in the shapes panel does it without waiting.
 - A grid of 165 tones, the latest colors used, any other one, or one picked from the shared screen.
@@ -29,7 +32,8 @@ computer's screen live to draw on.
 - The drawing lives on the computer. Every tablet shows the same one, and undoing, redoing or
   clearing it anywhere does so everywhere. Undo also brings back a cleared drawing.
 - The eye button hides the drawing on the computer. Tablets keep showing it, and can go on drawing.
-  The outline has its own switch, and the app's window says that the drawing is hidden.
+  The outline has its own switch.
+- While a tablet is connected, the app's window can also hide the drawing, clear it and stop sharing.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
 - The snapshot button keeps such a screenshot on the computer and, once the computer has it, removes
   what is in it from the drawing. Undo brings that back, and if the snapshot fails the drawing stays.
