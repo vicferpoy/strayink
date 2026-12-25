@@ -47,12 +47,17 @@
       </button>
     </div>
     <span role="separator" aria-orientation="vertical"></span>
+    <button type="button" id="hide" aria-pressed="false" aria-label="Hide drawing on the computer" title="Hide drawing on the computer">
+      <svg viewBox="0 0 24 24" aria-hidden="true" class="off"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true" class="on"><path d="M9.5 5.8A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4M6 7.5A16.4 16.4 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4-.9M9.9 9.9a3 3 0 0 0 4.2 4.2M4 4l16 16"/></svg>
+    </button>
     <button type="button" id="fullscreen" aria-pressed="false" aria-label="Full screen" title="Full screen">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>
     </button>
   </div>
   <div id="connection">
     <p id="notice" role="status"></p>
+    <span id="hidden-state" hidden>Hidden on computer</span>
     <span id="latency" title="Round trip to the computer"></span>
   </div>
 </header>

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use axum::Router;
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::http::header::CONTENT_TYPE;
@@ -24,6 +25,9 @@ const TABLET_TIMEOUT: Duration = Duration::from_secs(5);
 const CHANGE_BACKLOG: usize = 1024;
 /// Close code telling the tablet that its pairing code is no longer valid.
 const INVALID_TOKEN: u16 = 4401;
+/// A binary message on `/ink` is an action byte followed by a PNG of the drawing, which the tablet
+/// paints at the size of the picture of the screen.
+const COPY: u8 = 0;
 
 /// The drawing every tablet and the control window share. The computer owns it.
 #[derive(Clone)]
@@ -63,7 +67,8 @@ impl Canvas {
         // The drawing is sent as finished strokes, so whatever is being drawn ends here.
         self.apply(None, Command::End);
         let ink = self.lock();
-        let ready = Reply::Ready { screen: ink.screen(), strokes: ink.strokes().to_vec() };
+        let strokes = ink.strokes().to_vec();
+        let ready = Reply::Ready { screen: ink.screen(), strokes, visible: ink.visible() };
         (ready, self.changes.subscribe())
     }
 
@@ -119,13 +124,12 @@ enum Incoming {
 enum Request {
     Hello { token: String },
     Ping { sent: f64 },
-    Copy,
 }
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Reply {
-    Ready { screen: [f32; 2], strokes: Vec<Stroke> },
+    Ready { screen: [f32; 2], strokes: Vec<Stroke>, visible: bool },
     Pong { sent: f64 },
     Copied { ok: bool },
 }
@@ -192,12 +196,13 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
                         tablet.apply(command);
                         true
                     }
-                    Ok(Incoming::Request(request)) => answer(&mut socket, &session, request).await,
+                    Ok(Incoming::Request(request)) => answer(&mut socket, request).await,
                     Err(error) => {
                         eprintln!("ignored a malformed message: {error}");
                         true
                     }
                 },
+                Ok(Some(Ok(Message::Binary(data)))) => receive_drawing(&mut socket, &session, data).await,
                 Ok(Some(Ok(_))) => true,
                 Ok(Some(Err(_)) | None) | Err(_) => false,
             },
@@ -214,17 +219,22 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
     }
 }
 
-async fn answer(socket: &mut WebSocket, session: &Session, request: Request) -> bool {
+async fn answer(socket: &mut WebSocket, request: Request) -> bool {
     match request {
         Request::Hello { .. } => true,
         Request::Ping { sent } => send(socket, &Reply::Pong { sent }).await,
-        Request::Copy => {
-            let screen = session.screen.clone();
-            let copy = move || screen.copy().inspect_err(|error| eprintln!("copy failed: {error}")).is_ok();
-            let ok = tokio::task::spawn_blocking(copy).await.unwrap_or(false);
-            send(socket, &Reply::Copied { ok }).await
-        }
     }
+}
+
+async fn receive_drawing(socket: &mut WebSocket, session: &Session, data: Bytes) -> bool {
+    if data.first() != Some(&COPY) {
+        eprintln!("ignored a binary message with an unknown action");
+        return true;
+    }
+    let screen = session.screen.clone();
+    let copy = move || screen.copy(&data[1..]).map_err(|error| eprintln!("copy failed: {error}")).is_ok();
+    let ok = tokio::task::spawn_blocking(copy).await.unwrap_or(false);
+    send(socket, &Reply::Copied { ok }).await
 }
 
 async fn serve_screen(mut socket: WebSocket, session: Session) {

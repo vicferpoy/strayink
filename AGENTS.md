@@ -24,7 +24,7 @@ and how to run it. "Inkpane" is a provisional name.
 | `src/main.rs` | Startup: pairing token, overlay window, server |
 | `src/ink.rs` | Drawing model (`Command`, `Stroke`, `Ink`) and how it is painted on the overlay |
 | `src/server.rs` | `Canvas`, the shared drawing, and the `/ink` and `/screen` WebSockets |
-| `src/screen.rs` | Screen recording, changed areas as JPEG, copy to the clipboard |
+| `src/screen.rs` | Screen recording, changed areas as JPEG, screenshots with the drawing for the clipboard |
 | `src/control.rs` | Control window: QR code, connection status, "Clear drawing" |
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
@@ -35,12 +35,16 @@ Rules that are easy to break:
   other tablets under the same lock.
 - **`Ink::apply` in `src/ink.rs` and `apply` in `web/app.js` follow the same rules**, and both files
   repeat the pen and shape sizes. Change them together.
+- **Visibility is part of the shared drawing.** While it is off, the overlay paints nothing, the
+  pointer included, and tablets keep showing everything.
 - **Messages on `/screen`** are four little-endian `u16`s (screen width and height, left and top of the
   change) followed by a JPEG. The tablet acknowledges each one before it gets the next.
 - **Ink must not be streamed back to the tablet.** On Windows the overlay is excluded from every
-  capture, so Snipping Tool, OBS and video calls don't show the drawing either. "Copy" makes the overlay
-  visible for a moment and pauses the recording meanwhile. On macOS the recorder leaves out this app's
-  windows.
+  capture, so Snipping Tool, OBS and video calls don't show the drawing either. On macOS the recorder
+  leaves out this app's windows.
+- **Screenshots never capture the screen again.** The tablet paints the strokes on a transparent canvas
+  of the picture's size and sends one binary message on `/ink`: byte 0 is the action (0 is copy), the
+  rest is a PNG. `Picture::with_drawing` puts it over the latest picture.
 - **Record only while a tablet is connected.** With none, the app should use no CPU.
 - **Over Wi-Fi the page is not a secure context**, so `pointerrawupdate` and the wake lock are missing
   there. Over USB (`localhost`) they work. Every feature needs to work without them.
@@ -92,8 +96,8 @@ Don't add tests by default. Most changes need none.
 `src/flows.rs` protects these flows by connecting WebSocket clients to the real server:
 
 1. **Pairing** (`pairing`): a valid token connects, an invalid one is rejected with close code 4401.
-2. **Shared drawing** (`shared_drawing`): a stroke, undo or clear reaches the other tablets, and a tablet
-   that joins or reconnects gets the current drawing.
+2. **Shared drawing** (`shared_drawing`): a stroke, undo, clear or visibility change reaches the other
+   tablets, and a tablet that joins or reconnects gets the current drawing.
 3. **Live screen** (`live_screen`): the first picture arrives whole, then only changes, each one after the
    previous acknowledgment. The pictures are simulated, so recording the real screen is not covered.
 

@@ -102,6 +102,9 @@ svg {
 /* The selected tool wears the ink, so one glance tells what the next stroke looks like. */
 [data-tool][aria-pressed="true"] { background: var(--ink); color: #101113; }
 #fullscreen[aria-pressed="true"] { background: var(--raised); box-shadow: inset 0 0 0 1px var(--muted); }
+/* Hiding changes what the person at the computer sees, so it stands out until turned off. */
+#hide[aria-pressed="true"] { background: var(--text); color: var(--background); }
+#hide[aria-pressed="false"] .on, #hide[aria-pressed="true"] .off { display: none; }
 
 [data-color]::before {
   content: "";
@@ -126,6 +129,9 @@ svg {
 }
 
 #notice { margin: 0; color: var(--text); }
+#hidden-state { color: var(--text); font-weight: 600; }
+/* A notice takes its place for a moment. */
+#notice:not(:empty) ~ #hidden-state { display: none; }
 #latency { font-variant-numeric: tabular-nums; }
 #latency::before {
   content: "";
@@ -161,16 +167,21 @@ body[data-state="ready"] #message,
 body:not([data-state="ready"]) :is(#connection, #toolbar) { visibility: hidden; }
 body:not([data-state="ready"]) canvas { opacity: .25; }
 
-@media (width < 1000px) {
+@media (width < 1280px) {
   header { grid-template-columns: auto 1fr; padding-inline: 8px; }
   #toolbar { grid-column: 1; gap: 6px; }
   #connection { grid-column: 2; }
   [role="group"] { gap: 0; }
-  #notice:not(:empty) + #latency { display: none; }
+}
+
+/* Too narrow for both a message and the latency. */
+@media (width < 1000px) {
+  #connection { white-space: normal; text-align: end; }
+  :is(#notice:not(:empty), #hidden-state:not([hidden])) ~ #latency { display: none; }
 }
 
 @media (forced-colors: active) {
-  [data-tool][aria-pressed="true"], #fullscreen[aria-pressed="true"] {
+  [data-tool][aria-pressed="true"], #hide[aria-pressed="true"], #fullscreen[aria-pressed="true"] {
     background: Highlight;
     color: HighlightText;
     forced-color-adjust: none;
