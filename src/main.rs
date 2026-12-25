@@ -27,7 +27,7 @@ use paint::Layers;
 use screen::Screen;
 use server::{Canvas, PORT, Session};
 use sharing::Sharing;
-use snapshots::Snapshots;
+use snapshots::{LineOverlay, Snapshots};
 
 fn overlay_view(layers: &Layers, _: &mut Cx<Layers>) -> El {
     layers.view()
@@ -68,7 +68,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut app = control::app();
         let options = OverlayOptions {
             placement: Some(OverlayPlacement::FullScreen),
-            level: OverlayLevel::AboveOverlays,
+            // Under the snapshots, which have the level above.
+            level: OverlayLevel::AboveStatus,
             exclude_from_capture: screen::HIDE_OVERLAY,
             ..Default::default()
         };
@@ -81,6 +82,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         let sharing = Sharing::new(runtime.clone(), canvas.clone(), overlay.clone(), displays.to_vec());
         let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), sharing.status());
+        let line = LineOverlay::new(&mut app, displays, runtime.clone(), snapshots.clone());
         let control = Control {
             url,
             usb_url,
@@ -89,6 +91,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             tablets: tablets.subscribe(),
             runtime: runtime.clone(),
             sharing,
+            line,
         };
         let app = control::install(app, control);
         runtime.spawn(server::serve(listener, Session { token, canvas, screen, snapshots, tablets }));

@@ -1,0 +1,636 @@
+//! The clothesline as a piece that a view embeds: the latest snapshots hanging from a cord, the
+//! viewer for one of them, and everything that can be done with them.
+//!
+//! The view that embeds it keeps a [`Clothesline`] in its state and gives it a [`Host`]. It calls
+//! `show` when the line appears and `put_away` once it is gone, `changed` when the snapshots
+//! change, `tick` every frame and `key` for every key, and lays out `view` and `viewer`.
+
+use std::borrow::BorrowMut;
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use rune::{Cx, DragItem, El, FileDialogOptions, HelpLook, Icon, Key, KeyEvent, Phase, Pixels, Tx, WheelEvent};
+use xcap::image;
+
+use super::scroll::{Glide, Scroll};
+use super::{Snapshot, Snapshots, art, layout, line, theme, viewer};
+use crate::screen;
+
+const ID: &str = "snapshot-";
+
+/// What a snapshot's buttons do with it.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Action {
+    Copy,
+    Save,
+}
+
+/// Something to do to the clothesline.
+pub type Change = Box<dyn FnOnce(&mut Clothesline) + Send>;
+
+/// What the clothesline needs from the view that embeds it.
+#[derive(Clone)]
+pub struct Host {
+    /// Makes a change later on the UI thread, then draws it. It can be called from any thread.
+    pub post: Arc<dyn Fn(Change) + Send + Sync>,
+    /// Puts the line away.
+    pub close: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Host {
+    fn post(&self, change: impl FnOnce(&mut Clothesline) + Send + 'static) {
+        (self.post)(Box::new(change));
+    }
+}
+
+/// Where a print is: its left and top on the line, and how far it is tipped, in radians. The view
+/// only applies it, so that whatever moves the prints decides it.
+pub struct Pose {
+    pub x: f32,
+    pub y: f32,
+    pub angle: f32,
+}
+
+/// How a print rests, in radians.
+pub fn resting_tilt(id: u64) -> f32 {
+    theme::TILT[id as usize % theme::TILT.len()] * theme::RADIANS
+}
+
+/// The row of prints and the line it runs on.
+pub struct Strip {
+    /// Where each print starts along the row, and how wide it is.
+    pub lefts: Vec<f32>,
+    pub widths: Vec<f32>,
+    /// Where the row starts while it is shorter than the line.
+    pub origin: f32,
+    /// The width of the line, and how far the row can run on it.
+    pub width: f32,
+    pub max: f32,
+}
+
+impl Strip {
+    /// How these snapshots hang where there are `room` points across.
+    pub fn new(shots: &[Arc<Snapshot>], room: f32) -> Self {
+        let widths: Vec<f32> = shots.iter().map(|shot| layout::print_size(shot.width, shot.height)[0]).collect();
+        let (lefts, row) = layout::strip(&widths);
+        let width = layout::panel_width(row, room);
+        let inner = width - 2.0;
+        Self { lefts, widths, origin: ((inner - row) / 2.0).max(0.0), width, max: (row - inner).max(0.0) }
+    }
+
+    /// Where a print starts on the line when the row has run `at`.
+    pub fn left(&self, index: usize, at: f32) -> f32 {
+        self.origin + self.lefts[index] - at
+    }
+}
+
+pub fn print_key(id: u64) -> String {
+    format!("{ID}{id}")
+}
+
+pub struct Clothesline {
+    host: Host,
+    pub snapshots: Snapshots,
+    /// Set from `show` to `put_away`.
+    shown: bool,
+    /// The snapshots on the line, oldest first. While a print is under the pointer it lags behind
+    /// what there is, so that no button changes its picture.
+    pub shots: Vec<Arc<Snapshot>>,
+    /// How many there are now.
+    pub count: usize,
+    /// How many Undo would bring back.
+    pub removed: usize,
+    /// The one the keyboard is on, and the one the viewer shows.
+    pub selected: u64,
+    pub hovered: Option<u64>,
+    /// The print or button of one that has the keyboard: the snapshot and which part of it.
+    pub focused: Option<(u64, u8)>,
+    pub viewing: bool,
+    /// How many points across the line has.
+    room: f32,
+    /// The pictures of the prints on screen.
+    pub previews: HashMap<u64, Pixels>,
+    /// The picture the viewer shows, once it is decoded.
+    pub full: Option<(u64, Pixels)>,
+    /// What was just done with a snapshot and whether it worked, shown on its button for a moment.
+    done: Option<(u64, Action, bool)>,
+    dones: u64,
+    /// What was selected before the last removal.
+    before_removal: u64,
+    pub scroll: Scroll,
+    /// How far each print still is from its new place after the row changed.
+    shifts: HashMap<u64, Glide>,
+    /// Set from a change to what is on the line until it moves again. Only then do prints come and
+    /// go with a movement of their own: scrolling them in or out of sight shows nothing.
+    pub rearranged: bool,
+    /// The ones that change brought.
+    pub appeared: HashSet<u64>,
+    /// The time of the last frame of a movement.
+    frame: Option<f64>,
+    /// Whether the system asks for less motion.
+    reduced: Cell<bool>,
+}
+
+impl Clothesline {
+    pub fn new(snapshots: Snapshots, host: Host) -> Self {
+        Self {
+            host,
+            snapshots,
+            shown: false,
+            shots: Vec::new(),
+            count: 0,
+            removed: 0,
+            selected: 0,
+            hovered: None,
+            focused: None,
+            viewing: false,
+            room: 1280.0,
+            previews: HashMap::new(),
+            full: None,
+            done: None,
+            dones: 0,
+            before_removal: 0,
+            scroll: Scroll::default(),
+            shifts: HashMap::new(),
+            rearranged: false,
+            appeared: HashSet::new(),
+            frame: None,
+            reduced: Cell::new(false),
+        }
+    }
+
+    /// The line itself, as wide as `width` says.
+    pub fn view<S: BorrowMut<Clothesline> + 'static>(&self, cx: &mut Cx<S>) -> El {
+        cx.help_look(HelpLook::system(true));
+        self.reduced.set(cx.is_reduced_motion());
+        line::view::<S>(self)
+    }
+
+    /// The viewer over an area of this size, while a snapshot is open in it.
+    pub fn viewer<S: BorrowMut<Clothesline> + 'static>(&self, size: [f32; 2]) -> Option<El> {
+        self.viewing.then(|| viewer::view::<S>(self, size))
+    }
+
+    /// The width of the line.
+    pub fn width(&self) -> f32 {
+        self.strip().width
+    }
+
+    /// Where the print at `index` is now.
+    pub fn pose(&self, strip: &Strip, index: usize) -> Pose {
+        let id = self.shots[index].id;
+        let x = strip.left(index, self.scroll.at()) + self.shifts.get(&id).map_or(0.0, |shift| shift.at);
+        let y = layout::hang(x + strip.widths[index] / 2.0, strip.width - 2.0);
+        Pose { x, y, angle: resting_tilt(id) + self.scroll.sway() }
+    }
+
+    /// Asks the host to put the line away.
+    pub fn close(&self) {
+        (self.host.close)();
+    }
+
+    /// Whether a print is straightened, with its buttons under it.
+    pub fn is_hot(&self, id: u64) -> bool {
+        // Prints passing under the pointer don't straighten.
+        (self.hovered == Some(id) && !self.scroll.moving())
+            || self.focused.is_some_and(|(focused, _)| focused == id)
+            || self.done.is_some_and(|(done, ..)| done == id)
+    }
+
+    /// The icon and name of a button, which for a moment after using it says how it went.
+    pub fn face(&self, id: u64, action: Action) -> (&'static Icon, &'static str) {
+        let worked = self.done.filter(|done| (done.0, done.1) == (id, action)).map(|done| done.2);
+        match (action, worked) {
+            (Action::Copy, None) => (&art::COPY, "Copy"),
+            (Action::Save, None) => (&art::SAVE, "Save as…"),
+            (Action::Copy, Some(true)) => (&art::CHECK, "Copied"),
+            (Action::Save, Some(true)) => (&art::CHECK, "Saved"),
+            (Action::Copy, Some(false)) => (&art::ALERT, "Couldn’t copy. Try Save as…"),
+            (Action::Save, Some(false)) => (&art::ALERT, "Couldn’t save. Try again."),
+        }
+    }
+
+    pub fn run<S: BorrowMut<Clothesline> + 'static>(&mut self, action: Action, id: u64, tx: &mut Tx) {
+        match action {
+            Action::Copy => self.copy(id),
+            Action::Save => self.save::<S>(id, tx),
+        }
+    }
+
+    pub fn strip(&self) -> Strip {
+        Strip::new(&self.shots, self.room)
+    }
+
+    fn index(&self, id: u64) -> Option<usize> {
+        self.shots.iter().position(|shot| shot.id == id)
+    }
+
+    /// The snapshot the viewer shows or the keyboard is on.
+    pub fn current(&self) -> Option<&Arc<Snapshot>> {
+        self.shots.iter().find(|shot| shot.id == self.selected)
+    }
+
+    /// The prints that exist: the ones in sight and their neighbors, and the one the keyboard is on.
+    pub fn built(&self, strip: &Strip) -> Vec<usize> {
+        let at = self.scroll.at();
+        let in_sight = |index: &usize| {
+            let left = strip.left(*index, at);
+            left < strip.width && left + strip.widths[*index] > 0.0
+        };
+        let count = self.shots.len();
+        let first = (0..count).find(in_sight).map_or(0, |index| index.saturating_sub(1));
+        let end = (0..count).rfind(in_sight).map_or(0, |index| (index + 2).min(count));
+        let selected = self.index(self.selected).filter(|index| !(first..end).contains(index));
+        (first..end).chain(selected).collect()
+    }
+
+    /// Starts showing the line, at its newest end, where there are `room` points across.
+    pub fn show(&mut self, room: f32) {
+        self.room = room;
+        (self.shown, self.viewing) = (true, false);
+        (self.hovered, self.focused, self.done) = (None, None, None);
+        self.take(self.snapshots.kept());
+        self.selected = self.shots.last().map_or(0, |shot| shot.id);
+        self.shifts.clear();
+        self.settle();
+        let max = self.strip().max;
+        self.scroll.set_max(max);
+        self.scroll.jump(max);
+        self.load();
+    }
+
+    /// Drops everything that was only needed while it showed.
+    pub fn put_away(&mut self) {
+        (self.shown, self.viewing) = (false, false);
+        self.done = None;
+        self.scroll.jump(0.0);
+        self.shifts.clear();
+        self.shots.clear();
+        self.previews.clear();
+        self.full = None;
+    }
+
+    fn take(&mut self, shots: Vec<Arc<Snapshot>>) {
+        self.shots = shots;
+        self.count = self.shots.len();
+        self.removed = self.snapshots.removed();
+    }
+
+    fn settle(&mut self) {
+        self.rearranged = false;
+        self.appeared.clear();
+    }
+
+    /// Changes the row, sliding the prints that stay from where they were to their new places.
+    fn rearrange(&mut self, shots: Vec<Arc<Snapshot>>) {
+        let old = self.strip();
+        let was: HashMap<u64, f32> = self.shots.iter().enumerate().map(|(i, shot)| (shot.id, old.left(i, 0.0))).collect();
+        self.take(shots);
+        self.rearranged = true;
+        self.appeared = self.shots.iter().map(|shot| shot.id).filter(|id| !was.contains_key(id)).collect();
+        let strip = self.strip();
+        self.scroll.set_max(strip.max);
+        if self.reduced.get() {
+            self.scroll.jump(self.scroll.at());
+            self.shifts.clear();
+        } else {
+            for (index, shot) in self.shots.iter().enumerate() {
+                let Some(was) = was.get(&shot.id) else { continue };
+                let moved = was - strip.left(index, 0.0) + self.shifts.get(&shot.id).map_or(0.0, |shift| shift.at);
+                if moved != 0.0 {
+                    self.shifts.insert(shot.id, Glide::from(moved));
+                }
+            }
+        }
+        self.load();
+    }
+
+    /// Makes the pictures of the prints that exist, and drops the others.
+    pub fn load(&mut self) {
+        let built: Vec<Arc<Snapshot>> = self.built(&self.strip()).iter().map(|&i| self.shots[i].clone()).collect();
+        self.previews.retain(|id, _| built.iter().any(|shot| shot.id == *id));
+        for shot in built {
+            self.previews.entry(shot.id).or_insert_with(|| pixels(shot.preview.clone()));
+        }
+    }
+
+    /// Takes in a snapshot that was added, removed or brought back.
+    pub fn changed(&mut self) {
+        if !self.shown {
+            return;
+        }
+        let kept = self.snapshots.kept();
+        self.count = kept.len();
+        self.removed = self.snapshots.removed();
+        let waiting = !self.viewing && (self.hovered.is_some() || self.focused.is_some()) && !self.shots.is_empty();
+        if !waiting {
+            self.catch_up(kept);
+        }
+    }
+
+    /// Rebuilds the row with what there is now, running to a snapshot that just arrived.
+    pub fn catch_up(&mut self, kept: Vec<Arc<Snapshot>>) {
+        let newest = kept.last().map(|shot| shot.id);
+        let arrived = newest.filter(|id| self.shots.iter().all(|shot| shot.id < *id));
+        self.rearrange(kept);
+        if let Some(id) = arrived.filter(|_| !self.viewing) {
+            self.selected = id;
+            self.bring(id);
+        }
+    }
+
+    /// Catches up if the row was left behind while the pointer was on it.
+    pub fn thaw(&mut self) {
+        let kept = self.snapshots.kept();
+        if self.shown && !kept.iter().map(|shot| shot.id).eq(self.shots.iter().map(|shot| shot.id)) {
+            self.catch_up(kept);
+        }
+    }
+
+    /// Runs the row until a print is well in sight.
+    fn bring(&mut self, id: u64) {
+        let Some(index) = self.index(id) else { return };
+        let strip = self.strip();
+        let (left, width) = (strip.left(index, 0.0), strip.widths[index]);
+        let (least, most) = (left + width + theme::STRIP_END - (strip.width - 2.0), left - theme::STRIP_END);
+        let to = self.scroll.at().clamp(least.min(most), most);
+        if to != self.scroll.at() {
+            match self.reduced.get() {
+                true => self.scroll.jump(to),
+                false => self.scroll.go(to),
+            }
+        }
+        self.load();
+    }
+
+    pub fn moving(&self) -> bool {
+        self.scroll.moving() || !self.shifts.is_empty()
+    }
+
+    /// Asks for frames while something of the row is on its way.
+    pub fn animate(&self, tx: &mut Tx) {
+        if self.moving() {
+            tx.wake_after(Duration::ZERO);
+        }
+    }
+
+    /// One frame of the movement, `now` seconds after the app started. Says whether anything moved.
+    pub fn tick(&mut self, now: f64, tx: &mut Tx) -> bool {
+        if !self.moving() {
+            self.frame = None;
+            return false;
+        }
+        // A long gap means the movement just started.
+        let seconds = self.frame.map(|then| (now - then) as f32).filter(|gap| *gap < 0.1).unwrap_or(1.0 / 120.0);
+        self.frame = Some(now);
+        self.settle();
+        self.scroll.step(seconds.min(1.0 / 30.0));
+        self.shifts.retain(|_, shift| shift.step(seconds.min(1.0 / 30.0)));
+        self.load();
+        self.animate(tx);
+        true
+    }
+
+    /// The wheel or a trackpad over the line, on either axis.
+    pub fn wheel(&mut self, event: WheelEvent, tx: &mut Tx) {
+        // The wheel says where content moves to, so scrolling down reports a negative distance.
+        let delta = -if event.dx.abs() > event.dy.abs() { event.dx } else { event.dy };
+        if delta == 0.0 || self.strip().max == 0.0 {
+            return;
+        }
+        self.settle();
+        match (event.notch, self.reduced.get()) {
+            (true, false) => self.scroll.go_by(delta.signum() * theme::NOTCH),
+            (true, true) => self.scroll.jump(self.scroll.at() + delta.signum() * theme::NOTCH),
+            (false, false) => self.scroll.nudge(delta),
+            (false, true) => self.scroll.jump(self.scroll.at() + delta),
+        }
+        self.load();
+        self.animate(tx);
+    }
+
+    /// The pointer pulling the bare cord.
+    pub fn pull(&mut self, drag: &mut rune::Drag, tx: &mut Tx) {
+        self.settle();
+        match drag.phase {
+            Phase::Down => {
+                drag.data = self.scroll.at();
+                self.scroll.grab();
+            }
+            Phase::Move => self.scroll.follow(drag.data - drag.dx, -drag.velocity[0]),
+            Phase::Up => {
+                let velocity = if drag.cancelled || self.reduced.get() { 0.0 } else { -drag.velocity[0] };
+                self.scroll.release(velocity);
+            }
+        }
+        self.load();
+        self.animate(tx);
+    }
+
+    pub fn hover(&mut self, id: u64, over: bool) {
+        if over {
+            self.hovered = Some(id);
+        } else if self.hovered == Some(id) {
+            self.hovered = None;
+        }
+    }
+
+    pub fn focus(&mut self, id: u64, part: u8, focused: bool) {
+        if focused {
+            self.focused = Some((id, part));
+        } else if self.focused == Some((id, part)) {
+            self.focused = None;
+        }
+    }
+
+    fn select(&mut self, id: u64, tx: &mut Tx) {
+        self.selected = id;
+        self.bring(id);
+        self.animate(tx);
+        if !self.viewing {
+            tx.focus(print_key(id), true);
+        }
+    }
+
+    /// Moves one snapshot back or forward, without wrapping.
+    pub fn step(&mut self, delta: isize, tx: &mut Tx) {
+        self.thaw();
+        let Some(index) = self.index(self.selected) else { return };
+        let next = index.saturating_add_signed(delta).min(self.shots.len() - 1);
+        let id = self.shots[next].id;
+        self.select(id, tx);
+        if self.viewing {
+            self.open_picture();
+        }
+    }
+
+    pub fn open_viewer(&mut self, id: u64, tx: &mut Tx) {
+        (self.viewing, self.selected, self.hovered, self.focused) = (true, id, None, None);
+        self.open_picture();
+        tx.focus("viewer-copy", false);
+    }
+
+    /// Decodes the picture the viewer is on, off the UI thread.
+    fn open_picture(&mut self) {
+        let Some(shot) = self.current().cloned() else { return };
+        if self.full.as_ref().is_some_and(|(id, _)| *id == shot.id) {
+            return;
+        }
+        self.full = None;
+        let host = self.host.clone();
+        std::thread::spawn(move || {
+            let Ok(picture) = image::load_from_memory(&shot.png) else { return };
+            let picture = pixels(picture.into_rgba8());
+            host.post(move |line| {
+                if line.viewing && line.selected == shot.id {
+                    line.full = Some((shot.id, picture));
+                }
+            });
+        });
+    }
+
+    /// Back to the line, on the same snapshot.
+    pub fn close_viewer(&mut self, tx: &mut Tx) {
+        (self.viewing, self.full) = (false, None);
+        self.select(self.selected, tx);
+    }
+
+    pub fn remove(&mut self, id: u64, tx: &mut Tx) {
+        let Some(index) = self.index(id) else { return };
+        self.before_removal = id;
+        self.snapshots.remove(id);
+        (self.hovered, self.focused) = (None, None);
+        self.rearrange(self.snapshots.kept());
+        // Its successor takes its place, or else the one before it.
+        match self.shots.get(index).or(self.shots.last()).map(|shot| shot.id) {
+            Some(next) => {
+                self.select(next, tx);
+                if self.viewing {
+                    self.open_picture();
+                }
+            }
+            None if self.viewing => self.close_viewer(tx),
+            None => {}
+        }
+        self.animate(tx);
+    }
+
+    pub fn clear(&mut self) {
+        self.before_removal = self.selected;
+        self.snapshots.clear();
+        (self.hovered, self.focused) = (None, None);
+        self.rearrange(self.snapshots.kept());
+    }
+
+    pub fn undo(&mut self, tx: &mut Tx) {
+        if self.removed == 0 {
+            return;
+        }
+        let restored = self.snapshots.undo();
+        (self.hovered, self.focused) = (None, None);
+        self.rearrange(self.snapshots.kept());
+        let selected = if restored.contains(&self.before_removal) { self.before_removal } else { self.selected };
+        self.select(selected, tx);
+        if self.viewing {
+            self.open_picture();
+        }
+    }
+
+    fn tell(&mut self, id: u64, action: Action, worked: bool) {
+        self.done = Some((id, action, worked));
+        self.dones += 1;
+        let (host, number) = (self.host.clone(), self.dones);
+        std::thread::spawn(move || {
+            std::thread::sleep(theme::FEEDBACK);
+            // A later action has its own moment.
+            host.post(move |line| {
+                if line.dones == number {
+                    line.done = None;
+                }
+            });
+        });
+    }
+
+    /// Puts a snapshot on the computer's clipboard.
+    pub fn copy(&mut self, id: u64) {
+        let Some(shot) = self.shots.iter().find(|shot| shot.id == id).cloned() else { return };
+        let host = self.host.clone();
+        std::thread::spawn(move || {
+            let copied = image::load_from_memory(&shot.png)
+                .map_err(Into::into)
+                .and_then(|picture| screen::copy_image(picture.into_rgba8()))
+                .map_err(|error| eprintln!("copy failed: {error}"))
+                .is_ok();
+            host.post(move |line| line.tell(id, Action::Copy, copied));
+        });
+    }
+
+    /// Writes a snapshot where the person says.
+    pub fn save<S: BorrowMut<Clothesline> + 'static>(&mut self, id: u64, tx: &mut Tx) {
+        let Some(shot) = self.shots.iter().find(|shot| shot.id == id).cloned() else { return };
+        let options = FileDialogOptions {
+            title: "Save snapshot".into(),
+            file_name: Some(file_name(&shot)),
+            ..Default::default()
+        }
+        .filter("PNG image", &["png"]);
+        tx.save_file(options, move |state: &mut S, answer, _| {
+            let line: &mut Clothesline = state.borrow_mut();
+            let path = match answer {
+                Ok(Some(path)) => path,
+                Ok(None) => return,
+                Err(error) => {
+                    eprintln!("could not ask where to save: {error}");
+                    line.tell(id, Action::Save, false);
+                    return;
+                }
+            };
+            let host = line.host.clone();
+            std::thread::spawn(move || {
+                let saved = std::fs::write(path, &shot.png).map_err(|error| eprintln!("could not save: {error}")).is_ok();
+                host.post(move |line| line.tell(id, Action::Save, saved));
+            });
+        });
+    }
+
+    /// What dragging a print or the picture in the viewer carries.
+    pub fn drag_item(&self, id: u64) -> Option<DragItem> {
+        let shot = self.shots.iter().find(|shot| shot.id == id)?;
+        Some(DragItem::new().png(shot.png.to_vec()))
+    }
+
+    pub fn key<S: BorrowMut<Clothesline> + 'static>(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        // The snapshot the keys act on.
+        let acted = if self.viewing { Some(self.selected) } else { self.focused.map(|(id, _)| id) };
+        match event.key {
+            Key::Escape if self.viewing => self.close_viewer(tx),
+            Key::Escape => self.close(),
+            Key::Left => self.step(-1, tx),
+            Key::Right => self.step(1, tx),
+            Key::Home if !self.viewing => self.step(isize::MIN, tx),
+            Key::End if !self.viewing => self.step(isize::MAX, tx),
+            Key::Delete if !tx.key_repeat() => {
+                if let Some(id) = acted {
+                    self.remove(id, tx);
+                }
+            }
+            _ if event.is_command('z') => self.undo(tx),
+            _ if event.is_command('c') => self.copy(acted.unwrap_or(self.selected)),
+            _ if event.is_command('s') => self.save::<S>(acted.unwrap_or(self.selected), tx),
+            _ => return false,
+        }
+        true
+    }
+}
+
+pub fn pixels(picture: image::RgbaImage) -> Pixels {
+    let (width, height) = picture.dimensions();
+    Pixels::from_rgba(width, height, picture.into_raw())
+}
+
+/// `Inkpane-HHmm-NNN.png`, with the time it was taken and its number in the session.
+fn file_name(shot: &Snapshot) -> String {
+    format!("Inkpane-{}-{:03}.png", shot.time.replace(':', ""), shot.id + 1)
+}

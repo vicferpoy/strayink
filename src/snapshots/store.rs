@@ -87,12 +87,6 @@ impl Snapshots {
         self.lock().removed.len()
     }
 
-    /// Whether there is anything to show, or to bring back.
-    pub fn any(&self) -> bool {
-        let inner = self.lock();
-        !inner.kept.is_empty() || !inner.removed.is_empty()
-    }
-
     pub fn remove(&self, id: u64) {
         let mut inner = self.lock();
         let Some(index) = inner.kept.iter().position(|snapshot| snapshot.id == id) else { return };

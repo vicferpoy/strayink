@@ -74,6 +74,7 @@ macro_rules! icons {
 
 icons! {
     CLOSE => r#"<path d="M6 6l12 12M18 6 6 18"/>"#,
+    SNAPSHOTS => r#"<path d="M4 16l-1-11 13-1v2M8 9h13v11H8ZM9 18l4-4 3 3 2-2 3 3M17 12h.2"/>"#,
     REFRESH => r#"<path d="M20 9a8 8 0 1 0 0 6M20 4v5h-5"/>"#,
     CHECK => r#"<path d="M3 13l6 6L21 5"/>"#,
     COPY => r#"<path d="M9 10q0-2 2-2h8q2 0 2 2v9q0 2-2 2h-8q-2 0-2-2ZM15 8V5q0-2-2-2H5q-2 0-2 2v8q0 2 2 2h4"/>"#,
