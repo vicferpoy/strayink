@@ -31,7 +31,7 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - A floating surface may have one static shadow, black 20%, y 8, blur 24, plus 1 px light edge at 12%.
 - Keep the surface opaque on light and dark pictures. Only color fields interpolate colors.
 - MuseoModerno variable throughout app-owned UI. Keep the font license with both files. Leave native menus to the OS.
-- Use lockup-on-dark.svg at 128 wide in the header and 102 in More. Never typeset the name beside the mark. Tabs 19/26 at 550 in both states, tracking −0.4.
+- Use lockup-on-dark.svg, sized by its height: 28 in the window's header, 24 in More and above the snapshots. Never typeset the name beside the mark. Tabs 19/26 at 550 in both states, tracking −0.4.
 - Source 16/21 at 580, session source 18/24 at 575, scan line 17/26 at 530.
 - Controls 14/20 at 530, prose 14/21 at 480, secondary 13/19 at 460. Minimum 13. Inputs 16.
 - Reserve stable widths for changing numbers. Use tabular figures if present. Never stretch type.
