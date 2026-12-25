@@ -211,8 +211,10 @@ CI has two independent workflows, and each one starts only when its files change
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
 - **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it
   reached other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace
-  with a 143 Hz display. Not tried with the real tablet. Copying, saving and dragging a print out have
-  not been tried on a real desktop.
+  with a 143 Hz display. A print dragged into an Explorer folder arrived as a PNG file. The toolbar
+  button and what it erases were checked with headless Chrome and a simulated computer. Not tried
+  with the real tablet. Copying, saving and dragging a print into a browser have not been tried on a
+  real desktop.
 - **USB:** never tried.
 
 Possible next steps, none of them started:
