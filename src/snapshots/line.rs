@@ -201,9 +201,10 @@ fn paper<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, shot: &Arc<Sna
         .focusable(line.selected == id)
         .press_on_return()
         .focus_ring(2.0, 6.0, color(theme::WHITE))
-        .on_focus_change(move |state: &mut S, focused, _: &mut Tx| {
+        .on_focus_change(move |state: &mut S, focused, tx: &mut Tx| {
             let line: &mut Clothesline = state.borrow_mut();
-            line.focus(id, 0, focused);
+            // A click focuses it too, but then the pointer says whether it is in use.
+            line.focus(id, 0, focused && tx.focus_visible());
             if focused {
                 line.selected = id;
             }
@@ -235,7 +236,9 @@ fn quick<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, id: u64) -> El
         };
         let (symbol, name) = line.face(id, action);
         art::button(&format!("{key}-{id}"), name, symbol, Look::Raised, true)
-            .on_focus_change(move |state: &mut S, focused, _: &mut Tx| state.borrow_mut().focus(id, part, focused))
+            .on_focus_change(move |state: &mut S, focused, tx: &mut Tx| {
+                state.borrow_mut().focus(id, part, focused && tx.focus_visible());
+            })
             .on_press(move |state: &mut S, tx: &mut Tx| state.borrow_mut().run::<S>(action, id, tx))
     };
     row().key("quick").h(32.0).gap(3.0).center().child(action(Action::Copy)).child(action(Action::Save))

@@ -113,17 +113,18 @@ pub struct Clothesline {
     pub snapshots: Snapshots,
     /// Set from `show` to `put_away`.
     shown: bool,
-    /// The snapshots on the line, oldest first. While a print is under the pointer it lags behind
-    /// what there is, so that no button changes its picture.
+    /// The snapshots on the line, oldest first. While a print is in use it lags behind what there
+    /// is, so that no button changes its picture.
     pub shots: Vec<Arc<Snapshot>>,
     /// How many there are now.
     pub count: usize,
     /// How many Undo would bring back.
     pub removed: usize,
-    /// The one the keyboard is on, and the one the viewer shows.
+    /// The one the keyboard goes to, and the one the viewer shows.
     pub selected: u64,
     pub hovered: Option<u64>,
-    /// The print or button of one that has the keyboard: the snapshot and which part of it.
+    /// The print, or button of one, that was reached with the keyboard: the snapshot and which part
+    /// of it.
     pub focused: Option<(u64, u8)>,
     pub viewing: bool,
     /// How many points across the line has.
@@ -368,18 +369,19 @@ impl Clothesline {
         }
     }
 
-    /// Rebuilds the row with what there is now, running to a snapshot that just arrived.
+    /// Rebuilds the row with what there is now, running to a snapshot that just arrived unless the
+    /// keyboard is on a print: it stays where it is.
     pub fn catch_up(&mut self, kept: Vec<Arc<Snapshot>>) {
         let newest = kept.last().map(|shot| shot.id);
         let arrived = newest.filter(|id| self.shots.iter().all(|shot| shot.id < *id));
         self.rearrange(kept);
-        if let Some(id) = arrived.filter(|_| !self.viewing) {
+        if let Some(id) = arrived.filter(|_| !self.viewing && self.focused.is_none()) {
             self.selected = id;
             self.bring(id);
         }
     }
 
-    /// Catches up if the row was left behind while the pointer was on it.
+    /// Catches up if the row was left behind while a print was in use.
     pub fn thaw(&mut self) {
         let kept = self.snapshots.kept();
         if self.shown && !kept.iter().map(|shot| shot.id).eq(self.shots.iter().map(|shot| shot.id)) {
@@ -492,7 +494,8 @@ impl Clothesline {
         self.bring(id);
         self.animate(tx);
         if !self.viewing {
-            tx.focus(print_key(id), true);
+            // With its ring only for whoever is using the keyboard.
+            tx.focus(print_key(id), tx.focus_visible());
         }
     }
 
@@ -649,6 +652,8 @@ impl Clothesline {
         match event.key {
             Key::Escape if self.viewing => self.close_viewer(tx),
             Key::Escape => self.close(),
+            // The first arrow only shows where the keyboard is.
+            Key::Left | Key::Right if !self.viewing && self.focused.is_none() => self.step(0, tx),
             Key::Left => self.step(-1, tx),
             Key::Right => self.step(1, tx),
             Key::Home if !self.viewing => self.step(isize::MIN, tx),

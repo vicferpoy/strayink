@@ -10,7 +10,7 @@ use rune::{
 };
 use tokio::runtime::Handle;
 
-use super::clothesline::{Clothesline, Host, print_key};
+use super::clothesline::{Clothesline, Host};
 use super::{Snapshots, theme};
 use crate::screen;
 
@@ -122,8 +122,8 @@ impl LineOverlay {
     /// Brings the line down or sends it back up.
     pub fn set_open(&self, open: bool) {
         let this = self.clone();
-        self.update(move |shown, tx| match open {
-            true => this.open(shown, tx),
+        self.update(move |shown, _| match open {
+            true => this.open(shown),
             false => this.close(shown),
         });
     }
@@ -131,13 +131,13 @@ impl LineOverlay {
     /// Opens the line if it is away, and sends it away if it is not.
     pub fn toggle(&self) {
         let this = self.clone();
-        self.update(move |shown, tx| match shown.open && !shown.leaving {
+        self.update(move |shown, _| match shown.open && !shown.leaving {
             true => this.close(shown),
-            false => this.open(shown, tx),
+            false => this.open(shown),
         });
     }
 
-    fn open(&self, shown: &mut Shown, tx: &mut Tx) {
+    fn open(&self, shown: &mut Shown) {
         let Some(overlay) = self.overlay.get() else { return };
         if !shown.open {
             let Some(place) = self.place.lock().expect("no code panics while holding the place").clone() else { return };
@@ -147,10 +147,6 @@ impl LineOverlay {
             overlay.set_display(place.id.map_or(DisplayTarget::Primary, DisplayTarget::Id));
         }
         shown.leaving = false;
-        // With the keyboard on the selected snapshot.
-        if !shown.line.shots.is_empty() {
-            tx.focus(print_key(shown.line.selected), true);
-        }
         overlay.set_input(OverlayInput::Regions);
         overlay.show();
         overlay.request_keys();
