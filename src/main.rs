@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 
 mod control;
+#[cfg(test)]
+mod flows;
 mod ink;
 mod screen;
 mod server;

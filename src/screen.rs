@@ -141,6 +141,12 @@ impl Screen {
         screen
     }
 
+    /// A screen that shows `pictures` instead of recording.
+    #[cfg(test)]
+    pub fn showing(pictures: watch::Receiver<Option<Arc<Picture>>>) -> Self {
+        Self { pictures, overlay: OverlayHandle::disconnected(), paused: Arc::default() }
+    }
+
     /// The latest picture of the screen.
     pub fn pictures(&self) -> watch::Receiver<Option<Arc<Picture>>> {
         self.pictures.clone()
@@ -245,26 +251,5 @@ mod tests {
         let (before, after) = (picture(100, 60, &[]), picture(100, 60, &[(99, 59)]));
         let area = after.changed_area(Some(&before));
         assert_eq!(area, Some(Area { left: 96, top: 56, right: 100, bottom: 60 }));
-    }
-
-    #[test]
-    fn a_first_picture_or_a_new_size_is_sent_whole() {
-        let whole = || Some(Area { left: 0, top: 0, right: 100, bottom: 60 });
-        assert_eq!(picture(100, 60, &[]).changed_area(None), whole());
-        assert_eq!(picture(100, 60, &[]).changed_area(Some(&picture(60, 100, &[]))), whole());
-    }
-
-    #[test]
-    fn a_still_screen_sends_nothing() {
-        let still = picture(100, 60, &[(5, 5)]);
-        assert!(still.changes_since(Some(&picture(100, 60, &[(5, 5)]))).is_none());
-    }
-
-    #[test]
-    fn a_change_says_where_it_goes() {
-        let message = picture(100, 60, &[(30, 20)]).changes_since(Some(&picture(100, 60, &[])));
-        let message = message.unwrap();
-        assert_eq!(message[..8], [100, 0, 60, 0, 24, 0, 16, 0]);
-        assert_eq!(message[8..10], [0xff, 0xd8], "a JPEG follows");
     }
 }
