@@ -337,8 +337,8 @@ hr { margin: 14px 0 10px; border: 0; border-top: 1px solid var(--line); }
 #shape-list button { height: 48px; }
 #shape-list svg { width: 25px; height: 25px; }
 
-.fill { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.fill button { gap: 6px; font-size: 13px; }
+.fill { grid-template-columns: repeat(3, minmax(max-content, 1fr)); }
+.fill button { gap: 6px; font-size: 13px; white-space: normal; }
 .fill i { width: 15px; height: 15px; border: 2px solid var(--ink); border-radius: 4px; forced-color-adjust: none; }
 .fill [data-fill="tint"] i { background: color-mix(in srgb, var(--ink) 28%, transparent); }
 .fill [data-fill="solid"] i { background: var(--ink); }
@@ -348,6 +348,8 @@ hr { margin: 14px 0 10px; border: 0; border-top: 1px solid var(--line); }
 
 /* The whole row is the switch. */
 #constrain { width: 100%; justify-content: space-between; gap: 12px; min-block-size: 56px; padding-inline: 3px; font-weight: 500; }
+/* With large text or page zoom the label takes more lines, and the switch stays in the panel. */
+[role="switch"] { white-space: normal; text-align: start; }
 [role="switch"]:enabled:active { transform: none; }
 .wide .track { margin-inline-start: auto; }
 .track {
@@ -645,6 +647,9 @@ input[type="range"]::-webkit-slider-thumb {
     margin-inline: auto;
     transform-origin: 50% 100%;
   }
+  /* At 200% page zoom the hex field and the recent colors don't fit in one line. */
+  .entry { flex-wrap: wrap; }
+  #recents { min-width: min-content; }
   #hex { width: 96px; padding-inline: 8px; }
 }
 
