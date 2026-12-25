@@ -330,6 +330,8 @@ hr { margin: 14px 0 10px; border: 0; border-top: 1px solid var(--line); }
 #brush-list button > svg { width: 26px; height: 26px; }
 #brush-list button > span { display: grid; flex: 1; min-width: 0; gap: 2px; }
 .preview { width: 100%; height: 26px; color: var(--ink); stroke: none; }
+/* A thin light rim, so that dark ink shows on the dark panel. */
+.preview, .fill i { filter: drop-shadow(0 0 .6px #fff9) drop-shadow(0 0 .6px #fff9); }
 
 #shape-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 #shape-list button { height: 52px; border-color: transparent; background-color: var(--raised); }
