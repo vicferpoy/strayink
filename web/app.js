@@ -759,7 +759,8 @@ function refresh() {
     empty: !strokes.length && !current,
     visible: shownOnComputer,
     zoom: view.scale,
-    connected: Boolean(socket),
+    // Nor is there anything to act on while nothing is shared.
+    connected: document.body.dataset.state === "ready",
     latency,
   });
 }
@@ -775,6 +776,7 @@ function setState(state, title = "", detail = "") {
   const heading = Object.assign(document.createElement("strong"), { textContent: title });
   const text = Object.assign(document.createElement("span"), { textContent: detail });
   byId("message").replaceChildren(...(title ? [heading, text] : []));
+  refresh();
 }
 
 function connect() {
@@ -820,7 +822,6 @@ function connect() {
     for (const opened of sockets) opened.close();
     socket = null;
     latency = null;
-    refresh();
     if (code === INVALID_TOKEN) {
       setState("expired", "This code has expired", "Scan the one Inkpane shows on your computer now.");
     } else {
@@ -874,8 +875,13 @@ function connect() {
       case "screen":
         // What was under the pen and the fingers is not there any more, so their gestures end. A new
         // size keeps what the pen did; something else drops it.
-        if (message.type === "screen") liftPen();
-        else dropPen();
+        if (message.type === "screen") {
+          liftPen();
+        } else {
+          dropPen();
+          // A notice may offer to undo what is dropped here.
+          toolbar.dismiss();
+        }
         dropTouches();
         share(message);
         break;
