@@ -28,6 +28,8 @@ pub enum Action {
     Connect,
     ShowBar,
     HideBar,
+    /// Leaves nothing in sight but the icon next to the clock.
+    Minimize,
     /// Brings the window back.
     Open,
     Quit,
@@ -62,6 +64,7 @@ impl Actions {
             }),
             Action::ShowBar => self.sharing.set_bar(BarMode::Shown),
             Action::HideBar => self.sharing.set_bar(BarMode::Hidden),
+            Action::Minimize => self.window.update(|state, tx| state.minimize(tx)),
             Action::Open => self.window.update(|state, _| state.show()),
             Action::Quit => {
                 // Quitting always ends the process, whatever a window or a thread is doing.

@@ -255,8 +255,8 @@ impl State {
             self.list();
         }
         self.handle.open();
-        // Without the icon, this window is the only way to get a hidden bar back.
-        if !self.has_tray() && self.control.sharing.on_screen().borrow().bar == BarMode::Hidden {
+        // What was hidden comes back with the window.
+        if self.status.area().is_some() && self.control.sharing.on_screen().borrow().bar == BarMode::Hidden {
             self.control.actions.run(Action::ShowBar);
         }
     }
@@ -274,6 +274,21 @@ impl State {
         match self.has_tray() {
             true => self.handle.hide(),
             false => self.control.actions.run(Action::Quit),
+        }
+    }
+
+    /// Takes the window, the bar and the outline off the screen, while everything goes on. Without
+    /// the icon next to the clock the window could only be reached from the taskbar, so it goes there.
+    pub fn minimize(&mut self, tx: &mut Tx) {
+        self.retire_line();
+        if !self.has_tray() {
+            tx.minimize();
+            return;
+        }
+        self.retired = true;
+        self.handle.hide();
+        if self.status.area().is_some() {
+            self.control.actions.run(Action::HideBar);
         }
     }
 
@@ -670,6 +685,11 @@ fn header(state: &State, width: f32) -> El {
         .children(opener)
         .children(tablets)
         .children(divider)
+        .child(
+            style::icon_button("minimize", "Minimize", &style::AWAY, 21.0)
+                .help("Minimize")
+                .on_press(|state: &mut State| state.control.actions.run(Action::Minimize)),
+        )
         .child(
             style::icon_button("close", "Close window", &style::CLOSE, 21.0)
                 .help("Close window")
