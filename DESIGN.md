@@ -131,6 +131,7 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 - Keep aiming for the moving peg. Restore the paper and focus in the same frame the traveling image disappears. Add .54 rad/s in the rest angle’s direction. No automatic hover enlargement on landing.
 - Escape or a background click reverses opening. Clicking the image or Enter reverses closing. Keep each property’s velocity. When deleting, show the next surviving ID or the preceding one at the end. With no survivor fade to 93% size and focus Undo.
 - Reduced motion sets final positions, focus, darkness and visible controls immediately. Never animate return to a deleted ID.
+- Dragging the picture out closes the viewer as the drag starts, with no flight back, so that it does not cover where the picture can be dropped.
 
 ## Tablet
 
