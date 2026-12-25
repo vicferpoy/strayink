@@ -878,8 +878,9 @@ function connect() {
       setState("connecting", "Reconnecting…", "Check that Inkpane is open on your computer.");
       setTimeout(connect, RETRY_MS);
     }
-    // After the state changed, which takes the notices away.
-    snapshotTaken(false);
+    // After the state changed, which takes the notices away. The computer may have kept it.
+    if (taking) toolbar.notify("Connection lost");
+    taking = null;
   }
 
   const roundTrips = [];
