@@ -524,12 +524,21 @@ export function createToolbar(actions) {
     const box = area.getBoundingClientRect();
     pick(hsv[0], clamp((clientX - box.left) / box.width), 1 - clamp((clientY - box.top) / box.height));
   }
+  /** The pointer that drags in the area. Any other one is ignored until it lifts. */
+  let picking = null;
   area.addEventListener("pointerdown", (event) => {
-    area.setPointerCapture(event.pointerId);
+    if (picking !== null) return;
+    picking = event.pointerId;
+    area.setPointerCapture(picking);
+    // A drag alone doesn't take the focus, and the hex field would keep showing the old color.
+    area.focus();
     pickAt(event);
   });
   area.addEventListener("pointermove", (event) => {
-    if (area.hasPointerCapture(event.pointerId)) pickAt(event);
+    if (event.pointerId === picking) pickAt(event);
+  });
+  area.addEventListener("lostpointercapture", (event) => {
+    if (event.pointerId === picking) picking = null;
   });
   area.addEventListener("keydown", (event) => {
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
