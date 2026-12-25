@@ -403,10 +403,11 @@ export function createToolbar(actions) {
     panel.style.setProperty("--top", `${box.bottom + 9}px`);
   }
 
-  addEventListener("resize", () => {
+  // Not on `resize`: the page only moves the dock once the screen's area has its new size.
+  new ResizeObserver(() => {
     const panel = openPanel();
     if (panel) place(panel, dock.querySelector(`[popovertarget="${panel.id}"]`));
-  });
+  }).observe(document.querySelector("main"));
 
   // ---- Dock ----------------------------------------------------------------
 
