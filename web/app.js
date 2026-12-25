@@ -623,14 +623,22 @@ function liftPen(cancelled = false) {
   if (last?.id === id) toolbar.used(last.color);
 }
 
-for (const type of ["pointerup", "pointercancel"]) {
+// The capture is also lost after a `pointerup`, when the stroke has already ended.
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
   canvas.addEventListener(type, (event) => {
-    if (pen?.pointer === event.pointerId) liftPen(type === "pointercancel");
+    if (pen?.pointer === event.pointerId) liftPen(type !== "pointerup");
   });
 }
 canvas.addEventListener("pointerleave", (event) => {
   if (isPen(event)) send({ type: "hover", at: null });
 });
+// While the pen draws, a press on the dock would resize the canvas or lose the stroke. This also
+// stops the keyboard shortcuts that press its buttons.
+addEventListener("click", (event) => {
+  if (!pen) return;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
 // The S Pen side button opens a context menu.
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 
@@ -733,7 +741,10 @@ const actions = {
   clear: () => issue({ type: "clear" }),
   setVisible: (visible) => issue({ type: "visibility", visible }),
   copy: () => sendDrawing(COPY),
-  resetZoom: showAll,
+  // Moving the view under the pen would break its stroke.
+  resetZoom: () => {
+    if (!pen) showAll();
+  },
   /** Gives `callback` the colour under the next contact of the pen; `null` gives up. */
   sample: (callback) => (sampler = callback),
 };
