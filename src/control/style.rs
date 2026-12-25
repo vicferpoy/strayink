@@ -73,6 +73,9 @@ macro_rules! icons {
 }
 
 icons! {
+    DISPLAY => r#"<rect x="3" y="4" width="18" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/>"#,
+    WINDOW => r#"<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M6.5 6.8h.01M9 6.8h.01"/>"#,
+    REGION => r#"<path d="M4 8V6a2 2 0 0 1 2-2h2M11 4h2M16 4h2a2 2 0 0 1 2 2v2M20 11v2M20 16v2a2 2 0 0 1-2 2h-2M13 20h-2M8 20H6a2 2 0 0 1-2-2v-2M4 13v-2"/>"#,
     CLOSE => r#"<path d="M6 6l12 12M18 6 6 18"/>"#,
     REFRESH => r#"<path d="M20 9a8 8 0 1 0 0 6M20 4v5h-5"/>"#,
     CHECK => r#"<path d="M3 13l6 6L21 5"/>"#,
@@ -212,10 +215,13 @@ pub fn icon_button(key: &str, name: &str, symbol: &'static Icon, size: f32) -> E
     pressable(base, key, name).child(glyph(symbol, size, PAPER))
 }
 
-/// A picture of a source in a box of `[width, height]`, fitted whole.
-pub fn picture(pixels: Option<&Pixels>, [width, height]: [f32; 2]) -> El {
-    let ground = el().size(width, height).radius(5.0).fill(paint(PICTURE_GROUND));
-    ground.children(pixels.map(|pixels| el().w_full().h_full().radius(5.0).pixels_fit(pixels, SurfaceFit::Fit)))
+/// A picture of a source in a box of `[width, height]`, fitted whole, or `symbol` when there is none.
+pub fn picture(pixels: Option<&Pixels>, symbol: &'static Icon, [width, height]: [f32; 2]) -> El {
+    let ground = el().size(width, height).radius(5.0).fill(paint(PICTURE_GROUND)).center();
+    ground.child(match pixels {
+        Some(pixels) => el().w_full().h_full().radius(5.0).pixels_fit(pixels, SurfaceFit::Fit),
+        None => glyph(symbol, 28.0, SECONDARY),
+    })
 }
 
 /// The two opposite corners that mark a source around its picture, `reach` points outside a box

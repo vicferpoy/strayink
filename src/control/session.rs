@@ -74,7 +74,7 @@ fn source(state: &State, shared: &Shared, width: f32) -> El {
         .label(format!("Sharing {}", shared.title))
         .w(width)
         .child(
-            style::picture(state.preview.as_ref(), size)
+            style::picture(state.preview.as_ref(), mode.symbol(), size)
                 .key(id.clone())
                 .matched(id)
                 .matched_motion(style::SOURCE_TRAVEL),

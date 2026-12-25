@@ -10,7 +10,7 @@ mod style;
 use std::time::Duration;
 
 use rune::{
-    App, AppHandle, AppSpec, Cx, El, Pixels, Titlebar, Transition, Tx, col, el, row, spacer,
+    App, AppHandle, AppSpec, Cx, El, Icon, Pixels, Titlebar, Transition, Tx, col, el, row, spacer,
 };
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -76,6 +76,15 @@ impl Mode {
             Mode::Screen => "Screen",
             Mode::Window => "Window",
             Mode::Region => "Region",
+        }
+    }
+
+    /// What stands in for a source of this kind that has no picture.
+    fn symbol(self) -> &'static Icon {
+        match self {
+            Mode::Screen => &style::DISPLAY,
+            Mode::Window => &style::WINDOW,
+            Mode::Region => &style::REGION,
         }
     }
 

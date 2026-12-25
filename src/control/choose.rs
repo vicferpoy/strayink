@@ -198,7 +198,7 @@ fn source_card(state: &State, card: &Card, [width, height]: [f32; 2], title_gap:
         .scale(if shared { 1.0 } else { 0.965 })
         .group_scale(if shared { 1.0 } else { 1.0 / 0.965 })
         .group_motion(style::fade(0.16), style::fade(0.16));
-    let picture = style::picture(card.thumbnail.as_ref(), [width, height])
+    let picture = style::picture(card.thumbnail.as_ref(), Mode::of(card.source).symbol(), [width, height])
         .key(id.clone())
         .matched(id)
         .matched_motion(style::SOURCE_TRAVEL);
