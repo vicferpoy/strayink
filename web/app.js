@@ -21,7 +21,7 @@ const PALM_GRACE_MS = 500;
 const MAX_LIVE_POINTS = 5000;
 const WHEEL_SETTLE_MS = 150;
 /** Device pixels a picture pixel covers before it is drawn without smoothing. */
-const SHARP_PIXELS = 3;
+const SHARP_PIXELS = 4;
 
 const byId = (id) => document.getElementById(id);
 const stage = document.querySelector("main");
@@ -114,10 +114,10 @@ function drawScreen() {
   const bottom = Math.min(Math.ceil((canvas.height - area.top) / perY), height);
   if (right <= left || bottom <= top) return;
   // Smoothing keeps small text readable when reducing and at small enlargements. Once a picture
-  // pixel covers several device pixels it only blurs. Enlarged, the quick smoothing reads as well
-  // as the good one, which a moving view or screen can't afford.
+  // pixel covers several device pixels it only blurs. The good smoothing is slow: it is only worth
+  // it to reduce, and a moving view waits for it until it stops.
   composed.imageSmoothingEnabled = perX < SHARP_PIXELS;
-  composed.imageSmoothingQuality = perX < 1 ? "high" : "low";
+  composed.imageSmoothingQuality = perX < 1 && !moving ? "high" : "low";
   composed.drawImage(
     background.canvas,
     left, top, right - left, bottom - top,
@@ -150,6 +150,8 @@ function redraw() {
 }
 
 function fit() {
+  // Without a size there is nothing to draw, and the view would be lost to divisions by zero.
+  if (!stage.clientWidth || !stage.clientHeight) return;
   for (const surface of [canvas, finished.canvas, composed.canvas]) {
     surface.width = Math.round(stage.clientWidth * devicePixelRatio);
     surface.height = Math.round(stage.clientHeight * devicePixelRatio);
