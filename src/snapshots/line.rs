@@ -59,7 +59,7 @@ pub fn view<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline) -> El {
 }
 
 fn header<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, width: f32) -> El {
-    let mark = el().help("Kept until you quit Inkpane").child(style::lockup(98.0));
+    let mark = el().help("Kept until you quit Strayink").child(style::lockup(98.0));
     let count = text(line.count.to_string()).font(theme::COUNT).color(color(theme::MUTED));
     let undo = (line.removed > 0).then(|| {
         let name = if line.removed == 1 { "Undo delete" } else { "Undo clear all" };

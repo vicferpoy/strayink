@@ -114,7 +114,7 @@ pub fn lockup(width: f32) -> El {
         .fill_svg(ink, paint(RED))
         .fill_svg(&paths.collect::<Vec<_>>().join(" "), paint(LIGHT))
         .view_box(view_width, view_height);
-    canvas(mark).size(width, view_height * scale).label("Inkpane")
+    canvas(mark).size(width, view_height * scale).label("Strayink")
 }
 
 /// The stroke under the selected tab, tapered at both ends.

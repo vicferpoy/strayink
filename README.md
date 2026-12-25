@@ -1,7 +1,7 @@
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo/lockup-on-dark.svg">
-    <img src="assets/logo/lockup-on-light.svg" alt="Inkpane" width="283" height="72">
+    <img src="assets/logo/lockup-on-light.svg" alt="Strayink" width="283" height="72">
   </picture>
 </h1>
 

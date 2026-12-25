@@ -96,7 +96,7 @@ impl Pickers {
                 ..Default::default()
             };
             let layer = self.app.overlay(move || {
-                let spec = OverlaySpec::new("Inkpane region", (size[0], size[1]), view);
+                let spec = OverlaySpec::new("Strayink region", (size[0], size[1]), view);
                 (spec.options(options).on_key(key), picker)
             });
             layer.show();

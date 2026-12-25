@@ -1,7 +1,7 @@
 // The panel where a text is written before it is placed: the field, its size and two buttons. The field
 // is a plain one, so the device's keyboard, dictation and pen handwriting work in it on their own.
 
-const SIZE = "inkpane.text-size";
+const SIZE = "strayink.text-size";
 const DEFAULT_SIZE = 28;
 const CHARACTERS = 500;
 

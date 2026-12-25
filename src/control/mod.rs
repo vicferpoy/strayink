@@ -400,7 +400,7 @@ pub fn app() -> App<State> {
         }),
         poll: Some(|state: &mut State, _, tx: &mut Tx| state.update(tx)),
         min_size: Some(MIN_SIZE),
-        ..AppSpec::without_init("Inkpane", SIZE, view)
+        ..AppSpec::without_init("Strayink", SIZE, view)
     };
     App::new(spec)
         // The header is the title bar, with a close button of its own.
