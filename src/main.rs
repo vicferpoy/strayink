@@ -146,6 +146,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         });
         [WindowSpec::from_app("control", app)]
     });
+    // Read before the runtime goes, which ends the server too.
+    let failure = failed.get().cloned();
     // Tablets are told that the app was closed, or they would wait for it to come back.
     quitting.quit();
     server.block_on(async {
@@ -154,8 +156,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     // Threads may still be waiting on the runtime, and quitting doesn't wait for them.
     server.shutdown_background();
     ended?;
-    match failed.get() {
-        Some(why) => Err(why.clone().into()),
+    match failure {
+        Some(why) => Err(why.into()),
         None => Ok(()),
     }
 }

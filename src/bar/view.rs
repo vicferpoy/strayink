@@ -165,7 +165,8 @@ fn eye(bar: &Bar) -> El {
         });
         let base = row()
             .absolute(0.0, 0.0)
-            .size(NARROW, COMPACT)
+            // Built at its unfolded width, as the switch is, or its words have no room.
+            .size(if bar.lost { layout::LOST } else { NARROW }, COMPACT)
             .items_center()
             .radius(7.0)
             .hover_fill(paint(style::HOVER));
