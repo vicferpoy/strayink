@@ -11,6 +11,7 @@ mod paint;
 mod screen;
 mod server;
 mod sharing;
+mod snapshots;
 mod source;
 
 use std::error::Error;
@@ -26,6 +27,7 @@ use paint::Layers;
 use screen::Screen;
 use server::{Canvas, PORT, Session};
 use sharing::Sharing;
+use snapshots::Snapshots;
 
 fn overlay_view(layers: &Layers, _: &mut Cx<Layers>) -> El {
     layers.view()
@@ -61,6 +63,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let layers = Layers::default();
         let canvas = Canvas::new(Ink::new(layers.clone()));
         let tablets = watch::Sender::new(0);
+        let snapshots = Snapshots::default();
 
         let mut app = control::app();
         let options = OverlayOptions {
@@ -88,7 +91,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             sharing,
         };
         let app = control::install(app, control);
-        runtime.spawn(server::serve(listener, Session { token, canvas, screen, tablets }));
+        runtime.spawn(server::serve(listener, Session { token, canvas, screen, snapshots, tablets }));
         [WindowSpec::from_app("control", app)]
     });
     Ok(())

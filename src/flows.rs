@@ -1,6 +1,6 @@
 //! The flows that must keep working, tested with simulated tablets against the real server.
 
-use std::io::ErrorKind;
+use std::io::{Cursor, ErrorKind};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,12 +9,13 @@ use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 use tungstenite::{Error, Message, WebSocket};
-use xcap::image::{Rgba, RgbaImage};
+use xcap::image::{ImageFormat, Rgba, RgbaImage};
 
 use crate::ink::Ink;
 use crate::paint::Layers;
 use crate::screen::{Picture, Screen};
 use crate::server::{self, Canvas, Session};
+use crate::snapshots::Snapshots;
 
 const TOKEN: &str = "current";
 const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -25,6 +26,7 @@ struct Computer {
     address: SocketAddr,
     canvas: Canvas,
     pictures: watch::Sender<Option<Arc<Picture>>>,
+    snapshots: Snapshots,
     _runtime: Runtime,
 }
 
@@ -35,15 +37,17 @@ impl Computer {
         let canvas = Canvas::new(Ink::new(Layers::default()));
         canvas.share([100.0, 100.0]);
         let (pictures, shown) = watch::channel(None);
+        let snapshots = Snapshots::default();
         let session = Session {
             token: TOKEN.into(),
             canvas: canvas.clone(),
             screen: Screen::showing(shown),
+            snapshots: snapshots.clone(),
             tablets: watch::Sender::new(0),
         };
         let runtime = Runtime::new().unwrap();
         runtime.spawn(server::serve(listener, session));
-        Self { address, canvas, pictures, _runtime: runtime }
+        Self { address, canvas, pictures, snapshots, _runtime: runtime }
     }
 
     fn connect(&self, path: &str, token: &str) -> Tablet {
@@ -218,6 +222,35 @@ fn live_screen() {
 
     computer.show(RgbaImage::new(60, 100));
     assert_eq!(tablet.receive_change(), [60, 100, 0, 0]);
+}
+
+#[test]
+fn snapshots() {
+    let computer = Computer::start();
+    let (mut tablet, _) = computer.join();
+    computer.show(RgbaImage::from_pixel(100, 60, Rgba([0, 0, 255, 255])));
+    let take = |tablet: &mut Tablet, drawing: &RgbaImage| {
+        let mut message = Cursor::new(vec![1]);
+        message.set_position(1);
+        drawing.write_to(&mut message, ImageFormat::Png).unwrap();
+        tablet.0.send(Message::binary(message.into_inner())).unwrap();
+        tablet.receive()
+    };
+
+    let mut drawing = RgbaImage::new(100, 60);
+    drawing.put_pixel(30, 20, Rgba([255, 0, 0, 255]));
+    let reply = take(&mut tablet, &drawing);
+    assert_eq!(reply, json!({ "type": "snapshot", "saved": true, "count": 1 }));
+    let kept = computer.snapshots.kept();
+    let png = xcap::image::load_from_memory(&kept[0].png).unwrap().into_rgba8();
+    assert_eq!((png.dimensions(), kept[0].width, kept[0].height), ((100, 60), 100, 60));
+    assert_eq!(png.get_pixel(30, 20), &Rgba([255, 0, 0, 255]));
+    assert_eq!(png.get_pixel(0, 0), &Rgba([0, 0, 255, 255]));
+
+    // A drawing painted for another size of screen is refused.
+    let reply = take(&mut tablet, &RgbaImage::new(60, 100));
+    assert_eq!(reply, json!({ "type": "snapshot", "saved": false, "count": 1 }));
+    assert_eq!(computer.snapshots.kept().len(), 1);
 }
 
 #[test]

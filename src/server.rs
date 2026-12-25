@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch};
 
 use crate::ink::{Command, Ink, Step, Stroke};
-use crate::screen::{Picture, Screen};
+use crate::screen::{self, Picture, Screen};
+use crate::snapshots::Snapshots;
 
 pub const PORT: u16 = 7420;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -28,6 +29,7 @@ const INVALID_TOKEN: u16 = 4401;
 /// A binary message on `/ink` is an action byte followed by a PNG of the drawing, which the tablet
 /// paints at the size of the picture of the screen.
 const COPY: u8 = 0;
+const SNAPSHOT: u8 = 1;
 
 /// The drawing every tablet and the control window share. The computer owns it.
 #[derive(Clone)]
@@ -133,6 +135,7 @@ pub struct Session {
     pub token: Arc<str>,
     pub canvas: Canvas,
     pub screen: Screen,
+    pub snapshots: Snapshots,
     /// How many tablets are connected.
     pub tablets: watch::Sender<usize>,
 }
@@ -184,6 +187,8 @@ enum Reply {
     Ready { screen: Option<[f32; 2]>, strokes: Vec<Stroke>, undo: Vec<Step>, redo: Vec<Step>, visible: bool },
     Pong { sent: f64 },
     Copied { ok: bool },
+    /// `count` is how many snapshots were taken since the app started.
+    Snapshot { saved: bool, count: u64 },
 }
 
 /// The address other devices on the network reach this computer at.
@@ -289,14 +294,26 @@ async fn answer(socket: &mut WebSocket, request: Request) -> bool {
 }
 
 async fn receive_drawing(socket: &mut WebSocket, session: &Session, data: Bytes) -> bool {
-    if data.first() != Some(&COPY) {
+    let Some(&action @ (COPY | SNAPSHOT)) = data.first() else {
         eprintln!("ignored a binary message with an unknown action");
         return true;
-    }
-    let screen = session.screen.clone();
-    let copy = move || screen.copy(&data[1..]).map_err(|error| eprintln!("copy failed: {error}")).is_ok();
-    let ok = tokio::task::spawn_blocking(copy).await.unwrap_or(false);
-    send(socket, &Reply::Copied { ok }).await
+    };
+    let (screen, snapshots) = (session.screen.clone(), session.snapshots.clone());
+    let keep = move || {
+        let kind = screen.kind();
+        let image = screen.annotated(&data[1..])?;
+        match action {
+            COPY => screen::copy_image(image),
+            _ => snapshots.add(image, kind).map(drop),
+        }
+    };
+    let keep = move || keep().map_err(|error| eprintln!("could not keep the picture: {error}")).is_ok();
+    let ok = tokio::task::spawn_blocking(keep).await.unwrap_or(false);
+    let reply = match action {
+        COPY => Reply::Copied { ok },
+        _ => Reply::Snapshot { saved: ok, count: session.snapshots.taken() },
+    };
+    send(socket, &reply).await
 }
 
 async fn serve_screen(mut socket: WebSocket, session: Session) {

@@ -9,6 +9,7 @@ on:
       - src/server.rs
       - src/source.rs
       - src/flows.rs
+      - src/snapshots/store.rs
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
