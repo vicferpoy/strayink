@@ -51,7 +51,7 @@ impl Bar {
     /// What the viewer shows, placed on its display: the bar's window starts `inset` from the
     /// display's corner, and the line under the bar's tools.
     fn scene(&self) -> Option<Scene> {
-        let mut scene = self.line.scene(self.scale)?;
+        let mut scene = self.line.scene()?;
         let place = self.place();
         let line = [self.inset[0] + place.x, self.inset[1] + place.y + place.height];
         for point in [&mut scene.origin.center, &mut scene.origin.peg] {

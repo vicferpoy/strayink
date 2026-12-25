@@ -255,12 +255,8 @@ fn end(bar: &Bar) -> El {
     let stop = style::pressable(base.hover_fill(paint(style::HOVER)), "stop", "Stop sharing")
         .help("Stop sharing")
         .child(glyph(&style::STOP, 16.0))
-        .children(labelled.then(|| style::label("Stop sharing", style::CONTROL, style::PAPER).a11y_hidden()));
-    // With nothing shared, the bar is only there for the snapshots.
-    let stop = match bar.sharing {
-        true => stop.on_press(|bar: &mut Bar| bar.run(Action::StopSharing)),
-        false => stop.disabled(true).opacity(0.36),
-    };
+        .children(labelled.then(|| style::label("Stop sharing", style::CONTROL, style::PAPER).a11y_hidden()))
+        .on_press(|bar: &mut Bar| bar.run(Action::StopSharing));
     let hide = button("hide", "Hide bar", 36.0)
         .child(glyph(&style::AWAY, 20.0))
         .on_press(|bar: &mut Bar| bar.run(Action::HideBar));

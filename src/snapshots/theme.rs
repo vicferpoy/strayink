@@ -31,6 +31,9 @@ pub struct Setting {
     pub depth: [f32; 2],
 }
 
+/// Under the window's header, which has what the line would keep in one.
+pub const WINDOW: Setting = Setting { header: 0.0, cord: 21.0, scrub: [206.0, 24.0, 12.0], depth: [219.0, 236.0] };
+
 /// Under the bar's tools.
 pub const BAR: Setting = Setting { header: 48.0, cord: 61.0, scrub: [253.0, 19.0, 9.5], depth: [259.0, 276.0] };
 

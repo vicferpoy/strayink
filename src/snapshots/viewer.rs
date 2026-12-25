@@ -54,8 +54,6 @@ pub struct Scene {
     pub removed: usize,
     pub copy: (&'static Icon, &'static str),
     pub save: (&'static Icon, &'static str),
-    /// Pixels per point of the display.
-    pub scale: f32,
 }
 
 impl Scene {
@@ -208,8 +206,9 @@ pub struct Viewer {
     saving: bool,
     clock: Option<f64>,
     reduced: Cell<bool>,
-    /// The size of the room it is over.
+    /// The size of the room it is over, and the pixels per point of its window.
     room: Cell<[f32; 2]>,
+    scale: Cell<f32>,
     live: Lives,
     built: Cell<Parts>,
 }
@@ -233,6 +232,7 @@ impl Viewer {
             clock: None,
             reduced: Cell::new(false),
             room: Cell::new([1280.0, 720.0]),
+            scale: Cell::new(1.0),
             live: Lives::default(),
             built: Cell::default(),
         }
@@ -274,6 +274,26 @@ impl Viewer {
         let origin = old.origin;
         self.scene = Some(Scene { origin, ..scene });
         tx.wake_after(Duration::ZERO);
+    }
+
+    /// Follows a print that moves while the picture is on its way back to it.
+    pub fn aim(&mut self, origin: Pose) {
+        if let (State::Closing, Some(scene)) = (self.state, &mut self.scene) {
+            scene.origin = origin;
+        }
+    }
+
+    /// Whether it has something to draw, from [`Self::show`] to [`Self::clear`].
+    pub fn shown(&self) -> bool {
+        self.scene.is_some()
+    }
+
+    /// How dark what is behind it is, from 0 to 1.
+    pub fn darkness(&self) -> f32 {
+        match self.scene {
+            Some(_) => self.flight.at.clamp(0.0, 1.0) * self.presence.at.clamp(0.0, 1.0),
+            None => 0.0,
+        }
     }
 
     /// The person went elsewhere, unless it is to say where to save.
@@ -438,7 +458,7 @@ impl Viewer {
 
     /// The size of a picture at its own size, and how much it has to shrink to fit.
     fn sizes(&self, shot: &Snapshot) -> ([f32; 2], f32) {
-        let scale = self.scene.as_ref().map_or(1.0, |scene| scene.scale);
+        let scale = self.scale.get();
         let own = [shot.width as f32 / scale, shot.height as f32 / scale];
         let [_, _, width, height] = self.area();
         (own, (width / own[0]).min(height / own[1]).min(1.0))
@@ -539,6 +559,7 @@ pub fn view<S: Shows>(viewer: &Viewer, [width, height]: [f32; 2], cx: &mut Cx<S>
     cx.help_look(style::help_look());
     viewer.reduced.set(cx.is_reduced_motion());
     viewer.room.set([width, height]);
+    viewer.scale.set(cx.env().scale);
     // Everything moves by the values here, so that whatever comes or goes does so at once.
     let root = el().size(width, height).instant_changes();
     let Some(scene) = &viewer.scene else { return root };

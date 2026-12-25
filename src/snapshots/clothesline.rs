@@ -278,6 +278,24 @@ impl Clothesline {
         }
     }
 
+    /// Hangs it again at a width, without stopping what moves. A row that was at its newest end
+    /// stays there.
+    pub fn rehang(&mut self, width: f32) {
+        if self.out && self.width != width {
+            let newest = self.at_newest();
+            self.width = width;
+            self.hang();
+            if newest {
+                self.rope.jump(self.rope.max());
+            }
+        }
+    }
+
+    /// Puts the keyboard on the newest snapshot, for a line that was let out with a key.
+    pub fn focus_newest(&mut self) {
+        self.cursor = self.shots.last().map(|shot| shot.id);
+    }
+
     fn hang(&mut self) {
         let (lefts, max) = strip(&self.shots, self.width);
         let prints = self.shots.iter().zip(lefts).map(|(shot, left)| {
@@ -459,9 +477,8 @@ impl Clothesline {
         })
     }
 
-    /// What the viewer shows now, on a display with `scale` pixels per point. Its pose is relative
-    /// to the line.
-    pub fn scene(&self, scale: f32) -> Option<Scene> {
+    /// What the viewer shows now. Its pose is relative to the line.
+    pub fn scene(&self) -> Option<Scene> {
         let id = self.viewing?;
         let current = self.index(id)?;
         let planes = (current.saturating_sub(1)..(current + 2).min(self.shots.len()))
@@ -481,7 +498,6 @@ impl Clothesline {
             removed: self.removed,
             copy: self.face(id, Action::Copy),
             save: self.face(id, Action::Save),
-            scale,
         })
     }
 
