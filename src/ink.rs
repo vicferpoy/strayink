@@ -46,6 +46,8 @@ pub enum Command {
     Hover { at: Option<[f32; 2]> },
     /// Whether the computer shows the drawing. Tablets always do.
     Visibility { visible: bool },
+    /// What is shared now has this size in points, or nothing is shared. Only the computer sends it.
+    Screen { screen: Option<[f32; 2]> },
 }
 
 /// Layers the overlay window paints. Setting one repaints it from any thread.
@@ -55,11 +57,13 @@ pub struct Layers {
     /// The stroke being drawn, kept apart so a new sample never rebuilds the finished ones.
     pub current: LiveShape,
     pub cursor: LiveShape,
+    /// Which start of sharing the outline is shown for, if it is shown.
+    pub outline: Option<u64>,
 }
 
 pub struct Ink {
-    /// Screen size in points.
-    screen: [f32; 2],
+    /// Size in points of what is shared, if something is.
+    screen: Option<[f32; 2]>,
     strokes: Vec<Stroke>,
     current: Option<Stroke>,
     /// While unset the overlay paints nothing, so nobody at the computer notices the drawing.
@@ -68,11 +72,11 @@ pub struct Ink {
 }
 
 impl Ink {
-    pub fn new(screen: [f32; 2], layers: Layers) -> Self {
-        Self { screen, strokes: Vec::new(), current: None, visible: true, layers }
+    pub fn new(layers: Layers) -> Self {
+        Self { screen: None, strokes: Vec::new(), current: None, visible: true, layers }
     }
 
-    pub fn screen(&self) -> [f32; 2] {
+    pub fn screen(&self) -> Option<[f32; 2]> {
         self.screen
     }
 
@@ -124,6 +128,11 @@ impl Ink {
                 if !visible {
                     self.layers.cursor.set(Shape::new());
                 }
+                self.paint_all();
+            }
+            Command::Screen { screen } => {
+                self.screen = screen;
+                self.layers.cursor.set(Shape::new());
                 self.paint_all();
             }
         }
@@ -182,7 +191,9 @@ impl Ink {
     }
 
     fn to_points(&self, [x, y, _]: Sample) -> [f32; 2] {
-        [x * self.screen[0], y * self.screen[1]]
+        // With nothing shared the overlay is hidden, so what is painted then doesn't matter.
+        let [width, height] = self.screen.unwrap_or_default();
+        [x * width, y * height]
     }
 }
 

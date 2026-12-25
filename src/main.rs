@@ -6,8 +6,11 @@ mod control;
 #[cfg(test)]
 mod flows;
 mod ink;
+mod outline;
 mod screen;
 mod server;
+mod sharing;
+mod source;
 
 use std::error::Error;
 use std::net::{Ipv4Addr, TcpListener};
@@ -20,10 +23,13 @@ use control::Control;
 use ink::{Ink, Layers};
 use screen::Screen;
 use server::{Canvas, PORT, Session};
+use sharing::Sharing;
 
 fn overlay_view(layers: &Layers, _: &mut Cx<Layers>) -> El {
     let layer = |key, shape| canvas_live(shape).key(key).absolute(0.0, 0.0).w_full().h_full();
     el().w_full().h_full()
+        // Under the ink, so that the pen can draw over it.
+        .children(layers.outline.map(outline::outline))
         .child(layer("finished", &layers.finished))
         .child(layer("current", &layers.current))
         .child(layer("cursor", &layers.cursor))
@@ -42,7 +48,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let host = server::lan_address().unwrap_or(Ipv4Addr::LOCALHOST);
     let url = format!("http://{host}:{PORT}/#{token}");
     println!("Wi-Fi: {url}");
-    println!("USB:   http://localhost:{PORT}/#{token} (after `adb reverse tcp:{PORT} tcp:{PORT}`)");
+    let usb_url = format!("http://localhost:{PORT}/#{token}");
+    let usb_command = format!("adb reverse tcp:{PORT} tcp:{PORT}");
+    println!("USB:   {usb_url} (after `{usb_command}`)");
 
     let server = tokio::runtime::Runtime::new()?;
     let runtime = server.handle().clone();
@@ -52,29 +60,34 @@ fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(target_os = "macos")]
     rune::set_app_icon(include_bytes!("../assets/logo/icon-dock.png").as_slice())?;
     rune::run_windows(move |displays| {
-        let display = displays.iter().find(|display| display.primary).unwrap_or(&displays[0]);
-        let size = [display.size.0, display.size.1].map(|side| side as f32 / display.scale as f32);
-
+        // The overlay stays hidden until something is shared, and takes its size then.
+        let size = (1920.0, 1080.0);
         let layers = Layers::default();
-        let canvas = Canvas::new(Ink::new(size, layers.clone()));
+        let canvas = Canvas::new(Ink::new(layers.clone()));
         let tablets = watch::Sender::new(0);
-        let mut app = control::app(Control {
-            url,
-            canvas: canvas.clone(),
-            tablets: tablets.subscribe(),
-            runtime: runtime.clone(),
-        });
 
+        let mut app = control::app();
         let options = OverlayOptions {
             placement: Some(OverlayPlacement::FullScreen),
             level: OverlayLevel::AboveOverlays,
             exclude_from_capture: screen::HIDE_OVERLAY,
             ..Default::default()
         };
-        let spec = OverlaySpec::new("Inkpane overlay", (size[0], size[1]), overlay_view).options(options);
-        app.overlay(spec, layers).show();
+        let spec = OverlaySpec::new("Inkpane overlay", size, overlay_view).options(options);
+        let overlay = app.overlay(spec, layers);
 
-        let screen = Screen::spawn(runtime.clone(), tablets.subscribe());
+        let sharing = Sharing::new(runtime.clone(), canvas.clone(), overlay.clone(), displays.to_vec());
+        let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), sharing.status());
+        let control = Control {
+            url,
+            usb_url,
+            usb_command,
+            canvas: canvas.clone(),
+            tablets: tablets.subscribe(),
+            runtime: runtime.clone(),
+            sharing,
+        };
+        let app = control::install(app, control);
         runtime.spawn(server::serve(listener, Session { token, canvas, screen, tablets }));
         [WindowSpec::from_app("control", app)]
     });

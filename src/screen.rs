@@ -1,10 +1,10 @@
-//! Streams the primary display to the tablets and copies annotated screenshots.
+//! Streams what is shared to the tablets and copies annotated screenshots.
 
 use std::error::Error;
 use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::mpsc::RecvTimeoutError;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
@@ -13,13 +13,21 @@ use tokio::sync::watch;
 use xcap::image::{ImageFormat, ImageReader, RgbaImage, imageops};
 use xcap::{Monitor, VideoRecorderOptions};
 
+use crate::sharing::Status;
+use crate::source::Rect;
+
 const MAX_FPS: u32 = 15;
 const JPEG_QUALITY: u8 = 80;
 /// JPEG compresses blocks of this many pixels per side.
 const JPEG_BLOCK: usize = 8;
 const RETRY_DELAY: Duration = Duration::from_secs(1);
-/// How often recording checks that a tablet is still there while the screen is still.
-const IDLE_CHECK: Duration = Duration::from_millis(500);
+/// How often recording checks, while the screen is still, that a tablet is still there and what
+/// is shared hasn't changed.
+const IDLE_CHECK: Duration = Duration::from_millis(100);
+/// How long what is shared has to stay in a place before its picture goes out. A moved window is
+/// reported in its new place before the screen shows it there, and a picture takes a moment to
+/// arrive.
+const SETTLE: Duration = Duration::from_millis(200);
 
 /// Whether the overlay must hide from every capture so the ink isn't streamed back to the tablet
 /// that drew it. macOS leaves this app's windows out of the recording instead.
@@ -45,6 +53,20 @@ struct Area {
 }
 
 impl Picture {
+    /// The part of the picture inside `rect`, or the picture itself if that is all of it.
+    fn cropped(self: &Arc<Self>, rect: Rect) -> Arc<Picture> {
+        let left = (rect.x.max(0) as usize).min(self.width - 1);
+        let top = (rect.y.max(0) as usize).min(self.height - 1);
+        let width = (rect.width as usize).clamp(1, self.width - left);
+        let height = (rect.height as usize).clamp(1, self.height - top);
+        if (width, height) == (self.width, self.height) {
+            return self.clone();
+        }
+        let rows = self.pixels.chunks_exact(self.width * 4).skip(top).take(height);
+        let pixels = rows.flat_map(|row| &row[left * 4..(left + width) * 4]).copied().collect();
+        Arc::new(Picture { width, height, pixels })
+    }
+
     /// What a tablet showing `previous` needs to show this picture, if they differ: the width and
     /// height of the screen and the left and top of the change, as little-endian `u16`s, and then
     /// the change as a JPEG.
@@ -125,24 +147,83 @@ impl From<RgbaImage> for Picture {
 
 type Publisher = watch::Sender<Option<Arc<Picture>>>;
 
+/// Publishes the shared part of the pictures of one display.
+struct Cropper<'a> {
+    publisher: &'a Publisher,
+    status: &'a watch::Receiver<Status>,
+    display: u32,
+    /// The latest picture of the whole display.
+    full: Option<Arc<Picture>>,
+    /// The part of it that was published, if it was.
+    published: Option<Rect>,
+    /// The part to show and since when.
+    place: Option<(Rect, Instant)>,
+}
+
+impl Cropper<'_> {
+    /// The part to show, while what is shared stays on this display.
+    fn rect(&self) -> Option<Rect> {
+        let area = self.status.borrow().area()?;
+        (area.display == self.display).then_some(area.rect)
+    }
+
+    fn show(&mut self, picture: Picture) {
+        self.full = Some(Arc::new(picture));
+        self.published = None;
+        self.publish();
+    }
+
+    /// Shows what is still missing or has changed place, even if the screen is still.
+    fn follow(&mut self) {
+        if self.rect() != self.published {
+            self.publish();
+        }
+    }
+
+    /// Waits while what is shared has just got to its place, or a shared window has left it, as
+    /// that part of the screen may show what is behind.
+    fn publish(&mut self) {
+        let (Some(rect), Some(full)) = (self.rect(), &self.full) else { return };
+        let since = match self.place {
+            Some((place, since)) if place == rect => since,
+            _ => Instant::now(),
+        };
+        self.place = Some((rect, since));
+        let status = self.status.borrow().clone();
+        if since.elapsed() < SETTLE || !status.in_place() {
+            return;
+        }
+        self.publisher.send_replace(Some(full.cropped(rect)));
+        self.published = Some(rect);
+    }
+}
+
 #[derive(Clone)]
 pub struct Screen {
     pictures: watch::Receiver<Option<Arc<Picture>>>,
 }
 
 impl Screen {
-    /// Records on its own thread while `tablets` is above zero.
-    pub fn spawn(runtime: Handle, tablets: watch::Receiver<usize>) -> Self {
+    /// Records on its own thread while something is shared and `tablets` is above zero.
+    pub fn spawn(
+        runtime: Handle,
+        tablets: watch::Receiver<usize>,
+        mut status: watch::Receiver<Status>,
+    ) -> Self {
         let (publisher, pictures) = watch::channel(None);
         std::thread::spawn(move || {
             let mut waiting = tablets.clone();
             while runtime.block_on(waiting.wait_for(|count| *count > 0)).is_ok() {
-                if let Err(error) = record(&publisher, &tablets) {
+                if runtime.block_on(status.wait_for(|status| status.area().is_some())).is_err() {
+                    break;
+                }
+                let recorded = record(&publisher, &tablets, &status);
+                // An old picture must not outlast the recording.
+                publisher.send_replace(None);
+                if let Err(error) = recorded {
                     eprintln!("screen recording stopped, retrying: {error}");
                     std::thread::sleep(RETRY_DELAY);
                 }
-                // The next tablet shouldn't start with an old picture of the screen.
-                publisher.send_replace(None);
             }
         });
         Self { pictures }
@@ -170,29 +251,33 @@ impl Screen {
     }
 }
 
-/// Publishes the screen every time it changes, until the last tablet leaves.
-fn record(publisher: &Publisher, tablets: &watch::Receiver<usize>) -> Result<()> {
-    let monitor = primary_monitor()?;
-    let publish = |picture: Picture| {
-        publisher.send_replace(Some(Arc::new(picture)));
-    };
+/// Publishes what is shared every time it changes, until the last tablet leaves or sharing moves
+/// to another display.
+fn record(
+    publisher: &Publisher,
+    tablets: &watch::Receiver<usize>,
+    status: &watch::Receiver<Status>,
+) -> Result<()> {
+    let Some(area) = status.borrow().area() else { return Ok(()) };
+    let monitor = monitor(area.display)?;
+    let mut cropper = Cropper { publisher, status, display: area.display, full: None, published: None, place: None };
     if HIDE_OVERLAY {
         // Windows only records changes, so a still screen needs a first picture of its own. On
         // macOS it would show the ink, and the recording starts with a picture anyway.
-        publish(monitor.capture_image()?.into());
+        cropper.show(monitor.capture_image()?.into());
     }
     let mut options = VideoRecorderOptions::default().fps(MAX_FPS);
     options.captures_cursor = false;
     let (recorder, frames) = monitor.video_recorder_with_options(options)?;
     recorder.start()?;
-    while *tablets.borrow() > 0 {
+    while *tablets.borrow() > 0 && cropper.rect().is_some() {
         match frames.recv_timeout(IDLE_CHECK) {
-            Ok(frame) => publish(Picture {
+            Ok(frame) => cropper.show(Picture {
                 width: frame.width as usize,
                 height: frame.height as usize,
                 pixels: frame.raw,
             }),
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => cropper.follow(),
             Err(RecvTimeoutError::Disconnected) => return Err("the recorder closed".into()),
         }
     }
@@ -200,11 +285,11 @@ fn record(publisher: &Publisher, tablets: &watch::Receiver<usize>) -> Result<()>
     Ok(())
 }
 
-fn primary_monitor() -> Result<Monitor> {
+fn monitor(id: u32) -> Result<Monitor> {
     Monitor::all()?
         .into_iter()
-        .find(|monitor| monitor.is_primary().unwrap_or(false))
-        .ok_or_else(|| "no primary display".into())
+        .find(|monitor| monitor.id().ok() == Some(id))
+        .ok_or_else(|| "the shared display is gone".into())
 }
 
 #[cfg(test)]

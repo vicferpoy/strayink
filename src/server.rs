@@ -34,6 +34,8 @@ const COPY: u8 = 0;
 pub struct Canvas {
     ink: Arc<Mutex<Ink>>,
     changes: broadcast::Sender<Change>,
+    /// Whether the computer shows the drawing, for the control window to follow.
+    visible: watch::Sender<bool>,
 }
 
 #[derive(Clone)]
@@ -45,7 +47,12 @@ struct Change {
 
 impl Canvas {
     pub fn new(ink: Ink) -> Self {
-        Self { ink: Arc::new(Mutex::new(ink)), changes: broadcast::Sender::new(CHANGE_BACKLOG) }
+        let visible = watch::Sender::new(ink.visible());
+        Self { ink: Arc::new(Mutex::new(ink)), changes: broadcast::Sender::new(CHANGE_BACKLOG), visible }
+    }
+
+    pub fn visibility(&self) -> watch::Receiver<bool> {
+        self.visible.subscribe()
     }
 
     /// Clears the drawing here and on every tablet.
@@ -53,12 +60,39 @@ impl Canvas {
         self.apply(None, Command::Clear);
     }
 
+    /// Starts over with something else to share, of `screen` points.
+    pub fn share(&self, screen: [f32; 2]) {
+        let mut ink = self.lock();
+        self.record(&mut ink, None, Command::Clear);
+        self.record(&mut ink, None, Command::Screen { screen: Some(screen) });
+    }
+
+    /// Tells the tablets that nothing is shared any more.
+    pub fn unshare(&self) {
+        self.apply(None, Command::Screen { screen: None });
+    }
+
+    /// Keeps the drawing while what is shared changes size.
+    pub fn resize(&self, screen: [f32; 2]) {
+        let mut ink = self.lock();
+        if ink.screen() != Some(screen) {
+            self.record(&mut ink, None, Command::Screen { screen: Some(screen) });
+        }
+    }
+
     fn apply(&self, origin: Option<u64>, command: Command) {
         // Whoever changes the visibility hears it too, so tablets that do it at once end up the same.
         let origin = origin.filter(|_| !matches!(command, Command::Visibility { .. }));
-        // Sending under the lock keeps every tablet's order of changes the same as the ink's.
-        let mut ink = self.lock();
+        self.record(&mut self.lock(), origin, command);
+    }
+
+    /// Applies a change and relays it. Sending under the lock keeps every tablet's order of
+    /// changes the same as the ink's.
+    fn record(&self, ink: &mut Ink, origin: Option<u64>, command: Command) {
         ink.apply(command.clone());
+        if let Command::Visibility { visible } = command {
+            self.visible.send_replace(visible);
+        }
         if !matches!(command, Command::Hover { .. }) {
             self.changes.send(Change { origin, command }).ok();
         }
@@ -131,7 +165,7 @@ enum Request {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Reply {
-    Ready { screen: [f32; 2], strokes: Vec<Stroke>, visible: bool },
+    Ready { screen: Option<[f32; 2]>, strokes: Vec<Stroke>, visible: bool },
     Pong { sent: f64 },
     Copied { ok: bool },
 }
@@ -195,6 +229,8 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
         let open = tokio::select! {
             message = tokio::time::timeout(TABLET_TIMEOUT, socket.recv()) => match message {
                 Ok(Some(Ok(Message::Text(text)))) => match serde_json::from_str(&text) {
+                    // Only the computer says what is shared.
+                    Ok(Incoming::Draw(Command::Screen { .. })) => true,
                     Ok(Incoming::Draw(command)) => {
                         tablet.apply(command);
                         true

@@ -9,16 +9,19 @@ Draw on top of any computer screen from a tablet with a stylus. The computer sho
 overlay that lets every click through; the tablet only needs a browser, where it shows the
 computer's screen live to draw on.
 
+- Share a whole display, an application window or a region you drag on the screen. A thin outline
+  shows what is shared, and can be switched off. A window is followed as it moves and changes size,
+  and whatever covers it is shared too.
 - Pen with pressure, arrows, rectangles and ellipses. Fingers never draw, so the palm can rest.
 - Pinch with two fingers to zoom in up to 800% and draw on small details. Tap the percentage to
   see the whole screen again. With a mouse or trackpad, hold `Ctrl` and use the wheel.
 - The drawing lives on the computer. Every tablet shows the same one, and undoing or clearing it
   anywhere does so everywhere.
-- The eye button hides the drawing on the computer, so a person there notices nothing. Tablets keep
-  showing it, and can go on drawing.
+- The eye button hides the drawing on the computer. Tablets keep showing it, and can go on drawing.
+  The outline has its own switch, and the app's window says that the drawing is hidden.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
 
-Early prototype: it covers the primary display only, and it has only been run on Windows.
+Early prototype: it has only been run on Windows.
 
 ## Run it
 
@@ -29,7 +32,8 @@ Windows, or the Xcode Command Line Tools (`xcode-select --install`) on macOS.
 cargo run --release
 ```
 
-Scan the QR code with the tablet. Both devices must be on the same network.
+Choose what to share, then scan the QR code with the tablet. Both devices must be on the same
+network.
 
 ## Connect over USB
 
@@ -40,13 +44,14 @@ keeps the tablet awake. Enable USB debugging on the tablet, then:
 adb reverse tcp:7420 tcp:7420
 ```
 
-Open the `USB` address the program prints.
+Open the USB address the app shows next to the QR code.
 
 ## Screenshots and screen sharing on Windows
 
 The overlay hides from screen captures so the drawing isn't streamed back to the tablet that made
 it. Other capture tools (Snipping Tool, OBS, video calls) don't see the drawing either; use the copy
-button for screenshots. It adds the tablet's drawing to the picture of the screen the computer
+button for screenshots. The app's own window is left out of captures too, as it shows thumbnails of
+what there is to share. It adds the tablet's drawing to the picture of the screen the computer
 already has, so nothing changes on the computer's screen.
 
 ## Security

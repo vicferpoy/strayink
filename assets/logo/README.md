@@ -12,7 +12,7 @@ Windows reads the `.exe`, such as in Explorer.
 |---|---|---|
 | `mark.svg` | Main drawing | Source of the app icon and the lockups |
 | `mark-small.svg` | Compact drawing | Source of the small app icons |
-| `lockup-on-light.svg`, `lockup-on-dark.svg` | Mark and name | The README |
+| `lockup-on-light.svg`, `lockup-on-dark.svg` | Mark and name | The README, and the dark one the control window |
 | `app-icon-small.svg` | Compact drawing on a tile, 16 px grid | `icon.ico`, the tablet page's favicon |
 | `app-icon-20.svg`, `app-icon-24.svg` | The same, snapped to the 20 and 24 px grids | `icon.ico` |
 | `app-icon.svg` | Main drawing on a tile | `icon.ico` |

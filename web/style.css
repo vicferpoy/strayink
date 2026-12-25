@@ -183,6 +183,7 @@ canvas {
 body[data-state="ready"] #message,
 body:not([data-state="ready"]) :is(#connection, #toolbar) { visibility: hidden; }
 body:not([data-state="ready"]) canvas { opacity: .25; }
+body[data-state="idle"] canvas { visibility: hidden; }
 
 @media (width < 1280px) {
   header { grid-template-columns: auto 1fr; padding-inline: 8px; }
