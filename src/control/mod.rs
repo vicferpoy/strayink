@@ -380,7 +380,8 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
 
 fn header(state: &State) -> El {
     let shared = state.status.area().is_some();
-    let tablets = (shared || state.connected > 0).then(|| tablets(state));
+    // Adding one needs something to share.
+    let tablets = shared.then(|| tablets(state));
     let divider = tablets
         .is_some()
         .then(|| el().key("divider").w(1.0).h(18.0).mx(6.0).fill(style::paint(style::RULE)));
