@@ -180,7 +180,7 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-#zoom svg { width: 10px; height: 10px; }
+#zoom svg { width: 12px; height: 12px; }
 
 /* ---- Collapsed ------------------------------------------------------------ */
 
