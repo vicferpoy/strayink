@@ -347,7 +347,7 @@ hr { margin: 14px 0 10px; border: 0; border-top: 1px solid var(--line); }
 .wide svg { width: 20px; height: 20px; }
 
 /* The whole row is the switch. */
-#constrain { width: 100%; justify-content: space-between; gap: 12px; min-block-size: 48px; padding-inline: 3px; font-weight: 500; }
+#constrain { width: 100%; justify-content: space-between; gap: 12px; min-block-size: 56px; padding-inline: 3px; font-weight: 500; }
 #constrain:enabled:active { transform: none; }
 .track {
   position: relative;
@@ -376,9 +376,9 @@ hr { margin: 14px 0 10px; border: 0; border-top: 1px solid var(--line); }
 }
 [aria-checked="true"] .track::before { opacity: 1; }
 [aria-checked="true"] .track::after { transform: translateX(calc(18px - var(--offset, 0px))) scaleX(var(--press, 1)); }
-/* Pressed, the thumb widens towards where it is going. */
-[role="switch"]:active { --press: 1.32; --offset: 2.55px; }
 @media (prefers-reduced-motion: no-preference) {
+  /* Pressed, the thumb widens towards where it is going. */
+  [role="switch"]:active { --press: 1.32; --offset: 2.55px; }
   .track::before { transition: opacity 160ms var(--settle); }
   .track::after { transition: transform 220ms var(--settle); }
   [role="switch"]:active .track::after { transition-duration: 80ms; }
@@ -563,7 +563,7 @@ input[type="range"]::-webkit-slider-thumb {
   max-width: calc(100vw - 16px);
   pointer-events: none;
 }
-#notice span { display: block; padding: 10px 16px; font-weight: 510; text-align: center; }
+#notice span { display: block; padding: 10px 16px; border-radius: 7px; font-weight: 510; text-align: center; }
 
 #spoken { position: absolute; clip-path: inset(100%); }
 
