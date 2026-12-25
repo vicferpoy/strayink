@@ -4,7 +4,8 @@
 //! The view that embeds it keeps a [`Clothesline`] in its state, implements [`Embeds`] and gives it a
 //! [`Host`]. It calls `show` when the line appears and `put_away` once it is gone, `changed` when the
 //! snapshots change, `step` for every fixed step of a movement, `publish` once per frame and `key`
-//! for every key, and lays out `view`.
+//! for every key, and lays out `view`. It also opens the viewer, from `pose` and `scene`, and calls
+//! `landed` once the picture is back.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -14,6 +15,7 @@ use rune::{Color, Cx, DragItem, El, FileDialogOptions, Icon, Key, KeyEvent, Live
 use xcap::image;
 
 use super::rope::{self, CORD_END, KNOTS, Rope};
+use super::viewer::{Plane, Pose, Scene};
 use super::{Snapshot, Snapshots, art, line, theme};
 use crate::screen;
 
@@ -46,6 +48,8 @@ impl Host {
 pub trait Embeds: 'static {
     fn line(&self) -> &Clothesline;
     fn line_mut(&mut self) -> &mut Clothesline;
+    /// Opens a snapshot in the viewer, asked with the keyboard or the pointer.
+    fn open(&mut self, id: u64, keys: bool, tx: &mut Tx);
     /// Something was done to the line: what has to move from it starts moving.
     fn moved(&mut self, tx: &mut Tx);
 }
@@ -101,6 +105,9 @@ fn strip(shots: &[Arc<Snapshot>], width: f32) -> (Vec<f32>, f32) {
     (lefts, max)
 }
 
+/// See [`Clothesline::stamp`].
+pub type Stamp = (Option<u64>, Option<usize>, usize, bool, usize, Option<(&'static str, &'static str)>);
+
 pub struct Clothesline {
     host: Host,
     snapshots: Snapshots,
@@ -121,6 +128,13 @@ pub struct Clothesline {
     pub arrived: usize,
     /// Set while the system asks where to save.
     pub saving: bool,
+    /// The one the viewer is on, from the press on its print until the picture is back in it.
+    viewing: Option<u64>,
+    /// The print whose paper is in the viewer, and so is not drawn on the line.
+    pub away: Option<u64>,
+    /// The picture the viewer is on in full, once decoded.
+    full: Option<(u64, Pixels)>,
+    decoding: bool,
     /// How wide the line is.
     pub width: f32,
     rope: Rope,
@@ -158,6 +172,10 @@ impl Clothesline {
             confirming: false,
             arrived: 0,
             saving: false,
+            viewing: None,
+            away: None,
+            full: None,
+            decoding: false,
             width: 1000.0,
             rope: Rope::default(),
             wire: LiveShape::default(),
@@ -224,6 +242,7 @@ impl Clothesline {
     pub fn put_away(&mut self) {
         self.out = false;
         self.done = None;
+        (self.viewing, self.away, self.full) = (None, None, None);
         self.shots.clear();
         self.prints.clear();
         self.rope = Rope::default();
@@ -372,6 +391,172 @@ impl Clothesline {
         }
     }
 
+    pub fn viewing(&self) -> Option<u64> {
+        self.viewing
+    }
+
+    /// Takes a snapshot to the viewer.
+    pub fn view_picture(&mut self, id: u64) {
+        if self.index(id).is_none() {
+            return;
+        }
+        (self.viewing, self.selected, self.hovered, self.confirming) = (Some(id), id, None, false);
+        self.open_picture();
+    }
+
+    /// Where a print is as it shows, from the top left corner of the line.
+    pub fn pose(&self, id: u64) -> Option<Pose> {
+        let index = self.index(id)?;
+        let shot = &self.shots[index];
+        let [width, height] = print_size(shot.width, shot.height);
+        let at = self.rope.pose(index);
+        let swing = resting_tilt(id) + at.swing;
+        // One that is in use is straightened and larger.
+        let (angle, scale) = if self.is_hot(id) { (at.swing, theme::LIFT) } else { (swing, 1.0) };
+        let pivot = [at.left + width / 2.0, theme::PRINT_Y + at.drop - theme::PIVOT];
+        let below = |angle: f32, far: f32| [pivot[0] - far * angle.sin(), pivot[1] + far * angle.cos()];
+        Some(Pose {
+            center: below(angle, scale * (height / 2.0 + theme::PIVOT)),
+            size: [width * scale, height * scale],
+            angle,
+            scale,
+            peg: below(swing, theme::PIVOT - art::PEG_ABOVE + art::PEG.1 / 2.0),
+            peg_angle: swing + peg_tilt(id),
+        })
+    }
+
+    /// What the viewer shows now, on a display with `scale` pixels per point. Its pose is relative
+    /// to the line.
+    pub fn scene(&self, scale: f32) -> Option<Scene> {
+        let id = self.viewing?;
+        let current = self.index(id)?;
+        let planes = (current.saturating_sub(1)..(current + 2).min(self.shots.len()))
+            .map(|index| {
+                let shot = self.shots[index].clone();
+                let preview = self.prints.get(&shot.id).map(|print| print.picture.clone());
+                let preview = preview.unwrap_or_else(|| pixels(shot.preview.clone()));
+                Plane { index, shot, preview }
+            })
+            .collect();
+        Some(Scene {
+            origin: self.pose(id)?,
+            current,
+            total: self.shots.len(),
+            planes,
+            full: self.full.clone().filter(|(full, _)| *full == id),
+            removed: self.removed,
+            copy: self.face(id, Action::Copy),
+            save: self.face(id, Action::Save),
+            scale,
+        })
+    }
+
+    /// Changes when the viewer has something new to show.
+    pub fn stamp(&self) -> Stamp {
+        let id = self.viewing;
+        let faces = id.map(|id| (self.face(id, Action::Copy).1, self.face(id, Action::Save).1));
+        let full = self.full.is_some();
+        (id, id.and_then(|id| self.index(id)), self.shots.len(), full, self.removed, faces)
+    }
+
+    /// Has the row where a print is in sight, at rest. It is for while the viewer covers it.
+    fn stage(&mut self, id: u64) {
+        self.bring(id);
+        self.settle();
+    }
+
+    /// The system answered where to save, and the file was written or not.
+    pub fn saved(&mut self, id: u64, saved: Option<bool>) {
+        self.saving = false;
+        if let Some(saved) = saved {
+            self.tell(id, Action::Save, saved);
+        }
+    }
+
+    /// Moves the viewer `delta` snapshots along, without wrapping.
+    pub fn look(&mut self, delta: isize) {
+        let Some(from) = self.viewing.and_then(|id| self.index(id)) else { return };
+        let to = from.saturating_add_signed(delta).min(self.shots.len() - 1);
+        let id = self.shots[to].id;
+        if Some(id) != self.viewing {
+            self.view_picture(id);
+            self.stage(id);
+        }
+    }
+
+    /// Removes what the viewer shows. Says where it was; the viewer moves to what takes its place,
+    /// or has nothing left.
+    pub fn remove_viewed(&mut self) -> Option<usize> {
+        let id = self.viewing?;
+        let index = self.index(id)?;
+        self.remove(id);
+        match self.shots.get(index).or(self.shots.last()).map(|shot| shot.id) {
+            Some(next) => {
+                self.view_picture(next);
+                self.stage(next);
+            }
+            None => (self.viewing, self.full) = (None, None),
+        }
+        Some(index)
+    }
+
+    /// Brings back what was removed, and shows it.
+    pub fn undo_viewed(&mut self) {
+        if self.removed == 0 {
+            return;
+        }
+        self.undo();
+        let id = self.selected;
+        self.view_picture(id);
+        self.stage(id);
+    }
+
+    /// Gets the line ready for the picture to come back, `keys` if the keyboard was used: the print
+    /// is in sight and still.
+    pub fn close_viewer(&mut self, keys: bool) {
+        let Some(id) = self.viewing else { return };
+        self.cursor = keys.then_some(id);
+        self.hovered = None;
+        self.stage(id);
+    }
+
+    /// The picture is back in its print, which feels it.
+    pub fn landed(&mut self) {
+        if let Some(id) = self.viewing.take()
+            && !self.reduced.get()
+        {
+            self.rope.knock(id, theme::LANDING);
+        }
+        (self.away, self.full) = (None, None);
+    }
+
+    /// Decodes the picture the viewer is on, off the UI thread, one at a time.
+    fn open_picture(&mut self) {
+        let Some(shot) = self.viewing.and_then(|id| self.index(id)).map(|index| self.shots[index].clone()) else {
+            return;
+        };
+        if self.full.as_ref().is_some_and(|(id, _)| *id == shot.id) {
+            return;
+        }
+        self.full = None;
+        if std::mem::replace(&mut self.decoding, true) {
+            return;
+        }
+        let host = self.host.clone();
+        std::thread::spawn(move || {
+            let picture = image::load_from_memory(&shot.png).ok().map(|picture| pixels(picture.into_rgba8()));
+            host.post(move |line| {
+                line.decoding = false;
+                if line.viewing == Some(shot.id) {
+                    line.full = picture.map(|picture| (shot.id, picture));
+                } else {
+                    // It moved on meanwhile.
+                    line.open_picture();
+                }
+            });
+        });
+    }
+
     pub fn run<S: Embeds>(&mut self, action: Action, id: u64, tx: &mut Tx) {
         self.selected = id;
         match action {
@@ -391,7 +576,7 @@ impl Clothesline {
             return false;
         }
         // The newest end is followed only by someone who is looking at it and using nothing.
-        let follow = self.at_newest() && self.hovered.is_none() && self.cursor.is_none();
+        let follow = self.at_newest() && self.hovered.is_none() && self.cursor.is_none() && self.viewing.is_none();
         let arrived: Vec<u64> = kept
             .iter()
             .map(|shot| shot.id)
@@ -575,39 +760,18 @@ impl Clothesline {
     /// Writes a snapshot where the person says.
     pub fn save<S: Embeds>(&mut self, id: u64, tx: &mut Tx) {
         let Some(shot) = self.shots.iter().find(|shot| shot.id == id).cloned() else { return };
-        let options = FileDialogOptions {
-            title: "Save snapshot".into(),
-            file_name: Some(file_name(&shot)),
-            ..Default::default()
-        }
-        .filter("PNG image", &["png"]);
         self.saving = true;
-        tx.save_file(options, move |state: &mut S, answer, _| {
-            let line = state.line_mut();
-            line.saving = false;
-            let path = match answer {
-                Ok(Some(path)) => path,
-                Ok(None) => return,
-                Err(error) => {
-                    eprintln!("could not ask where to save: {error}");
-                    line.tell(id, Action::Save, false);
-                    return;
+        let host = self.host.clone();
+        save_dialog(
+            shot,
+            tx,
+            |state: &mut S| state.line_mut().saving = false,
+            move |saved| {
+                if let Some(saved) = saved {
+                    host.post(move |line| line.tell(id, Action::Save, saved));
                 }
-            };
-            let host = line.host.clone();
-            std::thread::spawn(move || {
-                let saved = std::fs::write(path, &shot.png).map_err(|error| eprintln!("could not save: {error}")).is_ok();
-                host.post(move |line| line.tell(id, Action::Save, saved));
-            });
-        });
-    }
-
-    /// What dragging a print carries: the picture, and a file of it for what takes only files, such
-    /// as a folder. The file is written if it is dropped there.
-    pub fn drag_item(&self, id: u64) -> Option<DragItem> {
-        let shot = self.shots.iter().find(|shot| shot.id == id)?.clone();
-        let item = DragItem::new().png(shot.png.to_vec());
-        Some(item.promise_bytes(file_name(&shot), move || Ok(shot.png.to_vec())))
+            },
+        );
     }
 
     /// Moves the keyboard `delta` prints along, without wrapping. The first time only shows where it
@@ -626,8 +790,8 @@ impl Clothesline {
         self.bring(id);
     }
 
-    /// What a key does to the line.
-    pub fn key<S: Embeds>(&mut self, event: &KeyEvent, repeat: bool, tx: &mut Tx) {
+    /// What a key does to the line. Gives the snapshot it asks to open, if it does.
+    pub fn key<S: Embeds>(&mut self, event: &KeyEvent, repeat: bool, tx: &mut Tx) -> Option<u64> {
         // The snapshot the keys act on.
         let acted = self.cursor.or(Some(self.selected)).filter(|id| self.index(*id).is_some());
         match event.key {
@@ -635,6 +799,7 @@ impl Clothesline {
             Key::Escape => self.close(),
             Key::Enter if self.confirming => self.clear(),
             _ if self.confirming => {}
+            Key::Enter => return self.cursor,
             Key::Left => self.walk(-1),
             Key::Right => self.walk(1),
             Key::Home => self.walk(isize::MIN),
@@ -657,7 +822,53 @@ impl Clothesline {
             }
             _ => {}
         }
+        None
     }
+}
+
+/// What dragging a snapshot carries: the picture, and a file of it for what takes only files, such
+/// as a folder. The file is written if it is dropped there.
+pub fn drag_item(shot: &Arc<Snapshot>) -> DragItem {
+    let shot = shot.clone();
+    let item = DragItem::new().png(shot.png.to_vec());
+    item.promise_bytes(file_name(&shot), move || Ok(shot.png.to_vec()))
+}
+
+/// Asks where to save a snapshot and writes it there. `answered` runs as the dialog closes, and
+/// `done`, from any thread, once it is known whether the file was written: `None` if the person
+/// didn't want it after all.
+pub fn save_dialog<S: 'static>(
+    shot: Arc<Snapshot>,
+    tx: &mut Tx,
+    answered: impl FnOnce(&mut S) + 'static,
+    done: impl FnOnce(Option<bool>) + Send + 'static,
+) {
+    let options = FileDialogOptions {
+        title: "Save snapshot".into(),
+        file_name: Some(file_name(&shot)),
+        ..Default::default()
+    }
+    .filter("PNG image", &["png"]);
+    tx.save_file(options, move |state: &mut S, answer, _| {
+        answered(state);
+        match answer {
+            Ok(Some(path)) => {
+                std::thread::spawn(move || {
+                    let saved = std::fs::write(path, &shot.png).map_err(|error| eprintln!("could not save: {error}"));
+                    done(Some(saved.is_ok()));
+                });
+            }
+            Ok(None) => done(None),
+            Err(error) => {
+                eprintln!("could not ask where to save: {error}");
+                done(Some(false));
+            }
+        }
+    });
+}
+
+pub fn peg_tilt(id: u64) -> f32 {
+    theme::PEG_TILT[id as usize % theme::PEG_TILT.len()] * theme::RADIANS
 }
 
 /// From 0 to 1, easing at both ends.

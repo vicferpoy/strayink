@@ -69,9 +69,11 @@ Under **Over USB**, the app shows this command and the address to open on the ta
 ## Snapshots
 
 The line runs from the oldest snapshot to the newest. Run it with the wheel, a trackpad, its
-scrollbar or by dragging the bare cord. Pressing elsewhere takes it back. Each print can be copied, saved, dragged into another app, or opened full
-size. With the keyboard: arrows, `Home` and `End` move along it, `Enter` opens, `Delete` removes,
-`Ctrl+Z` brings back the last removal, `Ctrl+C` copies, `Ctrl+S` saves and `Esc` closes.
+scrollbar or by dragging the bare cord. Pressing elsewhere takes it back. Each print can be copied,
+saved, dragged into another app, or opened over the whole screen, where it can also be seen at its
+actual size. With the keyboard: arrows, `Home` and `End` move along the line and the viewer, `Enter`
+opens and closes, `Delete` removes, `Ctrl+Z` brings back the last removal, `Ctrl+C` copies, `Ctrl+S`
+saves and `Esc` closes.
 
 Snapshots are kept in memory only: quitting the app loses whatever was not copied or saved.
 

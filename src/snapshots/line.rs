@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-use rune::{Cursor, El, Icon, SurfaceFit, Tx, col, el, row, spacer, text};
+use rune::{Anim, Cursor, El, Icon, SurfaceFit, Tx, col, el, row, spacer, text};
 
 use super::art;
-use super::clothesline::{Action, Clothesline, Embeds, print_size, resting_tilt};
+use super::clothesline::{Action, Clothesline, Embeds, drag_item, peg_tilt, print_size, resting_tilt};
 use super::theme::{self, color};
 use super::{Kind, Snapshot};
 use crate::control::style::{self, paint};
@@ -171,15 +171,17 @@ fn print<S: Embeds>(line: &Clothesline, index: usize) -> Option<El> {
         .scale(scale)
         .scale_motion(theme::SETTLE)
         .child(paper::<S>(line, shot, width, height))
-        .children(ring);
-    let peg_tilt = theme::PEG_TILT[id as usize % theme::PEG_TILT.len()] * theme::RADIANS;
+        .children(ring)
+        // Its paper is in the viewer. It goes and comes back between two frames, never fading.
+        .opacity(if line.away == Some(id) { 0.0 } else { 1.0 })
+        .opacity_motion(Anim::INSTANT);
     let swing = el()
         .key("swing")
         .size(width, height)
         .origin(0.5, pivot)
         .live_rotation(&at.angle)
         .child(paper)
-        .child(art::peg().absolute(width / 2.0 - art::PEG.0 / 2.0, -23.0).rotate(peg_tilt));
+        .child(art::peg().absolute(width / 2.0 - art::PEG.0 / 2.0, -art::PEG_ABOVE).rotate(peg_tilt(id)));
     let hanging = el()
         .key("hanging")
         .absolute(theme::SLOT_SIDE, theme::PRINT_Y - theme::SLOT)
@@ -219,6 +221,7 @@ fn print<S: Embeds>(line: &Clothesline, index: usize) -> Option<El> {
 /// The framed picture, which is also the button that opens it.
 fn paper<S: Embeds>(line: &Clothesline, shot: &Arc<Snapshot>, width: f32, height: f32) -> El {
     let id = shot.id;
+    let dragged = shot.clone();
     let index = line.shots.iter().position(|other| other.id == id).unwrap_or(0);
     let kind = match shot.kind {
         Kind::Screen => "screen",
@@ -247,7 +250,8 @@ fn paper<S: Embeds>(line: &Clothesline, shot: &Arc<Snapshot>, width: f32, height
         .cursor(Cursor::Pointer)
         .role("button")
         .label(name)
-        .drag_out(move |state: &S| state.line().drag_item(id))
+        .on_press(move |state: &mut S, tx: &mut Tx| state.open(id, false, tx))
+        .drag_out(move |_: &S| Some(drag_item(&dragged)))
         .drag_threshold(4.0)
         .child(picture);
     art::lifted(paper, theme::PRINT_SHADOW)

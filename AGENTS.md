@@ -37,8 +37,8 @@ it, or updates it. It also describes parts that are not built yet.
 | `src/source.rs` | Displays, windows and regions: listing them and where each one is |
 | `src/sharing.rs` | `Sharing`, what is shared now: places the overlay, follows a shared window |
 | `src/outline.rs` | The frame on the computer that shows what is shared |
-| `src/bar/` | The bar over what is shared: its overlay, state and dragging (`mod.rs`), what it looks like (`view.rs`), where each part goes (`layout.rs`), its springs, with no UI in them (`motion.rs`), and the window that holds the keys while the line is out (`keys.rs`) |
-| `src/snapshots/` | Snapshots from tablets (`store.rs`) and the clothesline that shows them: its state and actions (`clothesline.rs`), its view (`line.rs`, `art.rs`), the physics of the cord, the prints and the row, with no UI in it (`rope.rs`), and its colors, sizes and springs (`theme.rs`) |
+| `src/bar/` | The bar over what is shared: its overlay, state and dragging (`mod.rs`), what it looks like (`view.rs`), where each part goes (`layout.rs`), its springs, with no UI in them (`motion.rs`), the window that holds the keys while the line is out (`keys.rs`) and the opening and closing of the photo viewer (`viewing.rs`) |
+| `src/snapshots/` | Snapshots from tablets (`store.rs`) and the clothesline that shows them: its state and actions (`clothesline.rs`), its view (`line.rs`, `art.rs`), the photo viewer's view and motion (`viewer.rs`), the physics of the cord, the prints and the row, with no UI in it (`rope.rs`), and its colors, sizes and springs (`theme.rs`) |
 | `src/control/` | Control window: choosing what to share, the shared source with its pairing code or controls, and the region selector. Its tokens and shared pieces are in `style.rs` |
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
@@ -114,6 +114,11 @@ Rules that are easy to break:
   has no clock and no UI. Its step never grows: the cord is close to the fastest thing it can follow.
 - **The bar never takes the keyboard, not even for the line.** While the line is out a window of one
   point, in `bar/keys.rs`, has it, and losing it there is how a press elsewhere takes the line back.
+- **The viewer is another window over the whole display**, with no snapshots of its own: the bar sends
+  it what to show and hears what is done in it. A picture leaves its print in order, so that it is
+  never missing or seen twice: the viewer draws over the print and is presented, the bar takes the
+  paper away and is presented, and only then does it move. Coming back is the same backwards.
+  `Clothesline::pose` repeats where `line.rs` puts a print; change them together.
 - **Overlay changes made from outside its window need `Tx::animated`**, or Rune applies them without
   motion. `follow` in `bar/mod.rs` and the clothesline's `Host` do it.
 - **Record only while a tablet is connected and something is shared.** With no tablet the app should

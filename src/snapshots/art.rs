@@ -1,4 +1,4 @@
-//! The shapes of the clothesline: its icons, its pegs and the shadows of its prints.
+//! The shapes of the clothesline and its viewer: their icons, the pegs and the shadows.
 
 use rune::{El, Icon, LineCap, Shadow, Shape, canvas};
 
@@ -21,6 +21,8 @@ macro_rules! icons {
 
 icons! {
     CLOSE => r#"<path d="M6 6l12 12M18 6L6 18"/>"#,
+    LEFT => r#"<path d="M15 5l-7 7 7 7"/>"#,
+    RIGHT => r#"<path d="M9 5l7 7-7 7"/>"#,
     COPY => r#"<path d="M9 9h11v12H9zM5 15H3V3h11v2"/>"#,
     SAVE => r#"<path d="M12 3v12m-5-5l5 5 5-5M4 15v5h16v-5"/>"#,
     TRASH => r#"<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>"#,
@@ -54,6 +56,8 @@ fn dot(x: f32, y: f32, radius: f32) -> String {
 }
 
 pub const PEG: (f32, f32) = (20.0, 32.0);
+/// How far above its print a peg starts.
+pub const PEG_ABOVE: f32 = 23.0;
 
 /// A narrow peg with a split handle and a hinge.
 pub fn peg() -> El {

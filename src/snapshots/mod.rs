@@ -6,6 +6,7 @@ mod line;
 mod rope;
 mod store;
 mod theme;
+pub mod viewer;
 
-pub use clothesline::{Change, Clothesline, Embeds, Host};
+pub use clothesline::{Change, Clothesline, Embeds, Host, Stamp};
 pub use store::{Kind, Snapshot, Snapshots};

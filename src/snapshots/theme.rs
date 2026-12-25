@@ -65,6 +65,23 @@ pub const FADE: Spring = Spring::new(0.22, 0.0);
 /// How long a button shows that it worked.
 pub const FEEDBACK: Duration = Duration::from_millis(1600);
 
+// The viewer.
+pub const BACKDROP: u32 = 0x101113;
+/// The rim of its menu.
+pub const EDGE: u32 = 0x414448;
+/// The room left around the picture.
+pub const SIDES: f32 = 32.0;
+pub const ABOVE: f32 = 30.0;
+pub const BELOW: f32 = 98.0;
+/// Between a picture and the next one as they pass.
+pub const BETWEEN: f32 = 16.0;
+/// Where the top of the menu is, from the bottom, and how far it rises as it comes.
+pub const MENU_FROM_BOTTOM: f32 = 72.0;
+pub const MENU_RISE: f32 = 9.0;
+/// How fast a print is knocked as its picture comes back to it, in radians per second.
+pub const LANDING: f32 = 0.54;
+pub const MENU_SHADOW: [(f32, f32, f32); 2] = [(12.0, 32.0, 0.2), (2.0, 6.0, 0.13)];
+
 pub const RADIANS: f32 = std::f32::consts::PI / 180.0;
 
 /// The shadows under a print, far then near, as `(y, blur, opacity)`.

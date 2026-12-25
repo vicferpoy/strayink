@@ -7,6 +7,7 @@ mod keys;
 mod layout;
 mod motion;
 mod view;
+mod viewing;
 
 use std::cell::Cell;
 use std::sync::{Arc, OnceLock};
@@ -23,7 +24,8 @@ use tokio::time::Instant;
 use crate::actions::{Action, Actions};
 use crate::screen;
 use crate::sharing::{self, BarMode, Status};
-use crate::snapshots::{Change, Clothesline, Embeds, Host, Snapshots};
+use crate::snapshots::viewer::Viewer;
+use crate::snapshots::{Change, Clothesline, Embeds, Host, Snapshots, Stamp};
 use crate::source::Source;
 use motion::Motion;
 
@@ -120,6 +122,14 @@ pub struct Bar {
     run: Arc<dyn Fn(Action) + Send + Sync>,
     handle: Handle,
     line: Clothesline,
+    /// Where a snapshot is looked at, and what it was last told.
+    viewer: Option<OverlayHandle<Viewer>>,
+    sent: Stamp,
+    /// How many times the viewer was opened or taken away, to tell apart what was asked before.
+    openings: u64,
+    /// Where the overlay starts on its display, and its pixels per point.
+    inset: [f32; 2],
+    scale: f32,
     sharing: bool,
     title: String,
     kind: Kind,
@@ -151,7 +161,12 @@ pub struct Bar {
 }
 
 impl Bar {
-    fn new(run: Arc<dyn Fn(Action) + Send + Sync>, handle: Handle, snapshots: Snapshots) -> Self {
+    fn new(
+        run: Arc<dyn Fn(Action) + Send + Sync>,
+        handle: Handle,
+        snapshots: Snapshots,
+        viewer: Option<OverlayHandle<Viewer>>,
+    ) -> Self {
         let (post, close) = (handle.clone(), handle.clone());
         let host = Host {
             post: Arc::new(move |change: Change| {
@@ -168,6 +183,11 @@ impl Bar {
             run,
             handle,
             line,
+            viewer,
+            sent: Stamp::default(),
+            openings: 0,
+            inset: [0.0; 2],
+            scale: 1.0,
             sharing: false,
             title: String::new(),
             kind: Kind::default(),
@@ -286,7 +306,10 @@ impl Bar {
     fn set_line(&mut self, out: bool, tx: &mut Tx) {
         match out {
             true => self.line.show(layout::open_width(self.room)),
-            false => self.line.retract(),
+            false => {
+                self.drop_viewer();
+                self.line.retract();
+            }
         }
         self.motion.set_line(out);
         // What it has to draw changes with it.
@@ -296,14 +319,17 @@ impl Bar {
 
     fn key(&mut self, event: &KeyEvent, repeat: bool, tx: &mut Tx) {
         if self.motion.line() {
-            self.line.key::<Bar>(event, repeat, tx);
-            self.moved(tx);
+            match self.line.key::<Bar>(event, repeat, tx) {
+                Some(id) => self.open_viewer(id, true, tx),
+                None => self.moved(tx),
+            }
         }
     }
 
-    /// The keys went elsewhere, and so did the person, unless they are choosing where to save.
+    /// The keys went elsewhere, and so did the person, unless they are choosing where to save or
+    /// went to the viewer.
     fn left(&mut self) {
-        if !self.line.saving {
+        if !self.line.saving && self.line.viewing().is_none() {
             self.handle.take_back();
         }
     }
@@ -365,6 +391,7 @@ impl Bar {
         } else {
             self.animate(tx);
         }
+        self.sync_viewer(None);
     }
 
     fn leave(&mut self, tx: &mut Tx) {
@@ -383,9 +410,14 @@ impl Embeds for Bar {
         &mut self.line
     }
 
+    fn open(&mut self, id: u64, keys: bool, tx: &mut Tx) {
+        self.open_viewer(id, keys, tx);
+    }
+
     fn moved(&mut self, tx: &mut Tx) {
         self.motion.wake();
         self.animate(tx);
+        self.sync_viewer(None);
     }
 }
 
@@ -421,7 +453,8 @@ pub fn install<S>(
         let actions = actions.clone();
         Arc::new(move |action| actions.run(action))
     };
-    let overlay = app.overlay(spec, Bar::new(run, handle.clone(), snapshots.clone()));
+    let viewer = viewing::install(app, handle.clone());
+    let overlay = app.overlay(spec, Bar::new(run, handle.clone(), snapshots.clone(), Some(viewer.clone())));
     overlay.set_suspend_during_file_dialog(true);
     handle.overlay.set(overlay.clone()).ok();
     let keys = keys::install(app, handle.clone());
@@ -494,7 +527,7 @@ pub fn install<S>(
             });
             match wanted {
                 Some((display, model)) => {
-                    follow(&overlay, &keys, display, model);
+                    follow(&overlay, &keys, &viewer, display, model);
                     if !shown {
                         overlay.set_input(OverlayInput::Regions);
                         overlay.show();
@@ -544,8 +577,14 @@ pub fn install<S>(
 }
 
 /// Puts the overlay over the usable part of `display` and shows `model` on it.
-fn follow(overlay: &OverlayHandle<Bar>, keys: &OverlayHandle<keys::Keys>, display: Display, model: Model) {
-    let (handle, keys) = (overlay.clone(), keys.clone());
+fn follow(
+    overlay: &OverlayHandle<Bar>,
+    keys: &OverlayHandle<keys::Keys>,
+    viewer: &OverlayHandle<Viewer>,
+    display: Display,
+    model: Model,
+) {
+    let (handle, keys, viewer) = (overlay.clone(), keys.clone(), viewer.clone());
     overlay.update(move |bar, tx| {
         let [x, y, width, height] = usable(&display);
         let placed = (display.id.clone(), [x, y, width, height]);
@@ -553,8 +592,15 @@ fn follow(overlay: &OverlayHandle<Bar>, keys: &OverlayHandle<keys::Keys>, displa
             let target = display.id.map_or(DisplayTarget::Primary, DisplayTarget::Id);
             handle.set_display(target.clone());
             handle.set_placement(Some(OverlayPlacement::Rect { x, y, width, height }));
-            keys.set_display(target);
+            keys.set_display(target.clone());
             keys.set_placement(Some(keys::at([x, y])));
+            // What the viewer had to go back to is not there.
+            bar.drop_viewer();
+            let scale = display.scale as f32;
+            let (across, down) = display.size;
+            viewer.set_display(target);
+            viewer.set_placement(Some(viewing::over([across as f32 / scale, down as f32 / scale])));
+            (bar.inset, bar.scale) = ([x, y], scale);
             bar.placed = Some(placed);
         }
         bar.follow(model, [width, height], tx);
