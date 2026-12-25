@@ -11,7 +11,8 @@ use tokio::sync::watch;
 use tungstenite::{Error, Message, WebSocket};
 use xcap::image::{Rgba, RgbaImage};
 
-use crate::ink::{Ink, Layers};
+use crate::ink::Ink;
+use crate::paint::Layers;
 use crate::screen::{Picture, Screen};
 use crate::server::{self, Canvas, Session};
 
@@ -114,27 +115,12 @@ fn shared_drawing() {
     assert_eq!(strokes, json!([]));
     let (mut viewer, _) = computer.join();
 
-    // Hovering stays on the computer, so the viewer's next message is the stroke.
-    author.send(json!({ "type": "hover", "at": [0.5, 0.5] }));
-    let pen = json!([[0.25, 0.25, 0.5], [0.5, 0.5, 1.0], [0.75, 0.5, 0.5]]);
-    for (tool, points) in [("pen", &pen), ("rectangle", &pen)] {
-        for message in [
-            json!({ "type": "begin", "tool": tool, "color": 255 }),
-            json!({ "type": "points", "points": points }),
-            json!({ "type": "end" }),
-        ] {
-            author.send(message.clone());
-            assert_eq!(viewer.receive(), message);
-        }
-    }
-
-    let pen = json!({ "tool": "pen", "color": 255, "points": pen });
-    let corners = json!([[0.25, 0.25, 0.5], [0.75, 0.5, 0.5]]);
-    let rectangle = json!({ "tool": "rectangle", "color": 255, "points": corners });
-    let (late, strokes) = computer.join();
-    assert_eq!(strokes, json!([pen, rectangle]));
-    drop(late);
-
+    let begin = |id: u32, tool: &str| {
+        json!({ "type": "begin", "id": id, "tool": tool, "color": 255, "width": 4.0, "opacity": 0.5, "fill": "tint" })
+    };
+    let stroke = |id: u32, tool: &str, points: &Value| {
+        json!({ "id": id, "tool": tool, "color": 255, "width": 4.0, "opacity": 0.5, "fill": "tint", "points": points })
+    };
     // Tablets joining or leaving end the stroke in progress on every other one.
     let next_change = |tablet: &mut Tablet| loop {
         let message = tablet.receive();
@@ -142,30 +128,71 @@ fn shared_drawing() {
             return message;
         }
     };
-    author.send(json!({ "type": "undo" }));
-    assert_eq!(next_change(&mut viewer), json!({ "type": "undo" }));
-    drop(viewer);
-    let (mut viewer, strokes) = computer.join();
-    assert_eq!(strokes, json!([pen]));
+    let draw = |author: &mut Tablet, viewer: &mut Tablet, id, tool: &str, points: &Value| {
+        for message in [begin(id, tool), json!({ "type": "points", "points": points }), json!({ "type": "end" })] {
+            author.send(message.clone());
+            // Ends left over from tablets that joined or left are skipped, but not this stroke's.
+            let received = loop {
+                let received = viewer.receive();
+                if received["type"] != "end" || message["type"] == "end" {
+                    break received;
+                }
+            };
+            assert_eq!(received, message);
+        }
+    };
+    // Sends a change and waits until the computer has it.
+    let change = |from: &mut Tablet, to: &mut Tablet, message: Value| {
+        from.send(message.clone());
+        assert_eq!(next_change(to), message);
+    };
+
+    // Hovering stays on the computer, so the viewer's next message is the stroke.
+    author.send(json!({ "type": "hover", "at": [0.5, 0.5] }));
+    let path = json!([[0.25, 0.25, 0.5], [0.5, 0.5, 1.0], [0.75, 0.5, 0.5]]);
+    draw(&mut author, &mut viewer, 1, "pen", &path);
+    draw(&mut author, &mut viewer, 2, "rectangle", &path);
+
+    let pen = stroke(1, "pen", &path);
+    let corners = json!([[0.25, 0.25, 0.5], [0.75, 0.5, 0.5]]);
+    let rectangle = stroke(2, "rectangle", &corners);
+    let both = json!([pen, rectangle]);
+    assert_eq!(computer.join().1, both);
+
+    change(&mut author, &mut viewer, json!({ "type": "undo" }));
+    assert_eq!(computer.join().1, json!([pen]));
+    // A tablet that joins can redo and undo what happened before it did.
+    let (mut late, _) = computer.join();
+    change(&mut late, &mut viewer, json!({ "type": "redo" }));
+    assert_eq!(computer.join().1, both);
+
+    // Erasing is one step, and undoing it puts the stroke back where it was.
+    change(&mut author, &mut viewer, json!({ "type": "erase", "ids": [1, 99] }));
+    assert_eq!(computer.join().1, json!([rectangle]));
+    change(&mut author, &mut viewer, json!({ "type": "undo" }));
+    assert_eq!(computer.join().1, both);
 
     // Clearing also drops the stroke in progress, even if more of it arrives later.
     let points = json!({ "type": "points", "points": [[0.5, 0.5, 0.5]] });
-    for message in [json!({ "type": "begin", "tool": "pen", "color": 0 }), points.clone()] {
-        author.send(message.clone());
-        assert_eq!(viewer.receive(), message);
-    }
+    change(&mut author, &mut viewer, begin(3, "pen"));
+    change(&mut author, &mut viewer, points.clone());
     computer.canvas.clear();
-    // The author already shows its own changes, so the first one it gets is the computer's.
-    assert_eq!(next_change(&mut author), json!({ "type": "clear" }));
     assert_eq!(next_change(&mut viewer), json!({ "type": "clear" }));
-    author.send(points.clone());
-    assert_eq!(viewer.receive(), points);
+    change(&mut author, &mut viewer, points);
     assert_eq!(computer.join().1, json!([]));
+    let (mut late, _) = computer.join();
+    change(&mut late, &mut viewer, json!({ "type": "undo" }));
+    assert_eq!(computer.join().1, both);
+
+    // Number markers count up as each one is finished.
+    let tap = json!([[0.5, 0.5, 0.5]]);
+    draw(&mut author, &mut viewer, 4, "number", &tap);
+    draw(&mut author, &mut viewer, 5, "number", &tap);
+    let strokes = computer.join().1;
+    assert_eq!([&strokes[2]["number"], &strokes[3]["number"]], [1, 2]);
 
     // Hiding the drawing on the computer is shared too, with tablets that join later as well.
-    let hide = json!({ "type": "visibility", "visible": false });
-    author.send(hide.clone());
-    assert_eq!(next_change(&mut viewer), hide);
+    change(&mut author, &mut viewer, json!({ "type": "visibility", "visible": false }));
     assert_eq!(computer.connect("ink", TOKEN).receive()["visible"], false);
 }
 
@@ -207,10 +234,22 @@ fn shared_drawing_follows_what_is_shared() {
     // Resizing what is shared keeps the drawing, and choosing something else clears it.
     computer.canvas.resize([200.0, 100.0]);
     assert_eq!(viewer.receive(), json!({ "type": "screen", "screen": [200.0, 100.0] }));
+    for message in [
+        json!({ "type": "begin", "id": 1, "tool": "pen", "color": 0, "width": 4.0, "opacity": 1.0, "fill": "tint" }),
+        json!({ "type": "points", "points": [[0.5, 0.5, 0.5]] }),
+        json!({ "type": "end" }),
+    ] {
+        author.send(message.clone());
+        assert_eq!(viewer.receive(), message);
+    }
     computer.canvas.share([300.0, 100.0]);
-    assert_eq!(viewer.receive(), json!({ "type": "clear" }));
-    assert_eq!(viewer.receive(), json!({ "type": "screen", "screen": [300.0, 100.0] }));
+    assert_eq!(viewer.receive(), json!({ "type": "share", "screen": [300.0, 100.0] }));
     assert_eq!(computer.connect("ink", TOKEN).receive()["screen"], json!([300.0, 100.0]));
+    // Nothing of the old drawing comes back with undo.
+    author.send(json!({ "type": "undo" }));
+    while viewer.receive()["type"] != "undo" {}
+    let ready = computer.connect("ink", TOKEN).receive();
+    assert_eq!([&ready["strokes"], &ready["undo"], &ready["redo"]], [&json!([]); 3]);
 
     // Sharing stops: tablets are told, those that connect later too.
     let (mut viewer, _) = computer.join();

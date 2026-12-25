@@ -7,6 +7,7 @@ mod control;
 mod flows;
 mod ink;
 mod outline;
+mod paint;
 mod screen;
 mod server;
 mod sharing;
@@ -16,23 +17,18 @@ use std::error::Error;
 use std::net::{Ipv4Addr, TcpListener};
 use std::sync::Arc;
 
-use rune::{Cx, El, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, WindowSpec, canvas_live, el};
+use rune::{Cx, El, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, WindowSpec};
 use tokio::sync::watch;
 
 use control::Control;
-use ink::{Ink, Layers};
+use ink::Ink;
+use paint::Layers;
 use screen::Screen;
 use server::{Canvas, PORT, Session};
 use sharing::Sharing;
 
 fn overlay_view(layers: &Layers, _: &mut Cx<Layers>) -> El {
-    let layer = |key, shape| canvas_live(shape).key(key).absolute(0.0, 0.0).w_full().h_full();
-    el().w_full().h_full()
-        // Under the ink, so that the pen can draw over it.
-        .children(layers.outline.map(outline::outline))
-        .child(layer("finished", &layers.finished))
-        .child(layer("current", &layers.current))
-        .child(layer("cursor", &layers.cursor))
+    layers.view()
 }
 
 fn new_token() -> Result<Arc<str>, getrandom::Error> {
@@ -74,7 +70,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             ..Default::default()
         };
         let spec = OverlaySpec::new("Inkpane overlay", size, overlay_view).options(options);
-        let overlay = app.overlay(spec, layers);
+        let overlay = app.overlay(spec, layers.clone());
+        layers.on_rebuild({
+            let overlay = overlay.clone();
+            move || overlay.update(|_, _| {})
+        });
 
         let sharing = Sharing::new(runtime.clone(), canvas.clone(), overlay.clone(), displays.to_vec());
         let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), sharing.status());

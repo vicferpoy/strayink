@@ -13,10 +13,12 @@ computer's screen live to draw on.
   shows what is shared, and can be switched off. A window is followed as it moves and changes size,
   and whatever covers it is shared too.
 - Pen with pressure, arrows, rectangles and ellipses. Fingers never draw, so the palm can rest.
+  Hold the pen still before lifting it to make a rectangle or ellipse as wide as it is tall, or to
+  turn an arrow to the nearest 45°.
 - Pinch with two fingers to zoom in up to 800% and draw on small details. Tap the percentage to
   see the whole screen again. With a mouse or trackpad, hold `Ctrl` and use the wheel.
 - The drawing lives on the computer. Every tablet shows the same one, and undoing or clearing it
-  anywhere does so everywhere.
+  anywhere does so everywhere. Undo also brings back a cleared drawing.
 - The eye button hides the drawing on the computer. Tablets keep showing it, and can go on drawing.
   The outline has its own switch, and the app's window says that the drawing is hidden.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.

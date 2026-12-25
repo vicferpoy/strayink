@@ -1,70 +1,149 @@
-//! The drawing model and its projection onto the screen overlay.
+//! The drawing model: the strokes, the history of their changes and the commands that make them.
 
-use std::f32::consts::{FRAC_PI_6, TAU};
-
-use rune::{Color, LineCap, LiveShape, Shape};
 use serde::{Deserialize, Serialize};
+
+use crate::paint::{self, Layers};
 
 /// `[x, y, pressure]`, each in `0.0..=1.0`. Positions are relative to the screen.
 pub type Sample = [f32; 3];
-
-// Sizes are in points of the computer screen. web/app.js draws with the same ones.
-const PEN_MIN_WIDTH: f32 = 1.5;
-const PEN_PRESSURE_WIDTH: f32 = 7.0;
-const SHAPE_WIDTH: f32 = 4.0;
-const ARROW_HEAD: f32 = 22.0;
-
-const ELLIPSE_SIDES: usize = 96;
-const CURSOR_SIZE: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Tool {
     Pen,
+    Fineliner,
+    Marker,
+    Highlighter,
+    Brush,
+    Calligraphy,
+    Dashed,
+    Neon,
+    Line,
     Arrow,
+    DoubleArrow,
+    Elbow,
     Rectangle,
+    Rounded,
     Ellipse,
+    Triangle,
+    Diamond,
+    Star,
+    Bracket,
+    Bubble,
+    Check,
+    Cross,
+    Number,
+}
+
+impl Tool {
+    /// Whether it follows the path of the pen. The other tools are shapes dragged between two points.
+    pub fn is_brush(self) -> bool {
+        use Tool::*;
+        matches!(self, Pen | Fineliner | Marker | Highlighter | Brush | Calligraphy | Dashed | Neon)
+    }
+
+    /// Whether it is a shape that can be flat: a horizontal or vertical one is still a line.
+    fn is_directional(self) -> bool {
+        matches!(self, Tool::Line | Tool::Arrow | Tool::DoubleArrow | Tool::Elbow)
+    }
+}
+
+/// How closed shapes are filled.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fill {
+    Outline,
+    Tint,
+    Solid,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Stroke {
+    /// Picked by the tablet that drew it.
+    pub id: u64,
     pub tool: Tool,
     /// `0xRRGGBB`.
     pub color: u32,
-    /// The path of a pen stroke, or the two corners a shape was dragged between.
+    /// In points of the computer screen.
+    pub width: f32,
+    /// `0.0..=1.0`. Shapes are always opaque.
+    pub opacity: f32,
+    pub fill: Fill,
+    /// What a number marker shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<u32>,
+    /// The path of a brush stroke, or the two points a shape was dragged between.
     pub points: Vec<Sample>,
+}
+
+impl Stroke {
+    /// Whether it leaves a mark. A tap with a shape doesn't, except for a number marker.
+    pub fn draws(&self) -> bool {
+        let (Some(a), Some(b)) = (self.points.first(), self.points.last()) else { return false };
+        if self.tool.is_brush() || self.tool == Tool::Number {
+            true
+        } else if self.tool.is_directional() {
+            a[0] != b[0] || a[1] != b[1]
+        } else {
+            a[0] != b[0] && a[1] != b[1]
+        }
+    }
+}
+
+/// A change to the finished strokes, kept to take another one back. Indices are ascending.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Step {
+    Insert(Vec<(usize, Stroke)>),
+    Remove(Vec<usize>),
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Command {
-    Begin { tool: Tool, color: u32 },
+    Begin { id: u64, tool: Tool, color: u32, width: f32, opacity: f32, fill: Fill },
     Points { points: Vec<Sample> },
     End,
+    /// Drops the stroke in progress.
+    Cancel,
+    /// Removes some strokes in one step of the history.
+    Erase { ids: Vec<u64> },
     Undo,
+    Redo,
     Clear,
     Hover { at: Option<[f32; 2]> },
     /// Whether the computer shows the drawing. Tablets always do.
     Visibility { visible: bool },
+    /// What is shared is something else now, of this size in points, so the drawing and its history
+    /// are dropped. Only the computer sends it.
+    Share { screen: [f32; 2] },
     /// What is shared now has this size in points, or nothing is shared. Only the computer sends it.
     Screen { screen: Option<[f32; 2]> },
 }
 
-/// Layers the overlay window paints. Setting one repaints it from any thread.
-#[derive(Clone, Default)]
-pub struct Layers {
-    pub finished: LiveShape,
-    /// The stroke being drawn, kept apart so a new sample never rebuilds the finished ones.
-    pub current: LiveShape,
-    pub cursor: LiveShape,
-    /// Which start of sharing the outline is shown for, if it is shown.
-    pub outline: Option<u64>,
+impl Command {
+    /// Whether its measures are ones the page sends. Others could take forever to paint.
+    pub fn is_valid(&self) -> bool {
+        let unit = |value: &f32| (0.0..=1.0).contains(value);
+        match self {
+            Command::Begin { color, width, opacity, .. } => {
+                *color <= 0xffffff && (1.0..=64.0).contains(width) && unit(opacity)
+            }
+            Command::Points { points } => points.iter().flatten().all(unit),
+            Command::Hover { at } => at.iter().flatten().all(unit),
+            _ => true,
+        }
+    }
 }
 
 pub struct Ink {
     /// Size in points of what is shared, if something is.
     screen: Option<[f32; 2]>,
+    /// From bottom to top.
     strokes: Vec<Stroke>,
+    /// The steps that undo and redo perform, the next one last.
+    undo: Vec<Step>,
+    redo: Vec<Step>,
     current: Option<Stroke>,
     /// While unset the overlay paints nothing, so nobody at the computer notices the drawing.
     visible: bool,
@@ -73,7 +152,8 @@ pub struct Ink {
 
 impl Ink {
     pub fn new(layers: Layers) -> Self {
-        Self { screen: None, strokes: Vec::new(), current: None, visible: true, layers }
+        let (strokes, undo, redo) = Default::default();
+        Self { screen: None, strokes, undo, redo, current: None, visible: true, layers }
     }
 
     pub fn screen(&self) -> Option<[f32; 2]> {
@@ -84,135 +164,159 @@ impl Ink {
         &self.strokes
     }
 
+    /// The steps that undo and redo perform.
+    pub fn history(&self) -> (&[Step], &[Step]) {
+        (&self.undo, &self.redo)
+    }
+
     pub fn visible(&self) -> bool {
         self.visible
     }
 
+    /// Changes the drawing. web/app.js follows the same rules in `apply`.
     pub fn apply(&mut self, command: Command) {
         match command {
-            Command::Begin { tool, color } => {
+            Command::Begin { id, tool, color, width, opacity, fill } => {
                 self.finish_current();
-                self.current = Some(Stroke { tool, color, points: Vec::new() });
+                let number = (tool == Tool::Number).then(|| self.next_number());
+                let points = Vec::new();
+                self.current = Some(Stroke { id, tool, color, width, opacity, fill, number, points });
             }
             Command::Points { points } => {
                 if let Some(stroke) = &mut self.current {
                     stroke.points.extend(points);
-                    if stroke.tool != Tool::Pen && stroke.points.len() > 2 {
+                    // A shape keeps the two corners it is dragged between.
+                    if !stroke.tool.is_brush() && stroke.points.len() > 2 {
                         stroke.points.drain(1..stroke.points.len() - 1);
                     }
                     self.paint_current();
                 }
             }
             Command::End => self.finish_current(),
+            Command::Cancel => {
+                self.current = None;
+                self.paint_current();
+            }
+            Command::Erase { ids } => {
+                let indices: Vec<usize> = (0..self.strokes.len())
+                    .filter(|&index| ids.contains(&self.strokes[index].id))
+                    .collect();
+                if !indices.is_empty() {
+                    self.change(Step::Remove(indices));
+                }
+            }
             Command::Undo => {
                 self.finish_current();
-                self.strokes.pop();
-                self.paint_all();
+                if let Some(step) = self.undo.pop() {
+                    let back = self.perform(step);
+                    self.redo.push(back);
+                    self.paint_all();
+                }
+            }
+            Command::Redo => {
+                self.finish_current();
+                if let Some(step) = self.redo.pop() {
+                    let back = self.perform(step);
+                    self.undo.push(back);
+                    self.paint_all();
+                }
             }
             Command::Clear => {
-                self.strokes.clear();
                 self.current = None;
-                self.paint_all();
+                if self.strokes.is_empty() {
+                    self.paint_current();
+                } else {
+                    self.change(Step::Remove((0..self.strokes.len()).collect()));
+                }
             }
             Command::Hover { at } => {
-                let shape = at.filter(|_| self.visible).map_or_else(Shape::new, |[x, y]| {
-                    let point = self.to_points([x, y, 0.0]);
-                    Shape::new()
-                        .segment(point, point, CURSOR_SIZE, LineCap::Round, Color::srgb(0xffffff))
-                        .segment(point, point, CURSOR_SIZE - 3.0, LineCap::Round, Color::srgb(0xe5484d))
-                });
-                self.layers.cursor.set(shape);
+                let at = at.filter(|_| self.visible);
+                let [width, height] = self.screen.unwrap_or_default();
+                self.layers.point(at.map(|[x, y]| [x * width, y * height]));
             }
             Command::Visibility { visible } => {
                 self.visible = visible;
                 if !visible {
-                    self.layers.cursor.set(Shape::new());
+                    self.layers.point(None);
                 }
                 self.paint_all();
             }
             Command::Screen { screen } => {
                 self.screen = screen;
-                self.layers.cursor.set(Shape::new());
+                self.layers.point(None);
+                self.paint_all();
+            }
+            Command::Share { screen } => {
+                self.screen = Some(screen);
+                self.current = None;
+                self.strokes.clear();
+                self.undo.clear();
+                self.redo.clear();
+                self.layers.point(None);
                 self.paint_all();
             }
         }
     }
 
+    /// Performs a step of the history and returns the one that takes it back.
+    fn perform(&mut self, step: Step) -> Step {
+        match step {
+            Step::Insert(strokes) => {
+                let indices = strokes.iter().map(|(index, _)| *index).collect();
+                for (index, stroke) in strokes {
+                    self.strokes.insert(index, stroke);
+                }
+                Step::Remove(indices)
+            }
+            Step::Remove(indices) => {
+                let mut removed: Vec<_> =
+                    indices.into_iter().rev().map(|index| (index, self.strokes.remove(index))).collect();
+                removed.reverse();
+                Step::Insert(removed)
+            }
+        }
+    }
+
+    /// Performs a step that undo can take back. It drops what was there to redo.
+    fn change(&mut self, step: Step) {
+        let back = self.perform(step);
+        self.undo.push(back);
+        self.redo.clear();
+        self.paint_all();
+    }
+
+    /// One more than the highest number marker there is.
+    fn next_number(&self) -> u32 {
+        1 + self.strokes.iter().filter_map(|stroke| stroke.number).max().unwrap_or(0)
+    }
+
     fn finish_current(&mut self) {
-        let Some(stroke) = self.current.take() else { return };
-        // A shape needs two corners; a tap with one draws nothing.
-        if stroke.points.len() >= if stroke.tool == Tool::Pen { 1 } else { 2 } {
+        let Some(mut stroke) = self.current.take() else { return };
+        if stroke.draws() {
+            if stroke.tool == Tool::Number {
+                stroke.number = Some(self.next_number());
+            }
             self.strokes.push(stroke);
+            self.undo.push(Step::Remove(vec![self.strokes.len() - 1]));
+            self.redo.clear();
         }
         self.paint_all();
     }
 
+    /// The size to paint the drawing at, unless the overlay shows none of it.
+    fn painted(&self) -> Option<[f32; 2]> {
+        // With nothing shared there is no size, and the overlay is hidden.
+        self.screen.filter(|_| self.visible)
+    }
+
     fn paint_all(&self) {
-        let strokes = if self.visible { self.strokes.as_slice() } else { &[] };
-        self.layers.finished.update(|shape| {
-            strokes.iter().fold(shape, |shape, stroke| self.trace(shape, stroke))
-        });
+        let sheets = self.painted().map(|screen| paint::sheets(&self.strokes, screen, true));
+        self.layers.show_finished(sheets.unwrap_or_default());
         self.paint_current();
     }
 
     fn paint_current(&self) {
-        self.layers.current.update(|shape| match self.current.as_ref().filter(|_| self.visible) {
-            Some(stroke) => self.trace(shape, stroke),
-            None => shape,
-        });
+        let sheets = self.painted().map(|screen| paint::sheets(&self.current, screen, false));
+        self.layers.show_current(sheets.unwrap_or_default());
     }
-
-    fn trace(&self, shape: Shape, stroke: &Stroke) -> Shape {
-        let color = Color::srgb(stroke.color);
-        let (Some(first), Some(last)) = (stroke.points.first(), stroke.points.last()) else {
-            return shape;
-        };
-        let (from, to) = (self.to_points(*first), self.to_points(*last));
-        let line = |shape: Shape, a, b| shape.segment(a, b, SHAPE_WIDTH, LineCap::Round, color);
-        match stroke.tool {
-            Tool::Pen => {
-                let segments = stroke.points.windows(2).map(|pair| (pair[0], pair[1]));
-                std::iter::once((*first, *first)).chain(segments).fold(shape, |shape, (a, b)| {
-                    let width = PEN_MIN_WIDTH + PEN_PRESSURE_WIDTH * b[2].clamp(0.0, 1.0);
-                    shape.segment(self.to_points(a), self.to_points(b), width, LineCap::Round, color)
-                })
-            }
-            Tool::Arrow => arrow_head(from, to)
-                .into_iter()
-                .fold(line(shape, from, to), |shape, barb| line(shape, to, barb)),
-            Tool::Rectangle => {
-                let corners = [from, [to[0], from[1]], to, [from[0], to[1]]];
-                shape.stroke_with(corners.to_vec(), true, SHAPE_WIDTH, LineCap::Round, color)
-            }
-            Tool::Ellipse => {
-                shape.stroke_with(ellipse(from, to), true, SHAPE_WIDTH, LineCap::Round, color)
-            }
-        }
-    }
-
-    fn to_points(&self, [x, y, _]: Sample) -> [f32; 2] {
-        // With nothing shared the overlay is hidden, so what is painted then doesn't matter.
-        let [width, height] = self.screen.unwrap_or_default();
-        [x * width, y * height]
-    }
-}
-
-/// Where the two barbs of an arrow end. Short arrows get a smaller head.
-fn arrow_head(from: [f32; 2], to: [f32; 2]) -> [[f32; 2]; 2] {
-    let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
-    let size = ARROW_HEAD.min(dx.hypot(dy) / 2.0);
-    let back = dy.atan2(dx) + std::f32::consts::PI;
-    [back - FRAC_PI_6, back + FRAC_PI_6].map(|angle| [to[0] + size * angle.cos(), to[1] + size * angle.sin()])
-}
-
-/// The outline of the ellipse inscribed between two opposite corners.
-fn ellipse(from: [f32; 2], to: [f32; 2]) -> Vec<[f32; 2]> {
-    let center = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
-    let radius = [(to[0] - from[0]) / 2.0, (to[1] - from[1]) / 2.0];
-    (0..ELLIPSE_SIDES)
-        .map(|side| {
-            let angle = TAU * side as f32 / ELLIPSE_SIDES as f32;
-            [center[0] + radius[0] * angle.cos(), center[1] + radius[1] * angle.sin()]
-        })
-        .collect()
 }

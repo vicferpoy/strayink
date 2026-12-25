@@ -1,8 +1,4 @@
-// Sizes are in points of the computer screen. src/ink.rs draws with the same ones.
-const PEN_MIN_WIDTH = 1.5;
-const PEN_PRESSURE_WIDTH = 7;
-const SHAPE_WIDTH = 4;
-const ARROW_HEAD = 22;
+import { appendable, bounds, changed, draws, hits, isBrush, paint, reaches } from "./ink.js";
 
 const PING_INTERVAL_MS = 250;
 const PING_HISTORY = 20;
@@ -20,8 +16,20 @@ const PALM_GRACE_MS = 500;
 /** With more points than this in the drawing, a gesture moves the traced layer instead. */
 const MAX_LIVE_POINTS = 5000;
 const WHEEL_SETTLE_MS = 150;
+/** Holding the end of a shape still this long, this far from where it started, constrains it. */
+const HOLD_MS = 350;
+const HOLD_ARM_PX = 12;
+/** How far the pen may tremble and still count as resting. */
+const TREMBLE_PX = 4;
+/** How far a held pen moves to leave the constraint. */
+const HOLD_RELEASE_PX = 9;
+/** The shapes that become a square or a circle, and those that turn in steps of 45°. */
+const EVEN_SHAPES = ["rectangle", "rounded", "ellipse"];
+const CONSTRAINABLE = [...EVEN_SHAPES, "line", "arrow", "doublearrow"];
 /** Device pixels a picture pixel covers before it is drawn without smoothing. */
 const SHARP_PIXELS = 4;
+/** Picture pixels beyond a change whose look on the canvas it can affect. */
+const SMOOTHING_REACH = 4;
 
 const byId = (id) => document.getElementById(id);
 const stage = document.querySelector("main");
@@ -38,12 +46,25 @@ const finished = new OffscreenCanvas(1, 1).getContext("2d");
 const background = new OffscreenCanvas(1, 1).getContext("2d", { alpha: false });
 /** Where frames are put together. A desynchronized canvas would show them half painted. */
 const composed = new OffscreenCanvas(1, 1).getContext("2d", { alpha: false });
+/** The stroke being drawn, on a layer of its own, so that a frame copies it instead of tracing it. */
+const live = new OffscreenCanvas(1, 1).getContext("2d");
 
 let screen = [16, 9];
+/** The finished strokes, from bottom to top. */
 let strokes = [];
+/** The steps of the history that undo and redo perform, the next one last. */
+let undo = [];
+let redo = [];
+/** The stroke being drawn. */
 let current = null;
 /** Whether the computer shows the drawing too. */
 let shownOnComputer = true;
+/** The socket that carries the drawing, or `null` while there is no connection. */
+let socket = null;
+/** Median round trip to the computer in milliseconds, once it is known. */
+let latency = null;
+/** What the pen that is down is doing: drawing a stroke or erasing. */
+let pen = null;
 let previewRequest = 0;
 
 /** How far the screen is zoomed in, and the point of it at the middle of the canvas, 0..1. */
@@ -52,55 +73,37 @@ let view = { scale: 1, x: 0.5, y: 0.5 };
 let area = { left: 0, top: 0, width: 1, height: 1 };
 /** The `area` the finished strokes were traced for. */
 let traced = area;
+/** What `live` holds: a stroke, how many of its samples, and the `area` they were traced for. */
+let sketched = { stroke: null, samples: 0, area };
 
-/** Draws a stroke, or only what the samples from `start` on add to a pen stroke. */
-function trace(context, { tool, color, points }, start = 0, target = area) {
-  if (!points.length) return;
-  const toPixels = ([x, y]) => [target.left + x * target.width, target.top + y * target.height];
-  const scale = target.width / screen[0];
-  const [fromX, fromY] = toPixels(points[0]);
-  const [toX, toY] = toPixels(points.at(-1));
-  context.strokeStyle = `#${color.toString(16).padStart(6, "0")}`;
-  context.lineWidth = SHAPE_WIDTH * scale;
-  context.lineCap = context.lineJoin = "round";
+/** Where `paint` puts a stroke on the canvas. */
+const target = () => ({ ...area, screen });
 
-  if (tool === "pen") {
-    for (let index = start; index < points.length; index++) {
-      context.lineWidth = (PEN_MIN_WIDTH + PEN_PRESSURE_WIDTH * points[index][2]) * scale;
-      context.beginPath();
-      context.moveTo(...toPixels(points[Math.max(index - 1, 0)]));
-      context.lineTo(...toPixels(points[index]));
-      context.stroke();
-    }
-    return;
-  }
-  context.beginPath();
-  if (tool === "arrow") {
-    const size = Math.min(ARROW_HEAD * scale, Math.hypot(toX - fromX, toY - fromY) / 2);
-    const back = Math.atan2(toY - fromY, toX - fromX) + Math.PI;
-    const barb = (angle) => [toX + size * Math.cos(angle), toY + size * Math.sin(angle)];
-    context.moveTo(fromX, fromY);
-    context.lineTo(toX, toY);
-    context.moveTo(...barb(back - Math.PI / 6));
-    context.lineTo(toX, toY);
-    context.lineTo(...barb(back + Math.PI / 6));
-  } else if (tool === "rectangle") {
-    context.rect(fromX, fromY, toX - fromX, toY - fromY);
-  } else {
-    const [radiusX, radiusY] = [Math.abs(toX - fromX) / 2, Math.abs(toY - fromY) / 2];
-    context.ellipse((fromX + toX) / 2, (fromY + toY) / 2, radiusX, radiusY, 0, 0, 2 * Math.PI);
-  }
-  context.stroke();
-}
+/** The finished strokes, without those the eraser has touched and not yet removed. */
+const shown = () => (pen?.erased ? strokes.filter(({ id }) => !pen.erased.has(id)) : strokes);
 
-/** Keeps ink that runs over the edge of the screen off the bars around it. */
-function onScreen(context, draw) {
+/** Keeps what `draw` paints inside some pixels, given as `[left, top, width, height]`. */
+function within(context, part, draw) {
   context.save();
   context.beginPath();
-  context.rect(area.left, area.top, area.width, area.height);
+  context.rect(...part);
   context.clip();
   draw();
   context.restore();
+}
+
+/** Keeps ink that runs over the edge of the screen off the bars around it. */
+const onScreen = (context, draw) => within(context, [area.left, area.top, area.width, area.height], draw);
+
+/** The pixels of the canvas that show a box given in points of the screen, or all of them. */
+function pixels(box) {
+  if (!box) return [0, 0, canvas.width, canvas.height];
+  const scale = area.width / screen[0];
+  const left = Math.max(Math.floor(area.left + box[0] * scale), 0);
+  const top = Math.max(Math.floor(area.top + box[1] * scale), 0);
+  const right = Math.min(Math.ceil(area.left + box[2] * scale), canvas.width);
+  const bottom = Math.min(Math.ceil(area.top + box[3] * scale), canvas.height);
+  return [left, top, Math.max(right - left, 0), Math.max(bottom - top, 0)];
 }
 
 /** Draws the part of the computer's screen that is in view, from the picture's own pixels. */
@@ -125,34 +128,68 @@ function drawScreen() {
   );
 }
 
-function present() {
-  composed.fillStyle = surround;
-  composed.fillRect(0, 0, canvas.width, canvas.height);
-  drawScreen();
-  // During a gesture the finished strokes may still be those of an earlier view.
-  const ratio = area.width / traced.width;
+/** Copies a layer traced for `from` to where the view is now. A gesture leaves them behind. */
+function drawLayer(layer, from) {
+  const ratio = area.width / from.width;
   composed.drawImage(
-    finished.canvas,
-    area.left - traced.left * ratio, area.top - traced.top * ratio,
+    layer.canvas,
+    area.left - from.left * ratio, area.top - from.top * ratio,
     canvas.width * ratio, canvas.height * ratio,
   );
-  if (current) onScreen(composed, () => trace(composed, current));
-  visible.drawImage(composed.canvas, 0, 0);
 }
 
-function redraw() {
-  finished.clearRect(0, 0, canvas.width, canvas.height);
-  onScreen(finished, () => {
-    for (const stroke of strokes) trace(finished, stroke);
+/** Puts a frame together from its layers and shows it, or only the part of it in `box`. */
+function present(box = null) {
+  const part = pixels(box);
+  if (!part[2] || !part[3]) return;
+  within(composed, part, () => {
+    composed.fillStyle = surround;
+    composed.fillRect(...part);
+    drawScreen();
+    drawLayer(finished, traced);
+    if (current) drawLayer(live, sketched.area);
+  });
+  visible.drawImage(composed.canvas, ...part, ...part);
+}
+
+/**
+ * Brings the layer of the stroke being drawn up to date, tracing only what its new samples can have
+ * changed. Returns the box of that, in points, or `null` for all of it.
+ */
+function sketch() {
+  const more = current && current === sketched.stroke && area === sketched.area && isBrush(current.tool);
+  const box = more ? changed(current, sketched.samples, screen) : null;
+  const part = pixels(box);
+  within(live, part, () => {
+    live.clearRect(...part);
+    if (current) onScreen(live, () => paint(live, current, target(), 0, box));
+  });
+  sketched = { stroke: current, samples: current?.points.length ?? 0, area };
+  return box;
+}
+
+/** Traces the finished strokes again and shows them, or only what of them is in `box`. */
+function redraw(box = null) {
+  // Layers that a gesture left behind are traced again as a whole.
+  if (traced !== area) box = null;
+  const part = pixels(box);
+  within(finished, part, () => {
+    finished.clearRect(...part);
+    onScreen(finished, () => {
+      for (const stroke of shown()) {
+        if (!box || reaches(stroke, box, screen)) paint(finished, stroke, target(), 0, box);
+      }
+    });
   });
   traced = area;
-  present();
+  if (!box) sketch();
+  present(box);
 }
 
 function fit() {
   // Without a size there is nothing to draw, and the view would be lost to divisions by zero.
   if (!stage.clientWidth || !stage.clientHeight) return;
-  for (const surface of [canvas, finished.canvas, composed.canvas]) {
+  for (const surface of [canvas, finished.canvas, live.canvas, composed.canvas]) {
     surface.width = Math.round(stage.clientWidth * devicePixelRatio);
     surface.height = Math.round(stage.clientHeight * devicePixelRatio);
   }
@@ -180,8 +217,7 @@ function setView({ scale, x, y }) {
     width,
     height,
   };
-  byId("zoom").hidden = view.scale === 1;
-  byId("zoom").textContent = `${Math.round(view.scale * 100)}%`;
+  refresh();
 }
 
 let viewRequest = 0;
@@ -244,33 +280,53 @@ const onArea = ([x, y]) => [(x - area.left) / area.width, (y - area.top) / area.
 /** Changes the drawing. Follows the same rules as `Ink::apply` in src/ink.rs. */
 function apply(command) {
   switch (command.type) {
-    case "begin":
+    case "begin": {
       finishCurrent();
-      current = { tool: command.tool, color: command.color, points: [] };
+      const { type, ...style } = command;
+      current = { ...style, points: [] };
+      if (current.tool === "number") current.number = nextNumber();
+      sketch();
       break;
+    }
     case "points":
       if (current) extendCurrent(command.points);
-      break;
+      // Nothing the toolbar shows changes with a sample.
+      return;
     case "end":
       finishCurrent();
       break;
+    case "cancel":
+      current = null;
+      present();
+      break;
+    case "erase": {
+      const indices = strokes.flatMap(({ id }, index) => (command.ids.includes(id) ? [index] : []));
+      if (indices.length) change({ remove: indices });
+      break;
+    }
     case "undo":
       finishCurrent();
-      strokes.pop();
-      redraw();
+      replay(undo, redo);
+      break;
+    case "redo":
+      finishCurrent();
+      replay(redo, undo);
       break;
     case "clear":
-      strokes = [];
       current = null;
-      redraw();
+      if (strokes.length) change({ remove: strokes.map((_, index) => index) });
+      else present();
       break;
     case "visibility":
       shownOnComputer = command.visible;
-      byId("hide").ariaPressed = String(!shownOnComputer);
-      byId("hidden-state").hidden = shownOnComputer;
-      // A notice would cover the label and may say the opposite of it.
-      if (!shownOnComputer) notify("");
       break;
+    case "share":
+      // Nothing drawn over what was shared fits what is shared now, and undo must not bring it back.
+      strokes = [];
+      undo = [];
+      redo = [];
+      current = null;
+      // falls through
     case "screen":
       // `null` while nothing is shared: the view keeps the size it had.
       if (command.screen) {
@@ -279,19 +335,61 @@ function apply(command) {
       }
       break;
   }
-  for (const id of ["undo", "clear"]) byId(id).ariaDisabled = String(!strokes.length && !current);
+  refresh();
 }
+
+/**
+ * Inserts strokes, as `[index, stroke]` pairs, or removes those at some indices, both in ascending
+ * order. Returns the step that takes it back.
+ */
+function perform({ insert, remove }) {
+  if (insert) {
+    for (const [index, stroke] of insert) strokes.splice(index, 0, stroke);
+    return { remove: insert.map(([index]) => index) };
+  }
+  const removed = remove.map((index) => [index, strokes[index]]);
+  for (const index of remove.toReversed()) strokes.splice(index, 1);
+  return { insert: removed };
+}
+
+/** A change that undo can take back. It drops what was there to redo. */
+function change(step) {
+  undo.push(perform(step));
+  redo = [];
+  redraw();
+}
+
+/** Moves a step of the history from one of undo and redo to the other. */
+function replay(from, to) {
+  const step = from.pop();
+  if (!step) return;
+  to.push(perform(step));
+  redraw();
+}
+
+/** One more than the highest number marker there is. */
+const nextNumber = () => 1 + Math.max(0, ...strokes.map(({ number }) => number ?? 0));
 
 function extendCurrent(samples) {
   const start = current.points.length;
   current.points.push(...samples);
-  if (current.tool === "pen") {
-    onScreen(visible, () => trace(visible, current, start));
+  // A shape keeps the two corners it is dragged between.
+  if (!isBrush(current.tool)) current.points = [current.points[0], current.points.at(-1)].slice(0, current.points.length);
+  // A position that repeats changes how the segment before it ends, which appending can't take back.
+  const rests = samples.some(([x, y], index) => {
+    const before = current.points[start + index - 1];
+    return before && before[0] === x && before[1] === y;
+  });
+  // `live` is behind while a frame is awaited.
+  const upToDate = current === sketched.stroke && area === sketched.area && sketched.samples === start;
+  if (appendable(current) && upToDate && !rests) {
+    // Straight to the visible canvas, without waiting for a frame.
+    for (const context of [visible, live]) onScreen(context, () => paint(context, current, target(), start));
+    sketched.samples = current.points.length;
   } else {
-    current.points = [current.points[0], current.points.at(-1)].slice(0, current.points.length);
     previewRequest ||= requestAnimationFrame(() => {
       previewRequest = 0;
-      present();
+      if (current) present(sketch());
     });
   }
 }
@@ -300,12 +398,14 @@ function finishCurrent() {
   const stroke = current;
   current = null;
   if (!stroke) return;
-  // A shape needs two corners; a tap with one draws nothing.
-  if (stroke.points.length >= (stroke.tool === "pen" ? 1 : 2)) {
+  if (draws(stroke)) {
+    if (stroke.tool === "number") stroke.number = nextNumber();
     strokes.push(stroke);
+    undo.push({ remove: [strokes.length - 1] });
+    redo = [];
     // A layer left behind by a gesture is traced again where the view is now.
     if (traced !== area) redraw();
-    else onScreen(finished, () => trace(finished, stroke));
+    else onScreen(finished, () => paint(finished, stroke, target()));
   }
   present();
 }
@@ -320,24 +420,25 @@ function issue(command) {
 async function sendDrawing(action) {
   const { width, height } = background.canvas;
   const drawing = new OffscreenCanvas(width, height).getContext("2d");
-  const target = { left: 0, top: 0, width, height };
-  for (const stroke of current ? [...strokes, current] : strokes) trace(drawing, stroke, 0, target);
+  const whole = { left: 0, top: 0, width, height, screen };
+  for (const stroke of current ? [...shown(), current] : shown()) paint(drawing, stroke, whole);
   const png = await drawing.canvas.convertToBlob();
   socket?.send(new Blob([Uint8Array.of(action), png]));
 }
 
 // ---- Pen input -------------------------------------------------------------
 
-let tool = "pen";
-let color = 0xe5484d;
+/** Takes the colour of the next point of the screen the pen touches, if it is wanted. */
+let sampler = null;
 
 const clamp = (value) => Math.min(Math.max(value, 0), 1);
 // Fingers never draw, so a resting palm is harmless.
 const isPen = (event) => event.pointerType !== "touch";
 
+// Rounded as the computer rounds them, so that both agree on whether two corners are the same.
 function toSample(event) {
   const [x, y] = onArea(onCanvas(event));
-  return [clamp(x), clamp(y), event.pressure];
+  return [clamp(x), clamp(y), event.pressure].map(Math.fround);
 }
 
 /** Whether the pointer is over the screen and not over the bars around it. */
@@ -345,31 +446,156 @@ function isOnScreen(event) {
   return onArea(onCanvas(event)).every((side) => side >= 0 && side <= 1);
 }
 
+/** The colour of the computer's screen at a sample. */
+function colorAt([x, y]) {
+  const { width, height } = background.canvas;
+  const [red, green, blue] = background.getImageData(
+    Math.min(Math.floor(x * width), width - 1),
+    Math.min(Math.floor(y * height), height - 1),
+    1,
+    1,
+  ).data;
+  return (red << 16) | (green << 8) | blue;
+}
+
+/** The strokes the pen touches between two samples, from bottom to top. */
+const crossed = (from, to) => shown().filter((stroke) => hits(stroke, from, to, screen));
+
+/** Hides the strokes under the eraser, which the computer removes when the pen lifts. */
+function erase(touched) {
+  for (const stroke of touched) {
+    pen.erased.add(stroke.id);
+    redraw(bounds(stroke, screen));
+  }
+}
+
+/** Erases all it crosses on the way to `event`, once the pen has moved from where it came down. */
+function sweep(event) {
+  const [x, y] = pen.contact;
+  pen.swept ||= Math.hypot(event.clientX - x, event.clientY - y) > TREMBLE_PX;
+  if (!pen.swept) return;
+  const to = toSample(event);
+  erase(crossed(pen.at, to));
+  pen.at = to;
+}
+
+/** The end of the shape from `a` to `b` as a square, a circle or at a multiple of 45°. */
+function constrained(tool, a, b) {
+  const [width, height] = screen;
+  const [ax, ay] = [a[0] * width, a[1] * height];
+  const [dx, dy] = [b[0] * width - ax, b[1] * height - ay];
+  let x, y;
+  if (EVEN_SHAPES.includes(tool)) {
+    const side = Math.max(Math.abs(dx), Math.abs(dy));
+    [x, y] = [dx < 0 ? -side : side, dy < 0 ? -side : side];
+  } else {
+    const angle = Math.floor((Math.atan2(dy, dx) * 4) / Math.PI + 0.5) * (Math.PI / 4);
+    const length = Math.hypot(dx, dy);
+    // A cosine of 90° is not quite zero, and would count as going off the side.
+    [x, y] = [Math.cos(angle), Math.sin(angle)].map((part) => (Math.abs(part) < 1e-9 ? 0 : part * length));
+  }
+  // What would leave the screen is shortened as a whole, so the shape stays constrained.
+  const room = (delta, from, size) => (delta > 0 ? (size - from) / delta : delta < 0 ? -from / delta : 1);
+  const fraction = Math.min(1, room(x, ax, width), room(y, ay, height));
+  return [clamp((ax + fraction * x) / width), clamp((ay + fraction * y) / height), b[2]].map(Math.fround);
+}
+
+/** Sends the end of the shape being dragged. */
+function reshape() {
+  const snapped = CONSTRAINABLE.includes(current.tool) && (pen.snapped || toolbar.constrain());
+  issue({ type: "points", points: [snapped ? constrained(current.tool, pen.start, pen.end) : pen.end] });
+}
+
+/** Moves the end of a shape, and watches for the pen holding it still. */
+function drag({ clientX, clientY }, sample) {
+  pen.end = sample;
+  const from = ([x, y]) => Math.hypot(clientX - x, clientY - y);
+  if (CONSTRAINABLE.includes(current.tool) && !toolbar.constrain()) {
+    const moved = pen.anchor ? from(pen.anchor) : Infinity;
+    if (moved > (pen.snapped ? HOLD_RELEASE_PX : TREMBLE_PX) || (!pen.timer && !pen.snapped)) {
+      clearTimeout(pen.timer);
+      pen.anchor = [clientX, clientY];
+      pen.snapped = false;
+      pen.timer = from(pen.contact) >= HOLD_ARM_PX ? setTimeout(snap, HOLD_MS) : 0;
+    }
+  }
+  reshape();
+}
+
+function snap() {
+  if (!pen || current?.id !== pen.id) return;
+  pen.snapped = true;
+  reshape();
+  toolbar.notify("Constrained", 700);
+}
+
 canvas.addEventListener("pointerdown", (event) => {
   if (!isPen(event) || !socket) return;
   dropTouches();
-  if (!isOnScreen(event)) return;
+  toolbar.dismiss();
+  // A second pen is ignored.
+  if (pen || !isOnScreen(event)) return;
+  const sample = toSample(event);
+  if (sampler) {
+    sampler(colorAt(sample));
+    sampler = null;
+    return;
+  }
   canvas.setPointerCapture(event.pointerId);
+  const style = toolbar.style();
+  if (style.tool === "eraser") {
+    pen = { pointer: event.pointerId, erased: new Set(), at: sample, contact: [event.clientX, event.clientY], swept: false };
+    // A tap takes only the stroke in front of those under it.
+    erase(crossed(sample, sample).slice(-1));
+    return;
+  }
+  const id = Math.floor(Math.random() * 2 ** 53);
+  pen = { pointer: event.pointerId, id, start: sample, end: sample, contact: [event.clientX, event.clientY] };
   send({ type: "hover", at: null });
-  issue({ type: "begin", tool, color });
-  issue({ type: "points", points: [toSample(event)] });
+  issue({ type: "begin", id, ...style });
+  issue({ type: "points", points: [sample] });
 });
 
 // `pointerrawupdate` skips the wait for the next frame, but only exists in secure contexts.
 const moveEvent = "onpointerrawupdate" in window ? "pointerrawupdate" : "pointermove";
 canvas.addEventListener(moveEvent, (event) => {
-  if (!isPen(event)) return;
-  if (current) {
-    const coalesced = event.getCoalescedEvents?.() ?? [];
-    issue({ type: "points", points: (coalesced.length ? coalesced : [event]).map(toSample) });
-  } else {
-    send({ type: "hover", at: isOnScreen(event) ? toSample(event).slice(0, 2) : null });
+  if (!isPen(event) || (pen && pen.pointer !== event.pointerId)) return;
+  const coalesced = event.getCoalescedEvents?.() ?? [];
+  const events = coalesced.length ? coalesced : [event];
+  if (pen && !pen.erased && current?.id === pen.id) {
+    if (isBrush(current.tool)) issue({ type: "points", points: events.map(toSample) });
+    else drag(event, toSample(events.at(-1)));
+    return;
   }
+  if (pen?.erased) events.forEach(sweep);
+  send({ type: "hover", at: isOnScreen(event) ? toSample(event).slice(0, 2) : null });
 });
+
+/** Forgets what the pen is doing. */
+function dropPen() {
+  clearTimeout(pen?.timer);
+  pen = null;
+}
+
+/** Finishes what the pen is doing, or takes it back if the contact was `cancelled`. */
+function liftPen(cancelled = false) {
+  if (!pen) return;
+  const { id, erased } = pen;
+  dropPen();
+  if (erased) {
+    if (cancelled) redraw();
+    else if (erased.size) issue({ type: "erase", ids: [...erased] });
+    return;
+  }
+  if (current?.id !== id) return;
+  issue({ type: cancelled ? "cancel" : "end" });
+  const last = strokes.at(-1);
+  if (last?.id === id) toolbar.used(last.color);
+}
 
 for (const type of ["pointerup", "pointercancel"]) {
   canvas.addEventListener(type, (event) => {
-    if (isPen(event) && current) issue({ type: "end" });
+    if (pen?.pointer === event.pointerId) liftPen(type === "pointercancel");
   });
 }
 canvas.addEventListener("pointerleave", (event) => {
@@ -470,75 +696,125 @@ canvas.addEventListener("wheel", (event) => {
 
 // ---- Toolbar ---------------------------------------------------------------
 
-/** Makes `buttons` mutually exclusive and calls `select` with the one pressed. */
-function choice(buttons, select) {
-  for (const button of buttons) {
-    button.addEventListener("click", () => {
-      for (const other of buttons) other.ariaPressed = String(other === button);
-      select(button);
+/** What the toolbar can ask for. */
+const actions = {
+  undo: () => issue({ type: "undo" }),
+  redo: () => issue({ type: "redo" }),
+  clear: () => issue({ type: "clear" }),
+  setVisible: (visible) => issue({ type: "visibility", visible }),
+  copy: () => sendDrawing(COPY),
+  resetZoom: showAll,
+  /** Gives `callback` the colour under the next contact of the pen; `null` gives up. */
+  sample: (callback) => (sampler = callback),
+};
+
+/** Wires the toolbar of the page to `actions` and holds its current choice. */
+function createToolbar(actions) {
+  let tool = "pen";
+  let color = 0xe5484d;
+  let noticeTimer = 0;
+
+  /** Makes `buttons` mutually exclusive and calls `select` with the one pressed. */
+  function choice(buttons, select) {
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        for (const other of buttons) other.ariaPressed = String(other === button);
+        select(button);
+      });
+    }
+  }
+
+  function notify(text, ms = NOTICE_MS) {
+    byId("notice").textContent = text;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => (byId("notice").textContent = ""), ms);
+  }
+
+  choice(document.querySelectorAll("[data-tool]"), (button) => (tool = button.dataset.tool));
+
+  const swatches = document.querySelectorAll("[data-color]");
+  for (const swatch of swatches) swatch.style.setProperty("--swatch", swatch.dataset.color);
+  choice(swatches, (button) => {
+    color = parseInt(button.dataset.color.slice(1), 16);
+    document.documentElement.style.setProperty("--ink", button.dataset.color);
+  });
+
+  for (const type of ["undo", "clear"]) {
+    byId(type).addEventListener("click", ({ currentTarget }) => {
+      if (currentTarget.ariaDisabled !== "true") actions[type]();
     });
   }
-}
-
-choice(document.querySelectorAll("[data-tool]"), (button) => (tool = button.dataset.tool));
-
-const swatches = document.querySelectorAll("[data-color]");
-for (const swatch of swatches) swatch.style.setProperty("--swatch", swatch.dataset.color);
-choice(swatches, (button) => {
-  color = parseInt(button.dataset.color.slice(1), 16);
-  document.documentElement.style.setProperty("--ink", button.dataset.color);
-});
-
-for (const type of ["undo", "clear"]) {
-  byId(type).addEventListener("click", ({ currentTarget }) => {
-    if (currentTarget.ariaDisabled !== "true") issue({ type });
+  byId("copy").addEventListener("click", actions.copy);
+  byId("hide").addEventListener("click", () => {
+    const visible = byId("hide").ariaPressed === "true";
+    actions.setVisible(visible);
+    if (visible) notify("Shown on computer");
   });
-}
-byId("copy").addEventListener("click", () => sendDrawing(COPY));
-byId("hide").addEventListener("click", () => {
-  issue({ type: "visibility", visible: !shownOnComputer });
-  if (shownOnComputer) notify("Shown on computer");
-});
-byId("zoom").addEventListener("click", showAll);
+  byId("zoom").addEventListener("click", actions.resetZoom);
 
-byId("fullscreen").hidden = !document.fullscreenEnabled;
-byId("fullscreen").addEventListener("click", () => {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else document.documentElement.requestFullscreen();
-});
-document.addEventListener("fullscreenchange", () => {
-  byId("fullscreen").ariaPressed = String(Boolean(document.fullscreenElement));
-});
+  byId("fullscreen").hidden = !document.fullscreenEnabled;
+  byId("fullscreen").addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+  });
+  document.addEventListener("fullscreenchange", () => {
+    byId("fullscreen").ariaPressed = String(Boolean(document.fullscreenElement));
+  });
 
-// Browsers without `focusgroup` need a script to make the toolbar a single tab stop.
-if (!("focusGroup" in HTMLElement.prototype)) {
-  const toolbar = byId("toolbar");
-  const buttons = [...toolbar.querySelectorAll("button:not([hidden])")];
-  const makeTabStop = (stop) => {
-    for (const button of buttons) button.tabIndex = button === stop ? 0 : -1;
+  // Browsers without `focusgroup` need a script to make the toolbar a single tab stop.
+  if (!("focusGroup" in HTMLElement.prototype)) {
+    const toolbar = byId("toolbar");
+    const buttons = [...toolbar.querySelectorAll("button:not([hidden])")];
+    const makeTabStop = (stop) => {
+      for (const button of buttons) button.tabIndex = button === stop ? 0 : -1;
+    };
+    makeTabStop(buttons[0]);
+    toolbar.addEventListener("focusin", ({ target }) => makeTabStop(target));
+    toolbar.addEventListener("keydown", (event) => {
+      const index = buttons.indexOf(event.target);
+      const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: -1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      buttons.at(next % buttons.length).focus();
+    });
+  }
+
+  return {
+    style: () => ({ tool, color, width: tool === "pen" ? 5 : 4, opacity: 1, fill: "outline" }),
+    constrain: () => false,
+    update({ canUndo, empty, visible, zoom, latency }) {
+      byId("undo").ariaDisabled = String(!canUndo);
+      byId("clear").ariaDisabled = String(empty);
+      byId("hide").ariaPressed = String(!visible);
+      // A notice would cover the label and may say the opposite of it.
+      if (!visible && byId("hidden-state").hidden) notify("");
+      byId("hidden-state").hidden = visible;
+      byId("zoom").hidden = zoom === 1;
+      byId("zoom").textContent = `${Math.round(zoom * 100)}%`;
+      byId("latency").textContent = latency === null ? "" : `${latency} ms`;
+    },
+    notify,
+    dismiss() {},
+    used() {},
   };
-  makeTabStop(buttons[0]);
-  toolbar.addEventListener("focusin", ({ target }) => makeTabStop(target));
-  toolbar.addEventListener("keydown", (event) => {
-    const index = buttons.indexOf(event.target);
-    const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: -1 }[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    buttons.at(next % buttons.length).focus();
-  });
 }
 
-let noticeTimer = 0;
-function notify(text) {
-  byId("notice").textContent = text;
-  clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => (byId("notice").textContent = ""), NOTICE_MS);
+const toolbar = createToolbar(actions);
+
+/** Tells the toolbar what it can do now. */
+function refresh() {
+  toolbar.update({
+    canUndo: undo.length > 0 || Boolean(current),
+    canRedo: redo.length > 0,
+    empty: !strokes.length && !current,
+    visible: shownOnComputer,
+    zoom: view.scale,
+    connected: Boolean(socket),
+    latency,
+  });
 }
 
 // ---- Connection ------------------------------------------------------------
-
-/** The socket that carries the drawing, or `null` while there is no connection. */
-let socket = null;
 
 function send(message) {
   socket?.send(JSON.stringify(message));
@@ -573,10 +849,10 @@ function connect() {
   /** The socket that brings the pictures, open only while something is shared. */
   let pictures = null;
 
-  /** Takes what the computer shares now: something of `size` points, or nothing if `null`. */
-  function share(size) {
-    apply({ type: "screen", screen: size });
-    if (size) {
+  /** Takes what the computer shares now: something of `command.screen` points, or nothing if `null`. */
+  function share(command) {
+    apply(command);
+    if (command.screen) {
       setState("ready");
       pictures ??= open("screen", showChange);
       return;
@@ -593,6 +869,8 @@ function connect() {
     session.abort();
     for (const opened of sockets) opened.close();
     socket = null;
+    latency = null;
+    refresh();
     if (code === INVALID_TOKEN) {
       setState("expired", "This code has expired", "Scan the one Inkpane shows on your computer now.");
     } else {
@@ -616,11 +894,11 @@ function connect() {
     switch (message.type) {
       case "ready": {
         socket = opened;
-        ({ strokes } = message);
+        ({ strokes, undo, redo } = message);
         current = null;
-        apply({ type: "end" });
+        dropPen();
         apply({ type: "visibility", visible: message.visible });
-        share(message.screen);
+        share({ type: "screen", screen: message.screen });
         // Frequent pings also keep the tablet's Wi-Fi radio out of power saving.
         const pings = setInterval(ping, PING_INTERVAL_MS);
         session.signal.addEventListener("abort", () => clearInterval(pings));
@@ -630,22 +908,26 @@ function connect() {
         roundTrips.push(performance.now() - message.sent);
         if (roundTrips.length > PING_HISTORY) roundTrips.shift();
         const median = roundTrips.toSorted((a, b) => a - b)[Math.floor(roundTrips.length / 2)];
-        byId("latency").textContent = `${Math.ceil(median)} ms`;
+        latency = Math.ceil(median);
+        refresh();
         break;
       }
       case "copied":
-        notify(message.ok ? "Copied to computer" : "Couldn't copy");
+        toolbar.notify(message.ok ? "Copied to computer" : "Couldn't copy");
         break;
       case "clear":
         // The computer may have received the start of this stroke after it cleared.
-        if (current) send(message);
+        if (pen && current?.id === pen.id) send({ type: "cancel" });
         apply(message);
         break;
+      case "share":
       case "screen":
-        // What was under the pen and the fingers is not there any more, so their gestures end.
-        if (current) issue({ type: "end" });
+        // What was under the pen and the fingers is not there any more, so their gestures end. A new
+        // size keeps what the pen did; something else drops it.
+        if (message.type === "screen") liftPen();
+        else dropPen();
         dropTouches();
-        share(message.screen);
+        share(message);
         break;
       default:
         apply(message);
@@ -660,10 +942,17 @@ async function showChange(opened, data) {
   // Sharing stopped while it was being decoded.
   if (opened.readyState !== WebSocket.OPEN) return;
   const { canvas: surface } = background;
-  if (surface.width !== width || surface.height !== height) Object.assign(surface, { width, height });
+  const resized = surface.width !== width || surface.height !== height;
+  if (resized) Object.assign(surface, { width, height });
   background.drawImage(change, left, top);
+  // Smoothing spreads a picture pixel over its neighbours, so a few more are drawn around the change.
+  const [perX, perY] = [screen[0] / width, screen[1] / height];
+  const box = resized ? null : [
+    (left - SMOOTHING_REACH) * perX, (top - SMOOTHING_REACH) * perY,
+    (left + change.width + SMOOTHING_REACH) * perX, (top + change.height + SMOOTHING_REACH) * perY,
+  ];
   change.close();
-  present();
+  present(box);
   opened.send("shown");
 }
 
