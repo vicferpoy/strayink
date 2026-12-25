@@ -27,7 +27,9 @@ it, or updates it. It also describes parts that are not built yet.
 
 | Path | What it holds |
 |---|---|
-| `src/main.rs` | Startup: pairing token, control window, overlay, server |
+| `src/main.rs` | Startup: one copy of the app, pairing token, control window, overlay, server |
+| `src/actions.rs` | What the person at the computer can do, each thing once |
+| `src/tray.rs` | The icon next to the clock, or in the menu bar, and its menu |
 | `src/ink.rs` | Drawing model (`Command`, `Stroke`, `Ink`) with its undo history |
 | `src/paint.rs` | What each stroke looks like, and how it is painted on the overlay |
 | `src/server.rs` | `Canvas`, the shared drawing, and the `/ink` and `/screen` WebSockets |
@@ -48,6 +50,11 @@ Rules that are easy to break:
 
 - **The logo has two drawings.** At 24 px or less use the small one (`mark-small.svg`, and the tiles made
   from it), above that `mark.svg`. See [assets/logo](assets/logo/README.md) before changing an icon.
+- **Everything the computer's controls do is an `Action`** in `src/actions.rs`. The window and the icon
+  next to the clock only run them, and follow what is shared through its watches, so that a change
+  made in one shows in the other.
+- **The window hides only if the icon is there to bring it back** (`Tray::host_shown`), and without
+  it closing the window quits. Only Quit ends the app, and it always ends the process.
 - **The computer owns the drawing.** Every change goes through `Canvas::apply`, which relays it to the
   other tablets under the same lock.
 - **`Ink::apply` in `src/ink.rs` and `apply` in `web/app.js` follow the same rules.** Change them
@@ -164,6 +171,8 @@ Don't add tests by default. Most changes need none.
 4. **Snapshots** (`snapshots`): a snapshot is stored with the drawing over the picture, answered and
    counted for the tablets that join, and a drawing of another size is refused. Erasing what was in it
    reaches the other tablets, keeps what was drawn meanwhile, and one Undo brings it back.
+5. **Stop sharing** (`stop_sharing`): tablets are told that nothing is shared, and the recorder has
+   nothing left to record.
 
 `src/snapshots/scroll.rs` has a unit test: the row always comes to rest within its ends.
 
@@ -208,6 +217,9 @@ CI has two independent workflows, and each one starts only when its files change
   region selector have only been checked headless.
   An overlay that moves to a display with another scale can be one pixel too large, because Rune
   sizes it before it moves it.
+- **In the background:** on Windows the icon was added, the window hid when a simulated tablet
+  joined and on a close request, a second launch brought it back, a stopped app used no CPU and Quit
+  ended the process. The icon's menu has not been clicked.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
 - **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it
   reached other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace

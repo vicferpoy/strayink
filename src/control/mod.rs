@@ -10,16 +10,18 @@ pub(crate) mod style;
 use std::time::Duration;
 
 use rune::{
-    App, AppHandle, AppSpec, Cx, El, Pixels, Titlebar, Transition, Tx, col, el, row, spacer,
+    App, AppHandle, AppSpec, CloseResponse, Cx, El, Pixels, Titlebar, Transition, Tray, Tx, col, el, row, spacer,
 };
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use xcap::image::RgbaImage;
 
+use crate::actions::{Action, Actions};
 use crate::server::Canvas;
 use crate::sharing::{Sharing, Status};
 use crate::snapshots::LineOverlay;
 use crate::source::{self, Choice, Source};
+use crate::{NAME, tray};
 use picker::Pickers;
 
 const SIZE: (f32, f32) = (940.0, 680.0);
@@ -44,6 +46,7 @@ pub struct Control {
     pub sharing: Sharing,
     /// The snapshots taken from tablets.
     pub line: LineOverlay,
+    pub actions: Actions,
 }
 
 /// What the window shows.
@@ -150,6 +153,13 @@ pub struct State {
     /// The key of the button whose text was just copied.
     copied: Option<&'static str>,
     copies: u64,
+    /// The icon next to the clock, if the system took it.
+    tray: Option<Tray>,
+    /// Whether the menu of the icon offers what there is while something is shared.
+    tray_sharing: Option<bool>,
+    /// Set once the window went away by itself for what is shared now, or the person brought it
+    /// back: it doesn't go away again.
+    retired: bool,
 }
 
 impl State {
@@ -189,7 +199,65 @@ impl State {
         };
         self.page = Page::Choose;
         self.mode = mode;
-        self.list();
+        // Nobody looks at thumbnails in a hidden window, and `show` takes new ones.
+        if self.handle.is_visible() {
+            self.list();
+        }
+    }
+
+    /// Goes to the chooser, to share something else.
+    pub fn change(&mut self) {
+        let mode = match &self.status {
+            Status::Sharing(shared) => Mode::of(shared.source),
+            Status::Idle | Status::Lost(_) => self.mode,
+        };
+        self.choose(mode);
+    }
+
+    /// Brings the window back, to stay.
+    pub fn show(&mut self) {
+        self.retired = true;
+        if self.page == Page::Choose {
+            self.list();
+        }
+        self.handle.open();
+    }
+
+    /// Whether there is a sure way to bring a hidden window back.
+    fn has_tray(&self) -> bool {
+        self.tray.as_ref().is_some_and(|tray| tray.host_shown() == Some(true))
+    }
+
+    /// Takes the window off the screen. Without the icon next to the clock it couldn't be reached
+    /// again, so the app quits instead.
+    fn close(&mut self) {
+        match self.has_tray() {
+            true => self.handle.hide(),
+            false => self.control.actions.run(Action::Quit),
+        }
+    }
+
+    fn add_tray(&mut self) {
+        match tray::new(self.control.actions.clone()) {
+            Ok(tray) => self.tray = Some(tray),
+            Err(error) => eprintln!("no icon next to the clock: {error}"),
+        }
+        self.sync_tray();
+    }
+
+    fn sync_tray(&mut self) {
+        let sharing = self.status.area().is_some();
+        let Some(tray) = &self.tray else { return };
+        if self.tray_sharing != Some(sharing) {
+            tray.set_menu(tray::menu(sharing));
+            self.tray_sharing = Some(sharing);
+        }
+    }
+
+    pub fn repaint_tray(&self) {
+        if let Some(Err(error)) = self.tray.as_ref().map(|tray| tray.set_icon(tray::icon())) {
+            eprintln!("could not repaint the icon next to the clock: {error}");
+        }
     }
 
     fn share(&mut self, source: Source, title: String, detail: String, preview: Option<Pixels>) {
@@ -199,6 +267,8 @@ impl State {
             self.pair(false);
             self.page = Page::Session;
             self.status = self.control.sharing.status().borrow().clone();
+            self.retired = false;
+            self.sync_tray();
         } else {
             // It went away since it was listed.
             self.list();
@@ -206,8 +276,13 @@ impl State {
     }
 
     fn stop(&mut self) {
-        self.control.sharing.stop();
+        self.control.actions.run(Action::StopSharing);
         self.status = Status::Idle;
+        self.stopped();
+    }
+
+    /// Goes back to the chooser once nothing is shared.
+    fn stopped(&mut self) {
         self.preview = None;
         self.lost = None;
         self.pair(false);
@@ -276,19 +351,35 @@ impl State {
         if connected > self.connected {
             self.pair(false);
         }
+        let joined = connected > 0 && self.connected == 0;
         (self.connected, self.hidden, self.inked, self.snapshots) = (connected, hidden, inked, snapshots);
 
         let status = self.control.sharing.status().borrow().clone();
         let area = |status: &Status| status.area().map(|area| area.size());
         let lost = matches!(status, Status::Lost(_)) && !matches!(self.status, Status::Lost(_));
-        let changed = touched || lost || area(&status) != area(&self.status);
+        // Something else than this window stopped it.
+        let stopped = matches!(status, Status::Idle) && !matches!(self.status, Status::Idle);
+        let shared = status.area().is_some() && self.status.area().is_none();
+        let changed = touched || lost || stopped || area(&status) != area(&self.status);
         if let (true, Status::Lost(title)) = (lost, &status) {
             self.lost = Some(title.clone());
             self.preview = None;
         }
         self.status = status;
+        if stopped {
+            self.stopped();
+        }
         if lost {
             self.choose(self.mode);
+            // Say why, without taking the keyboard from whoever is working.
+            self.handle.show();
+            self.list();
+        }
+        self.sync_tray();
+        // Once a tablet draws, the window has nothing left to do.
+        if (joined || shared) && connected > 0 && self.status.area().is_some() && !self.retired && self.has_tray() {
+            self.retired = true;
+            self.handle.hide();
         }
         changed
     }
@@ -303,6 +394,15 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         sharing.set_displays(displays.to_vec());
         line.set_displays(displays);
     };
+    let app = app
+        .on_close_request(|state, _| {
+            state.close();
+            CloseResponse::Defer
+        })
+        .on_reopen(|state, _, _| {
+            state.show();
+            true
+        });
     app.on_displays(follow).init(move || State {
         control,
         handle,
@@ -323,6 +423,9 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         usb: false,
         copied: None,
         copies: 0,
+        tray: None,
+        tray_sharing: None,
+        retired: false,
     })
 }
 
@@ -331,7 +434,10 @@ pub fn app() -> App<State> {
         fonts: &[style::FONT],
         // The overlays inherit these. The mono slot too, so that nothing brings a second family.
         families: (style::FAMILY, style::FAMILY),
-        setup: Some(|state: &mut State, waker| {
+        setup: Some(|state: &mut State, _| {
+            // Only once the event loop runs can the icon be added.
+            state.add_tray();
+            let window = state.handle.clone();
             let mut tablets = state.control.tablets.clone();
             let mut status = state.control.sharing.status();
             let mut visibility = state.control.canvas.visibility();
@@ -349,16 +455,18 @@ pub fn app() -> App<State> {
                     if changed.is_err() {
                         break;
                     }
-                    waker();
+                    // Unlike a waker and a poll, this also runs while the window is hidden.
+                    window.update_if(|state, tx| state.update(tx));
                 }
             });
             state.list();
         }),
-        poll: Some(|state: &mut State, _, tx: &mut Tx| state.update(tx)),
         min_size: Some(MIN_SIZE),
-        ..AppSpec::without_init("Inkpane", SIZE, view)
+        ..AppSpec::without_init(NAME, SIZE, view)
     };
     App::new(spec)
+        // Closing the window leaves the app running, next to the clock.
+        .keep_running()
         // The header is the title bar, with a close button of its own.
         .titlebar(Titlebar::new(HEADER).controls(false))
         // It has thumbnails of everything there is to share, which a shared display would show.
@@ -411,7 +519,7 @@ fn header(state: &State) -> El {
         .child(
             style::icon_button("close", "Close window", &style::CLOSE, 21.0)
                 .help("Close window")
-                .on_press(|_: &mut State, tx: &mut Tx| tx.close_window()),
+                .on_press(|state: &mut State| state.close()),
         )
 }
 

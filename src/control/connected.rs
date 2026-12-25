@@ -4,23 +4,23 @@ use rune::{El, col, el, row};
 
 use super::State;
 use super::style::{self, Weight};
+use crate::actions::Action;
 
 pub fn view(state: &State) -> El {
     let ink_color = if state.hidden { style::HIDDEN_INK } else { style::PAPER };
     let ink = setting("ink", "Ink on computer", !state.hidden, ink_color).on_press(|state: &mut State| {
         // Set here too, so that the switch moves with this press and not when the canvas answers.
         state.hidden = !state.hidden;
-        state.control.canvas.set_visible(!state.hidden);
+        state.control.actions.run(Action::ToggleInk);
     });
     let outline = setting("outline", "Outline on screen", state.control.sharing.outline(), style::PAPER)
         .on_press(|state: &mut State| {
-            let sharing = &state.control.sharing;
-            sharing.set_outline(!sharing.outline());
+            state.control.actions.run(Action::ToggleOutline);
         });
 
     let clear = style::button("clear", "Clear ink", "Clear ink", Some((&style::ERASE, 18.0)), Weight::Control);
     let clear = match state.inked {
-        true => clear.on_press(|state: &mut State| state.control.canvas.clear()),
+        true => clear.on_press(|state: &mut State| state.control.actions.run(Action::ClearInk)),
         false => clear.disabled(true).opacity(0.36),
     };
     let add = style::button("add", "Connect another device", "Add device", None, Weight::Control)

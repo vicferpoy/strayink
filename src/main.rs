@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+mod actions;
 mod control;
 #[cfg(test)]
 mod flows;
@@ -13,6 +14,7 @@ mod server;
 mod sharing;
 mod snapshots;
 mod source;
+mod tray;
 
 use std::error::Error;
 use std::net::{Ipv4Addr, TcpListener};
@@ -21,6 +23,7 @@ use std::sync::Arc;
 use rune::{Cx, El, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, WindowSpec};
 use tokio::sync::watch;
 
+use actions::Actions;
 use control::Control;
 use ink::Ink;
 use paint::Layers;
@@ -28,6 +31,11 @@ use screen::Screen;
 use server::{Canvas, PORT, Session};
 use sharing::Sharing;
 use snapshots::{LineOverlay, Snapshots};
+
+/// The app's name, which is about to change.
+pub const NAME: &str = "Inkpane";
+/// Names the one running copy to the system.
+pub const INSTANCE: &str = "app.inkpane";
 
 fn overlay_view(layers: &Layers, _: &mut Cx<Layers>) -> El {
     layers.view()
@@ -40,6 +48,10 @@ fn new_token() -> Result<Arc<str>, getrandom::Error> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    // A second launch brings the window of the first one back.
+    if !rune::single_instance(INSTANCE) {
+        return Ok(());
+    }
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT))
         .map_err(|error| format!("port {PORT} is not available: {error}"))?;
     let token = new_token()?;
@@ -83,6 +95,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let sharing = Sharing::new(runtime.clone(), canvas.clone(), overlay.clone(), displays.to_vec());
         let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), sharing.status());
         let line = LineOverlay::new(&mut app, displays, runtime.clone(), snapshots.clone());
+        let actions = Actions { canvas: canvas.clone(), sharing: sharing.clone(), window: app.handle() };
         let control = Control {
             url,
             usb_url,
@@ -92,10 +105,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             runtime: runtime.clone(),
             sharing,
             line,
+            actions,
         };
         let app = control::install(app, control);
         runtime.spawn(server::serve(listener, Session { token, canvas, screen, snapshots, tablets }));
         [WindowSpec::from_app("control", app)]
     });
+    // Threads may still be waiting on the runtime, and quitting doesn't wait for them.
+    server.shutdown_background();
     Ok(())
 }

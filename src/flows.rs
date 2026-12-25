@@ -15,7 +15,9 @@ use crate::ink::Ink;
 use crate::paint::Layers;
 use crate::screen::{Picture, Screen};
 use crate::server::{self, Canvas, Session};
+use crate::sharing::{Sharing, Status};
 use crate::snapshots::Snapshots;
+use crate::source::{Area, Rect};
 
 const TOKEN: &str = "current";
 const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -202,6 +204,23 @@ fn shared_drawing() {
     // Hiding the drawing on the computer is shared too, with tablets that join later as well.
     change(&mut author, &mut viewer, json!({ "type": "visibility", "visible": false }));
     assert_eq!(computer.connect("ink", TOKEN).receive()["visible"], false);
+}
+
+#[test]
+fn stop_sharing() {
+    let computer = Computer::start();
+    let rect = Rect { x: 0, y: 0, width: 100, height: 100 };
+    let area = Area { display: 0, origin: (0, 0), rect, scale: 1.0, whole: true };
+    let sharing = Sharing::showing(computer.canvas.clone(), area);
+    let (mut tablet, _) = computer.join();
+
+    sharing.stop();
+    assert_eq!(tablet.receive(), json!({ "type": "screen", "screen": null }));
+    // What the recorder follows: with no area it stops, and no picture goes out.
+    assert!(matches!(*sharing.status().borrow(), Status::Idle));
+    assert_eq!(computer.connect("ink", TOKEN).receive()["screen"], Value::Null);
+    sharing.stop();
+    assert_eq!(tablet.receive()["type"], "end", "only the newcomer's arrival");
 }
 
 #[test]

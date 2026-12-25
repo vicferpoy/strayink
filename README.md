@@ -31,6 +31,10 @@ computer's screen live to draw on.
   what is in it from the drawing. Undo brings that back, and if the snapshot fails the drawing stays.
   Snapshots hang on a clothesline at the top of the main display, which the Snapshots button at the
   top of the app's window opens and closes.
+- The app lives in the background. Once a tablet draws, its window goes away and an icon stays next
+  to the clock (in the menu bar on macOS), with a menu to open the window, change or stop what is
+  shared, and quit. Closing the window doesn't quit, and only one copy runs: opening the app again
+  brings the window back.
 
 Early prototype: it has only been run on Windows.
 

@@ -95,6 +95,16 @@ impl Sharing {
         sharing
     }
 
+    /// Shares `area` of nothing real, with no overlay to place.
+    #[cfg(test)]
+    pub fn showing(canvas: Canvas, area: Area) -> Self {
+        let source = Source::Display(area.display);
+        let shared = Shared { source, title: String::new(), detail: String::new(), area };
+        let status = watch::Sender::new(Status::Sharing(shared));
+        let screens = Arc::new(Mutex::new(Screens { displays: Vec::new(), outline: true, starts: 1 }));
+        Self { status, screens, canvas, overlay: OverlayHandle::disconnected() }
+    }
+
     pub fn status(&self) -> watch::Receiver<Status> {
         self.status.subscribe()
     }
