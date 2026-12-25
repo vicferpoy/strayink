@@ -30,6 +30,7 @@ it, or updates it. It also describes parts that are not built yet.
 | `src/main.rs` | Startup: one copy of the app, pairing token, control window, overlay, server |
 | `src/actions.rs` | What the person at the computer can do, each thing once |
 | `src/tray.rs` | The icon next to the clock, or in the menu bar, and its menu |
+| `src/failure.rs` | The message shown when the app can't start or has to close |
 | `src/ink.rs` | Drawing model (`Command`, `Stroke`, `Ink`) with its undo history |
 | `src/paint.rs` | What each stroke looks like, and how it is painted on the overlay |
 | `src/server.rs` | `Canvas`, the shared drawing, and the `/ink` and `/screen` WebSockets |
@@ -66,6 +67,9 @@ Rules that are easy to break:
   the keyboard, and captures leave its overlay out.
 - **The page needs `/icons.js`**, which only the server has: it makes it from `assets/icons`. See
   [assets/icons](assets/icons/README.md) before serving `web/` some other way.
+- **A release build has no console,** so what is printed there is lost. Show a failure that the person
+  has to know about in the interface. `run` in `src/main.rs` returns what ends the app, and
+  `src/failure.rs` shows it in a message.
 - **The computer owns the drawing.** Every change goes through `Canvas::apply`, which relays it to the
   other tablets under the same lock.
 - **`Ink::apply` in `src/ink.rs` and `apply` in `web/app.js` follow the same rules.** Change them
