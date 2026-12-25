@@ -35,10 +35,9 @@ computer's screen live to draw on.
   The outline has its own switch.
 - While a tablet is connected, the app's window can also hide the drawing, clear it and stop sharing.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
-- The snapshot button keeps such a screenshot on the computer and, once the computer has it, removes
-  what is in it from the drawing. Undo brings that back, and if the snapshot fails the drawing stays.
-  Snapshots hang on a clothesline at the top of the main display, which the Snapshots button at the
-  top of the app's window opens and closes.
+- The snapshot button keeps such a screenshot on the computer. Neither button changes the drawing, so
+  several can show it step by step. Snapshots hang on a clothesline at the top of the main display,
+  which the Snapshots button at the top of the app's window opens and closes.
 
 Early prototype: it has only been run on Windows.
 
