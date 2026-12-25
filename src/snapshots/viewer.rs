@@ -81,6 +81,8 @@ pub enum Event {
     Close { keys: bool },
     /// It is over its print again.
     Landed,
+    /// Its picture is being dragged somewhere else.
+    Dragged,
     /// The person went elsewhere.
     Left,
 }
@@ -511,7 +513,15 @@ fn picture(viewer: &Viewer, scene: &Scene, plane: &Plane) -> Option<El> {
     });
     Some(match viewer.actual {
         true => frame.cursor(rune::Cursor::Grab).on_drag(|viewer: &mut Viewer, drag, _: &mut Tx| viewer.pan_by(drag)),
-        false => frame.drag_out(move |_: &Viewer| Some(drag_item(&shot))).drag_threshold(4.0),
+        false => {
+            let tell = viewer.tell.clone();
+            frame
+                .drag_out(move |_: &Viewer| {
+                    tell(Event::Dragged);
+                    Some(drag_item(&shot))
+                })
+                .drag_threshold(4.0)
+        }
     })
 }
 

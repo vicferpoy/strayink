@@ -110,6 +110,11 @@ impl Snapshots {
         self.changed.send_replace(());
     }
 
+    /// Drops what the last removal took away, for good.
+    pub fn forget_removed(&self) {
+        self.lock().removed = Vec::new();
+    }
+
     /// Brings back what the last removal took, among the ones taken since. Returns their ids.
     pub fn undo(&self) -> Vec<u64> {
         let mut inner = self.lock();

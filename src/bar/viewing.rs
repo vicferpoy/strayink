@@ -114,6 +114,8 @@ impl Bar {
                 }
             }
             Event::Landed => self.land(),
+            // The drag is the system's from here, and there is no way back to the print to show.
+            Event::Dragged => self.drop_viewer(),
             Event::Left => {
                 self.drop_viewer();
                 self.handle.take_back();

@@ -248,8 +248,10 @@ impl Clothesline {
         self.rope.set_down(false);
     }
 
-    /// Drops everything that was only needed while it showed.
+    /// Drops everything that was only needed while it showed, and what was removed from it: Undo is
+    /// only offered while it is out.
     pub fn put_away(&mut self) {
+        self.snapshots.forget_removed();
         self.out = false;
         self.done = None;
         (self.viewing, self.away, self.full) = (None, None, None);
@@ -807,14 +809,20 @@ impl Clothesline {
         match event.key {
             Key::Escape if self.confirming => self.confirming = false,
             Key::Escape => self.close(),
-            Key::Enter if self.confirming => self.clear(),
+            // Cancel is the one that is highlighted.
+            Key::Enter if self.confirming => self.confirming = false,
+            // Asked for with the keyboard, it takes the same keys again.
+            Key::Delete if event.mods.shift && !repeat => match self.confirming {
+                true => self.clear(),
+                false => self.ask(true),
+            },
             _ if self.confirming => {}
             Key::Enter => return self.cursor,
             Key::Left => self.walk(-1),
             Key::Right => self.walk(1),
             Key::Home => self.walk(isize::MIN),
             Key::End => self.walk(isize::MAX),
-            Key::Delete if !repeat => {
+            Key::Delete if !repeat && !event.mods.shift => {
                 if let Some(id) = self.cursor {
                     self.remove(id);
                 }
