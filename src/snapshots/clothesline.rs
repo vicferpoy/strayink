@@ -654,10 +654,12 @@ impl Clothesline {
         });
     }
 
-    /// What dragging a print or the picture in the viewer carries.
+    /// What dragging a print or the picture in the viewer carries: the picture, and a file of it for
+    /// what takes only files, such as a folder. The file is written if it is dropped there.
     pub fn drag_item(&self, id: u64) -> Option<DragItem> {
-        let shot = self.shots.iter().find(|shot| shot.id == id)?;
-        Some(DragItem::new().png(shot.png.to_vec()))
+        let shot = self.shots.iter().find(|shot| shot.id == id)?.clone();
+        let item = DragItem::new().png(shot.png.to_vec());
+        Some(item.promise_bytes(file_name(&shot), move || Ok(shot.png.to_vec())))
     }
 
     pub fn key<S: BorrowMut<Clothesline> + 'static>(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
