@@ -17,6 +17,7 @@ while read -r file; do
     src/snapshots/store.rs) filters+=(flows::snapshots) ;;
     src/snapshots/scroll.rs) filters+=(snapshots::scroll) ;;
     src/sharing.rs) filters+=(flows::stop_sharing) ;;
+    src/bar/motion.rs) filters+=(bar::motion) ;;
     Cargo.toml | Cargo.lock | build.rs | rust-toolchain.toml | scripts/test-changed.sh | .github/workflows/test.yml)
       filters+=(::) ;; # Matches every test.
   esac

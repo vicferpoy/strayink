@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod actions;
+mod bar;
 mod control;
 #[cfg(test)]
 mod flows;
@@ -95,7 +96,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         let sharing = Sharing::new(runtime.clone(), canvas.clone(), overlay.clone(), displays.to_vec());
         let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), sharing.status());
         let line = LineOverlay::new(&mut app, displays, runtime.clone(), snapshots.clone());
-        let actions = Actions { canvas: canvas.clone(), sharing: sharing.clone(), window: app.handle() };
+        let window = app.handle();
+        let actions = Actions { canvas: canvas.clone(), sharing: sharing.clone(), window, line: line.clone() };
+        bar::install(&mut app, &runtime, actions.clone(), tablets.subscribe(), snapshots.clone());
         let control = Control {
             url,
             usb_url,

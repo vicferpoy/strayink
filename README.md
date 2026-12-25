@@ -24,13 +24,17 @@ computer's screen live to draw on.
   see the whole screen again. With a mouse or trackpad, hold `Ctrl` and use the wheel.
 - The drawing lives on the computer. Every tablet shows the same one, and undoing, redoing or
   clearing it anywhere does so everywhere. Undo also brings back a cleared drawing.
+- Once a tablet draws, a small bar shows at the top of what is shared, and stays out of captures.
+  Unfold it to hide the drawing or the outline, clear the drawing, open the snapshots, share something
+  else or stop. Drag it by its mark, its grip or any blank part. Hidden, it comes back from the icon
+  next to the clock.
 - The eye button hides the drawing on the computer. Tablets keep showing it, and can go on drawing.
-  The outline has its own switch, and the app's window says that the drawing is hidden.
+  The outline has its own switch, and the app says that the drawing is hidden.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
 - The snapshot button keeps such a screenshot on the computer and, once the computer has it, removes
   what is in it from the drawing. Undo brings that back, and if the snapshot fails the drawing stays.
-  Snapshots hang on a clothesline at the top of the main display, which the Snapshots button at the
-  top of the app's window opens and closes.
+  Snapshots hang on a clothesline at the top of the main display, which the Snapshots button of the
+  bar or of the app's window opens and closes.
 - The app lives in the background. Once a tablet draws, its window goes away and an icon stays next
   to the clock (in the menu bar on macOS), with a menu to open the window, change or stop what is
   shared, and quit. Closing the window doesn't quit, and only one copy runs: opening the app again

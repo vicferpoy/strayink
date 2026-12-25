@@ -9,6 +9,7 @@ on:
       - src/server.rs
       - src/source.rs
       - src/sharing.rs
+      - src/bar/motion.rs
       - src/flows.rs
       - src/snapshots/scroll.rs
       - src/snapshots/store.rs

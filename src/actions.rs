@@ -1,5 +1,5 @@
-//! Everything the person at the computer can do, each thing once. The control window and the icon
-//! next to the clock only call these.
+//! Everything the person at the computer can do, each thing once. The control window, the bar and
+//! the icon next to the clock only call these.
 
 use std::time::Duration;
 
@@ -7,7 +7,8 @@ use rune::AppHandle;
 
 use crate::control::State;
 use crate::server::Canvas;
-use crate::sharing::Sharing;
+use crate::sharing::{BarMode, Sharing};
+use crate::snapshots::LineOverlay;
 
 /// How long the app has to quit by itself before the process is ended.
 const QUIT_GRACE: Duration = Duration::from_secs(3);
@@ -21,6 +22,12 @@ pub enum Action {
     StopSharing,
     /// Opens the window to share something else.
     ChangeSource,
+    /// Opens or closes the snapshots.
+    Snapshots,
+    /// Shows the code to connect a device with.
+    Connect,
+    ShowBar,
+    HideBar,
     /// Brings the window back.
     Open,
     Quit,
@@ -31,6 +38,7 @@ pub struct Actions {
     pub canvas: Canvas,
     pub sharing: Sharing,
     pub window: AppHandle<State>,
+    pub line: LineOverlay,
 }
 
 impl Actions {
@@ -47,6 +55,13 @@ impl Actions {
                 state.change();
                 state.show();
             }),
+            Action::Snapshots => self.line.toggle(),
+            Action::Connect => self.window.update(|state, _| {
+                state.pair(true);
+                state.show();
+            }),
+            Action::ShowBar => self.sharing.set_bar(BarMode::Shown),
+            Action::HideBar => self.sharing.set_bar(BarMode::Hidden),
             Action::Open => self.window.update(|state, _| state.show()),
             Action::Quit => {
                 // Quitting always ends the process, whatever a window or a thread is doing.

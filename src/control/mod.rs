@@ -18,7 +18,7 @@ use xcap::image::RgbaImage;
 
 use crate::actions::{Action, Actions};
 use crate::server::Canvas;
-use crate::sharing::{Sharing, Status};
+use crate::sharing::{BarMode, OnScreen, Sharing, Status};
 use crate::snapshots::LineOverlay;
 use crate::source::{self, Choice, Source};
 use crate::{NAME, tray};
@@ -146,6 +146,8 @@ pub struct State {
     hidden: bool,
     /// Whether there is anything drawn.
     inked: bool,
+    /// What shows over what is shared.
+    on_screen: OnScreen,
     /// Show how to connect a tablet although one is connected.
     adding: bool,
     /// Show how to connect over USB in place of the QR code.
@@ -155,8 +157,8 @@ pub struct State {
     copies: u64,
     /// The icon next to the clock, if the system took it.
     tray: Option<Tray>,
-    /// Whether the menu of the icon offers what there is while something is shared.
-    tray_sharing: Option<bool>,
+    /// What the menu of the icon was last made for: the bar, while something is shared.
+    tray_menu: Option<Option<BarMode>>,
     /// Set once the window went away by itself for what is shared now, or the person brought it
     /// back: it doesn't go away again.
     retired: bool,
@@ -221,6 +223,10 @@ impl State {
             self.list();
         }
         self.handle.open();
+        // Without the icon, this window is the only way to get a hidden bar back.
+        if !self.has_tray() && self.control.sharing.on_screen().borrow().bar == BarMode::Hidden {
+            self.control.actions.run(Action::ShowBar);
+        }
     }
 
     /// Whether there is a sure way to bring a hidden window back.
@@ -246,11 +252,11 @@ impl State {
     }
 
     fn sync_tray(&mut self) {
-        let sharing = self.status.area().is_some();
+        let bar = self.status.area().map(|_| self.on_screen.bar);
         let Some(tray) = &self.tray else { return };
-        if self.tray_sharing != Some(sharing) {
-            tray.set_menu(tray::menu(sharing));
-            self.tray_sharing = Some(sharing);
+        if self.tray_menu != Some(bar) {
+            tray.set_menu(tray::menu(bar));
+            self.tray_menu = Some(bar);
         }
     }
 
@@ -290,7 +296,7 @@ impl State {
     }
 
     /// Shows how to connect a tablet, or goes back to the controls.
-    fn pair(&mut self, adding: bool) {
+    pub(crate) fn pair(&mut self, adding: bool) {
         self.adding = adding;
         self.usb = false;
         self.copied = None;
@@ -340,7 +346,9 @@ impl State {
         let hidden = !*self.control.canvas.visibility().borrow();
         let inked = *self.control.canvas.inked().borrow();
         let snapshots = self.control.line.snapshots.kept().len();
-        let touched = connected != self.connected
+        let on_screen = *self.control.sharing.on_screen().borrow();
+        let touched = on_screen != self.on_screen
+            || connected != self.connected
             || hidden != self.hidden
             || inked != self.inked
             || snapshots != self.snapshots;
@@ -353,6 +361,7 @@ impl State {
         }
         let joined = connected > 0 && self.connected == 0;
         (self.connected, self.hidden, self.inked, self.snapshots) = (connected, hidden, inked, snapshots);
+        self.on_screen = on_screen;
 
         let status = self.control.sharing.status().borrow().clone();
         let area = |status: &Status| status.area().map(|area| area.size());
@@ -419,12 +428,13 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         snapshots: 0,
         hidden: false,
         inked: false,
+        on_screen: OnScreen { outline: true, bar: BarMode::Waiting },
         adding: false,
         usb: false,
         copied: None,
         copies: 0,
         tray: None,
-        tray_sharing: None,
+        tray_menu: None,
         retired: false,
     })
 }
@@ -443,6 +453,7 @@ pub fn app() -> App<State> {
             let mut visibility = state.control.canvas.visibility();
             let mut inked = state.control.canvas.inked();
             let mut snapshots = state.control.line.snapshots.changes();
+            let mut on_screen = state.control.sharing.on_screen();
             state.control.runtime.spawn(async move {
                 loop {
                     let changed = tokio::select! {
@@ -451,6 +462,7 @@ pub fn app() -> App<State> {
                         changed = visibility.changed() => changed,
                         changed = inked.changed() => changed,
                         changed = snapshots.changed() => changed,
+                        changed = on_screen.changed() => changed,
                     };
                     if changed.is_err() {
                         break;
@@ -533,7 +545,7 @@ fn snapshots(state: &State) -> El {
         .hover_fill(style::paint(style::HOVER))
         .child(style::glyph(&style::SNAPSHOTS, 21.0, style::PAPER))
         .children((count > 0).then(|| style::label(count.to_string(), style::SMALL, style::PAPER)))
-        .on_press(|state: &mut State, _: &mut Tx| state.control.line.toggle())
+        .on_press(|state: &mut State| state.control.actions.run(Action::Snapshots))
 }
 
 /// Whether tablets are connected, and the way to connect one.

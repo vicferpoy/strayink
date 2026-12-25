@@ -6,6 +6,7 @@ use rune::{Tray, TrayError, TrayEvent, TrayIcon, TrayItem, TraySpec};
 use rune_svg::{SvgOptions, render_svg_rgba};
 
 use crate::actions::{Action, Actions};
+use crate::sharing::BarMode;
 use crate::{INSTANCE, NAME};
 
 /// The sizes Windows asks for at the usual scales, and the two of the macOS menu bar. Up to 24 px
@@ -32,22 +33,28 @@ pub fn new(actions: Actions) -> Result<Tray, TrayError> {
     })
 }
 
-const ITEMS: [(Action, &str); 4] = [
+const ITEMS: [(Action, &str); 6] = [
     (Action::Open, "open"),
+    (Action::ShowBar, "show-bar"),
+    (Action::HideBar, "hide-bar"),
     (Action::ChangeSource, "change"),
     (Action::StopSharing, "stop"),
     (Action::Quit, "quit"),
 ];
 
-/// The menu, which has more to offer while something is shared.
-pub fn menu(sharing: bool) -> Vec<TrayItem> {
+/// The menu, which has more to offer while something is shared: `bar` says how its bar is then.
+pub fn menu(bar: Option<BarMode>) -> Vec<TrayItem> {
     let item = |action: Action, label: String| {
         let (_, id) = ITEMS.iter().find(|(other, _)| *other == action).expect("every entry is listed");
         TrayItem::Action { id: (*id).to_owned(), label, enabled: true }
     };
     let mut menu = vec![item(Action::Open, format!("Open {NAME}"))];
-    if sharing {
+    if let Some(bar) = bar {
         menu.extend([
+            match bar {
+                BarMode::Shown => item(Action::HideBar, "Hide bar".to_owned()),
+                BarMode::Waiting | BarMode::Hidden => item(Action::ShowBar, "Show bar".to_owned()),
+            },
             item(Action::ChangeSource, "Change what you share".to_owned()),
             item(Action::StopSharing, "Stop sharing".to_owned()),
         ]);

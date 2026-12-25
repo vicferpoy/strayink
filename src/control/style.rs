@@ -83,6 +83,15 @@ icons! {
     HIDDEN => r#"<path d="m3 3 18 18M9 5q8-2 13 7l-3 4M6 7l-4 5q6 9 14 6m-7-9a4 4 0 0 0 6 6"/>"#,
     TABLET_WAITING => r#"<path d="M2 12V7Q2 4 5 4H13M22 12V17Q22 20 19 20H11M17 4H19Q22 4 22 7V8M7 20H5Q2 20 2 17V16"/>"#,
     TABLET_CONNECTED => r#"<rect x="2" y="4" width="20" height="16" rx="3"/><path d="M5.5 14Q10 7 11 11T18.5 9" stroke-width="2.1"/>"#,
+    INK_SHOWN => r#"<path d="M2 7q0-3 3-3h14q3 0 3 3v10q0 3-3 3H5q-3 0-3-3ZM5 12q7-10 14 0-7 10-14 0ZM13.6 12a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 1 1 3.2 0"/>"#,
+    INK_HIDDEN => r#"<path d="M3 2l18 20M9 4h10q3 0 3 3v9M2 8v9q0 3 3 3h10M6 11l-1 1q4 6 9 4m-3-8q4-1 8 4l-1 1"/>"#,
+    AREA => r#"<path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/>"#,
+    SCREEN => r#"<path d="M2 4h20v13H2zM12 17v4M7 21h10"/>"#,
+    WINDOW => r#"<path d="M3 4h18v16H3zM3 9h18M7 6.5h.2"/>"#,
+    SWAP => r#"<path d="M4 8h16l-4-4M20 16H4l4 4"/>"#,
+    GRIP => r#"<path stroke-width="3" d="M9 6v.4M9 12v.4M9 18v.4M15 6v.4M15 12v.4M15 18v.4"/>"#,
+    AWAY => r#"<path stroke-width="2.2" d="M5 12h14"/>"#,
+    CHEVRON => r#"<path d="M5 9l7 7 7-7"/>"#,
 }
 
 pub fn glyph(symbol: &'static Icon, size: f32, color: u32) -> El {

@@ -50,10 +50,35 @@ impl Status {
     }
 }
 
+/// Whether the bar on the computer is up over what is shared.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BarMode {
+    /// No device has connected since sharing started.
+    Waiting,
+    Shown,
+    /// Hidden by the person, and the outline with it.
+    Hidden,
+}
+
+/// What the computer shows over what is shared, besides the ink, as the person left it.
+#[derive(Clone, Copy, PartialEq)]
+pub struct OnScreen {
+    /// Whether the outline is wanted. It doesn't show while the bar is hidden.
+    pub outline: bool,
+    pub bar: BarMode,
+}
+
+/// The display Rune knows that `area` is on.
+pub fn display_of(displays: &[rune::Display], area: Area) -> Option<&rune::Display> {
+    displays.iter().find(|display| {
+        let [x, y, ..] = display.native_bounds();
+        (x as i32, y as i32) == area.origin
+    })
+}
+
 struct Screens {
     /// The displays as Rune knows them.
     displays: Vec<rune::Display>,
-    outline: bool,
     /// Counts the times sharing started, so that the outline makes its entrance each time.
     starts: u64,
 }
@@ -61,6 +86,7 @@ struct Screens {
 #[derive(Clone)]
 pub struct Sharing {
     status: watch::Sender<Status>,
+    on_screen: watch::Sender<OnScreen>,
     screens: Arc<Mutex<Screens>>,
     canvas: Canvas,
     overlay: OverlayHandle<Layers>,
@@ -74,8 +100,9 @@ impl Sharing {
         displays: Vec<rune::Display>,
     ) -> Self {
         let status = watch::Sender::new(Status::Idle);
-        let screens = Arc::new(Mutex::new(Screens { displays, outline: true, starts: 0 }));
-        let sharing = Self { status, screens, canvas, overlay };
+        let on_screen = watch::Sender::new(OnScreen { outline: true, bar: BarMode::Waiting });
+        let screens = Arc::new(Mutex::new(Screens { displays, starts: 0 }));
+        let sharing = Self { status, on_screen, screens, canvas, overlay };
         let follower = sharing.clone();
         std::thread::spawn(move || {
             let mut status = follower.status.subscribe();
@@ -101,8 +128,9 @@ impl Sharing {
         let source = Source::Display(area.display);
         let shared = Shared { source, title: String::new(), detail: String::new(), area };
         let status = watch::Sender::new(Status::Sharing(shared));
-        let screens = Arc::new(Mutex::new(Screens { displays: Vec::new(), outline: true, starts: 1 }));
-        Self { status, screens, canvas, overlay: OverlayHandle::disconnected() }
+        let on_screen = watch::Sender::new(OnScreen { outline: true, bar: BarMode::Waiting });
+        let screens = Arc::new(Mutex::new(Screens { displays: Vec::new(), starts: 1 }));
+        Self { status, on_screen, screens, canvas, overlay: OverlayHandle::disconnected() }
     }
 
     pub fn status(&self) -> watch::Receiver<Status> {
@@ -143,19 +171,21 @@ impl Sharing {
                 self.overlay.hide();
                 self.canvas.unshare();
                 self.status.send_replace(Status::Lost(shared.title));
+                self.rest_bar(&screens);
             }
         }
     }
 
     /// Stops sharing: the tablets are told that there is nothing to see.
     pub fn stop(&self) {
-        let _screens = self.lock();
+        let screens = self.lock();
         if self.status.borrow().area().is_none() {
             return;
         }
         self.overlay.hide();
         self.canvas.unshare();
         self.status.send_replace(Status::Idle);
+        self.rest_bar(&screens);
     }
 
     /// The displays connected now.
@@ -172,30 +202,46 @@ impl Sharing {
         }
         drop(screens);
         self.refresh();
+        // The usable part of a display can change while what is shared stays where it was.
+        self.status.send_modify(|_| {});
+    }
+
+    pub fn on_screen(&self) -> watch::Receiver<OnScreen> {
+        self.on_screen.subscribe()
     }
 
     pub fn outline(&self) -> bool {
-        self.lock().outline
+        self.on_screen.borrow().outline
     }
 
     pub fn set_outline(&self, outline: bool) {
-        let mut screens = self.lock();
-        screens.outline = outline;
+        let screens = self.lock();
+        self.on_screen.send_modify(|on_screen| on_screen.outline = outline);
         self.show_outline(&screens);
     }
 
+    pub fn set_bar(&self, bar: BarMode) {
+        let screens = self.lock();
+        self.on_screen.send_modify(|on_screen| on_screen.bar = bar);
+        self.show_outline(&screens);
+    }
+
+    /// What is shared next gets its bar when a device connects to it.
+    fn rest_bar(&self, _screens: &Screens) {
+        self.on_screen.send_if_modified(|on_screen| {
+            std::mem::replace(&mut on_screen.bar, BarMode::Waiting) != BarMode::Waiting
+        });
+    }
+
     fn show_outline(&self, screens: &Screens) {
-        let outline = screens.outline.then_some(screens.starts);
+        let OnScreen { outline, bar } = *self.on_screen.borrow();
+        let outline = (outline && bar != BarMode::Hidden).then_some(screens.starts);
         self.overlay.update(move |layers, _| layers.outline = outline);
     }
 
     /// Puts the overlay over `area`.
     fn place(&self, screens: &Screens, area: Area) {
-        let origin = |display: &rune::Display| {
-            let [x, y, ..] = display.native_bounds();
-            (x as i32, y as i32)
-        };
-        let display = screens.displays.iter().find(|display| origin(display) == area.origin);
+        let display = display_of(&screens.displays, area);
         let target = display.and_then(|display| display.id.clone()).map_or(DisplayTarget::Primary, DisplayTarget::Id);
         let [x, y, width, height] = area.points();
         let placement = match area.whole {

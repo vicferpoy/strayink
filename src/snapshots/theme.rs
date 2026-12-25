@@ -37,7 +37,7 @@ pub const SHADOW: f32 = 60.0;
 /// The narrowest line.
 pub const MIN_PANEL: f32 = 504.0;
 /// The top of the line stays this far below the top of the display, or below a bar that is there.
-pub const MIN_TOP: f32 = 48.0;
+pub const MIN_TOP: f32 = 64.0;
 /// How far from its ends the cord is tied, inside the line.
 pub const CORD_END: f32 = 21.0;
 

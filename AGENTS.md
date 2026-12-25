@@ -37,6 +37,7 @@ it, or updates it. It also describes parts that are not built yet.
 | `src/source.rs` | Displays, windows and regions: listing them and where each one is |
 | `src/sharing.rs` | `Sharing`, what is shared now: places the overlay, follows a shared window |
 | `src/outline.rs` | The frame on the computer that shows what is shared |
+| `src/bar/` | The bar over what is shared: its overlay, state and dragging (`mod.rs`), what it looks like (`view.rs`), where each part goes (`layout.rs`) and its springs, with no UI in them (`motion.rs`) |
 | `src/snapshots/` | Snapshots from tablets (`store.rs`) and the clothesline that shows them: its state and actions (`clothesline.rs`), views (`line.rs`, `viewer.rs`, `art.rs`), where the prints hang (`layout.rs`), how the row runs (`scroll.rs`), every color, size and spring (`theme.rs`), and the overlay around it (`overlay.rs`) |
 | `src/control/` | Control window: choosing what to share, the shared source with its pairing code or controls, and the region selector. Its tokens and shared pieces are in `style.rs` |
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
@@ -50,11 +51,15 @@ Rules that are easy to break:
 
 - **The logo has two drawings.** At 24 px or less use the small one (`mark-small.svg`, and the tiles made
   from it), above that `mark.svg`. See [assets/logo](assets/logo/README.md) before changing an icon.
-- **Everything the computer's controls do is an `Action`** in `src/actions.rs`. The window and the icon
-  next to the clock only run them, and follow what is shared through its watches, so that a change
-  made in one shows in the other.
+- **Everything the computer's controls do is an `Action`** in `src/actions.rs`. The window, the bar and
+  the icon next to the clock only run them, and follow what is shared through its watches, so that a
+  change made in one shows in the others.
 - **The window hides only if the icon is there to bring it back** (`Tray::host_shown`), and without
   it closing the window quits. Only Quit ends the app, and it always ends the process.
+- **The bar is built once and moved by `Live` values.** A movement sets them in `Bar::publish` and
+  asks for the next frame; only a change of what the bar shows builds the view again. Its motion runs
+  in fixed steps and stops asking once still. Only its surface takes clicks (`.hit()`), it never takes
+  the keyboard, and captures leave its overlay out.
 - **The computer owns the drawing.** Every change goes through `Canvas::apply`, which relays it to the
   other tablets under the same lock.
 - **`Ink::apply` in `src/ink.rs` and `apply` in `web/app.js` follow the same rules.** Change them
@@ -220,6 +225,9 @@ CI has two independent workflows, and each one starts only when its files change
 - **In the background:** on Windows the icon was added, the window hid when a simulated tablet
   joined and on a close request, a second launch brought it back, a stopped app used no CPU and Quit
   ended the process. The icon's menu has not been clicked.
+- **The bar:** on a Windows desktop at 125% it came in when a simulated tablet joined, unfolded and
+  folded at the display's 143 Hz, drew no frame at rest, took the pointer only where it shows, left the
+  focus where it was and was left out of captures. Dragging it has only been replayed headless.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
 - **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it
   reached other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace
