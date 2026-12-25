@@ -1,8 +1,11 @@
 //! Draw on top of this computer's screen from a tablet with a stylus.
 
+// No console next to the app's window. Debug builds and tests keep theirs.
+#![cfg_attr(not(any(debug_assertions, test)), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
 mod control;
+mod failure;
 #[cfg(test)]
 mod flows;
 mod icons;
@@ -17,12 +20,14 @@ mod source;
 
 use std::error::Error;
 use std::net::{Ipv4Addr, TcpListener};
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use rune::{Cx, El, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, WindowSpec};
 use tokio::sync::watch;
 
 use control::Control;
+use failure::PortTaken;
 use ink::Ink;
 use paint::Layers;
 use screen::Screen;
@@ -40,16 +45,24 @@ fn new_token() -> Result<Arc<str>, getrandom::Error> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>().into())
 }
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT))
-        .map_err(|error| format!("port {PORT} is not available: {error}"))?;
+fn main() -> ExitCode {
+    // A panic on this thread ends the app, so it is reported like an error.
+    let error = match std::panic::catch_unwind(run) {
+        Ok(Ok(())) => return ExitCode::SUCCESS,
+        Ok(Err(error)) => error,
+        Err(panic) => failure::from_panic(panic),
+    };
+    failure::report(&*error);
+    ExitCode::FAILURE
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
+    let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)).map_err(PortTaken)?;
     let token = new_token()?;
     let host = server::lan_address().unwrap_or(Ipv4Addr::LOCALHOST);
     let url = format!("http://{host}:{PORT}/#{token}");
-    println!("Wi-Fi: {url}");
     let usb_url = format!("http://localhost:{PORT}/#{token}");
     let usb_command = format!("adb reverse tcp:{PORT} tcp:{PORT}");
-    println!("USB:   {usb_url} (after `{usb_command}`)");
 
     let server = tokio::runtime::Runtime::new()?;
     let runtime = server.handle().clone();
@@ -58,7 +71,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     rune::set_app_icon_resource(1);
     #[cfg(target_os = "macos")]
     rune::set_app_icon(include_bytes!("../assets/logo/icon-dock.png").as_slice())?;
-    rune::run_windows(move |displays| {
+    // `run_windows` would print why it can't start and exit.
+    rune::try_run_windows_with(Default::default(), move |displays| {
         // The overlay stays hidden until something is shared, and takes its size then.
         let size = (1920.0, 1080.0);
         let layers = Layers::default();
@@ -97,6 +111,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         let app = control::install(app, control);
         runtime.spawn(server::serve(listener, Session { token, canvas, screen, snapshots, tablets }));
         [WindowSpec::from_app("control", app)]
-    });
+    })?;
     Ok(())
 }
