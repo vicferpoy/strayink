@@ -150,9 +150,14 @@ pub fn thumbnail(pixels: Option<&Pixels>, symbol: &'static Icon, height: f32) ->
 
 /// A title with its explanation under it.
 pub fn heading(title: &str, detail: &str) -> El {
+    titled(title, text(detail).font(BODY).color(Color::srgb(MUTED)).wrap())
+}
+
+/// A heading with something else than plain text under its title.
+pub fn titled(title: &str, detail: El) -> El {
     col().gap(6.0)
         .child(text(title).font(TITLE).color(Color::srgb(TEXT)).role("heading"))
-        .child(text(detail).font(BODY).color(Color::srgb(MUTED)).wrap())
+        .child(detail)
 }
 
 /// A rounded surface that groups what belongs together.

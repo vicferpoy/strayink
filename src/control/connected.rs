@@ -3,7 +3,7 @@
 use rune::{Color, El, col, el, icon, row, spacer, text};
 use rune_kit_core::{ControlSize, Switch};
 
-use super::style::{self, FAINT, MUTED, TEXT, Weight};
+use super::style::{self, FAINT, MUTED, TEXT, WARNING, Weight};
 use super::{Mode, State};
 use crate::sharing::{Shared, Status};
 use crate::source::Source;
@@ -20,7 +20,10 @@ pub fn view(state: &State) -> El {
         .min_h(0.0)
         .px(4.0)
         .gap(20.0)
-        .child(style::heading(&title, "Draw with the pen: it shows up on this screen right away."))
+        .child(match state.hidden {
+            true => style::titled(&title, hidden_notice()),
+            false => style::heading(&title, "Draw with the pen: it shows up on this screen right away."),
+        })
         .child(
             row()
                 .grow(1.0)
@@ -30,6 +33,17 @@ pub fn view(state: &State) -> El {
                 .children(shared_panel(state))
                 .child(side(state)),
         )
+}
+
+/// Says that nobody at this computer sees the drawing. The tablet decides, so there is no button.
+pub fn hidden_notice() -> El {
+    row()
+        .key("hidden")
+        .gap(8.0)
+        .items_center()
+        .role("status")
+        .child(style::dot(WARNING))
+        .child(text("The drawing is hidden on this computer.").font(style::BODY).color(Color::srgb(WARNING)))
 }
 
 /// What kind of source it is and its size in pixels.

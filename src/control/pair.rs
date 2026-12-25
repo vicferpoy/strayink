@@ -30,6 +30,8 @@ pub fn view(state: &State) -> El {
 /// The QR code and what the app is waiting for.
 fn code(state: &State) -> El {
     let waiting = match state.connected {
+        // With no tablet left, the drawing stays hidden and this window still says so.
+        0 if state.hidden => connected::hidden_notice(),
         0 => row()
             .gap(8.0)
             .items_center()

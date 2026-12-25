@@ -34,6 +34,8 @@ const COPY: u8 = 0;
 pub struct Canvas {
     ink: Arc<Mutex<Ink>>,
     changes: broadcast::Sender<Change>,
+    /// Whether the computer shows the drawing, for the control window to follow.
+    visible: watch::Sender<bool>,
 }
 
 #[derive(Clone)]
@@ -45,7 +47,12 @@ struct Change {
 
 impl Canvas {
     pub fn new(ink: Ink) -> Self {
-        Self { ink: Arc::new(Mutex::new(ink)), changes: broadcast::Sender::new(CHANGE_BACKLOG) }
+        let visible = watch::Sender::new(ink.visible());
+        Self { ink: Arc::new(Mutex::new(ink)), changes: broadcast::Sender::new(CHANGE_BACKLOG), visible }
+    }
+
+    pub fn visibility(&self) -> watch::Receiver<bool> {
+        self.visible.subscribe()
     }
 
     /// Clears the drawing here and on every tablet.
@@ -78,6 +85,9 @@ impl Canvas {
     /// changes the same as the ink's.
     fn record(&self, ink: &mut Ink, origin: Option<u64>, command: Command) {
         ink.apply(command.clone());
+        if let Command::Visibility { visible } = command {
+            self.visible.send_replace(visible);
+        }
         if !matches!(command, Command::Hover { .. }) {
             self.changes.send(Change { origin, command }).ok();
         }

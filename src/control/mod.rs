@@ -87,6 +87,8 @@ pub struct State {
     /// The title of a source that went away, until another one is chosen.
     lost: Option<String>,
     connected: usize,
+    /// Whether the drawing is hidden on this computer.
+    hidden: bool,
     /// Show the pairing code although a tablet is connected.
     show_code: bool,
     /// The key of the button whose text was just copied.
@@ -155,6 +157,8 @@ impl State {
             self.show_code = false;
         }
         let mut changed = std::mem::replace(&mut self.connected, connected) != connected;
+        let hidden = !*self.control.canvas.visibility().borrow();
+        changed |= std::mem::replace(&mut self.hidden, hidden) != hidden;
 
         let status = self.control.sharing.status().borrow().clone();
         let area = |status: &Status| status.area().map(|area| area.size());
@@ -198,6 +202,7 @@ pub fn install(
         preview: None,
         lost: None,
         connected: 0,
+        hidden: false,
         show_code: false,
         copied: None,
     })
@@ -208,11 +213,13 @@ pub fn app() -> App<State> {
         setup: Some(|state: &mut State, waker| {
             let mut tablets = state.control.tablets.clone();
             let mut status = state.control.sharing.status();
+            let mut visibility = state.control.canvas.visibility();
             state.control.runtime.spawn(async move {
                 loop {
                     let changed = tokio::select! {
                         changed = tablets.changed() => changed,
                         changed = status.changed() => changed,
+                        changed = visibility.changed() => changed,
                     };
                     if changed.is_err() {
                         break;

@@ -41,8 +41,8 @@ Rules that are easy to break:
   other tablets under the same lock.
 - **`Ink::apply` in `src/ink.rs` and `apply` in `web/app.js` follow the same rules**, and both files
   repeat the pen and shape sizes. Change them together.
-- **Visibility is part of the shared drawing.** While it is off, the overlay paints nothing, the
-  pointer included, and tablets keep showing everything.
+- **Visibility is part of the shared drawing.** While it is off, the overlay paints none of it, the
+  pointer included, and tablets keep showing everything. The outline has its own switch.
 - **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
   canvas: trace through it, and send positions relative to the screen. Fingers only move the view.
   Nothing may cover the canvas, or it loses its low latency.

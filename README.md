@@ -17,8 +17,8 @@ computer's screen live to draw on.
   see the whole screen again. With a mouse or trackpad, hold `Ctrl` and use the wheel.
 - The drawing lives on the computer. Every tablet shows the same one, and undoing or clearing it
   anywhere does so everywhere.
-- The eye button hides the drawing on the computer, so a person there notices nothing. Tablets keep
-  showing it, and can go on drawing.
+- The eye button hides the drawing on the computer. Tablets keep showing it, and can go on drawing.
+  The outline has its own switch, and the app's window says that the drawing is hidden.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
 
 Early prototype: it has only been run on Windows.
