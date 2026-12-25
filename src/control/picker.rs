@@ -19,7 +19,7 @@ const MIN_SIDE: f32 = 40.0;
 /// How close to an edge of the selection a press takes hold of it, in points.
 const REACH: f32 = 12.0;
 const HANDLE: f32 = 10.0;
-const TOOLBAR: [f32; 2] = [290.0, 48.0];
+const TOOLBAR: [f32; 2] = [312.0, 48.0];
 /// How long the dimmed layers take to leave the screen before it is captured.
 const HIDE_DELAY: Duration = Duration::from_millis(200);
 
@@ -352,7 +352,7 @@ fn readout(picker: &Picker, [x, y, width, height]: Selection) -> El {
         .radius(7.0)
         .fill(Color::srgb(style::SURFACE))
         .border(1.0, style::wash(0.12))
-        .child(text(size).font(style::LABEL.features("tnum")).color(Color::srgb(TEXT)))
+        .child(text(size).font(style::LABEL).color(Color::srgb(TEXT)))
 }
 
 /// Confirm or cancel, under the selection, or wherever there is room.
@@ -387,7 +387,7 @@ fn toolbar([x, y, width, height]: Selection, screen_width: f32, screen_height: f
                 .on_press(|picker: &mut Picker| picker.cancel()),
         )
         .child(
-            style::button("confirm", "Share region  ↵", Some(&style::CHECK), Weight::Primary)
+            style::button("confirm", "Share region  Enter", Some(&style::CHECK), Weight::Primary)
                 .on_press(|picker: &mut Picker| picker.confirm()),
         )
 }

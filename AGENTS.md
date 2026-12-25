@@ -16,6 +16,9 @@ and how to run it. "Inkpane" is a provisional name.
   screen capture ([issue 798](https://github.com/anomalyco/blood/issues/798)) and its Windows support is
   experimental.
 - **The tablet only needs a browser.** There is no Android app.
+- **One font, MuseoModerno,** for the whole interface, never below 13 px: smaller, its `rn` reads as
+  `m`. The logo keeps its own lettering. Rune gets a TTF, as it has no WOFF2 here, and the tablet page a
+  WOFF2. See [assets/fonts](assets/fonts/README.md).
 
 ## Code
 
@@ -35,6 +38,7 @@ and how to run it. "Inkpane" is a provisional name.
 | `web/ink.js` | What each stroke looks like on the tablet, and what the eraser touches |
 | `web/toolbar.js` | The toolbar and its panels: the choice of tool, color and style, remembered in the browser |
 | `assets/logo/` | The logo and app icons. `build.rs` puts the Windows one in the `.exe` |
+| `assets/fonts/` | The font of the interface, embedded in the binary too |
 
 Rules that are easy to break:
 

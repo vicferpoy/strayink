@@ -183,16 +183,17 @@ pub fn lan_address() -> Option<Ipv4Addr> {
 }
 
 pub async fn serve(listener: TcpListener, session: Session) -> std::io::Result<()> {
-    let page = |content_type: &'static str, body: &'static str| {
+    let page = |content_type: &'static str, body: &'static [u8]| {
         get(move || async move { ([(CONTENT_TYPE, content_type)], body) })
     };
     let router = Router::new()
         .route("/", get(|| async { Html(include_str!("../web/index.html")) }))
-        .route("/style.css", page("text/css", include_str!("../web/style.css")))
-        .route("/app.js", page("text/javascript", include_str!("../web/app.js")))
-        .route("/ink.js", page("text/javascript", include_str!("../web/ink.js")))
-        .route("/toolbar.js", page("text/javascript", include_str!("../web/toolbar.js")))
-        .route("/favicon.svg", page("image/svg+xml", include_str!("../assets/logo/app-icon-small.svg")))
+        .route("/style.css", page("text/css", include_bytes!("../web/style.css")))
+        .route("/app.js", page("text/javascript", include_bytes!("../web/app.js")))
+        .route("/ink.js", page("text/javascript", include_bytes!("../web/ink.js")))
+        .route("/toolbar.js", page("text/javascript", include_bytes!("../web/toolbar.js")))
+        .route("/favicon.svg", page("image/svg+xml", include_bytes!("../assets/logo/app-icon-small.svg")))
+        .route("/museo-moderno.woff2", page("font/woff2", include_bytes!("../assets/fonts/museo-moderno.woff2")))
         .route("/ink", get(|socket, state| upgrade(socket, state, serve_ink)))
         .route("/screen", get(|socket, state| upgrade(socket, state, serve_screen)))
         .with_state(session);

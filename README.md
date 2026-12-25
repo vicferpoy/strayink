@@ -65,3 +65,8 @@ already has, so nothing changes on the computer's screen.
 
 Every launch creates a new pairing token, and only a device that has it can see the screen and draw.
 Traffic, including the picture of the screen, is not encrypted: use a network you trust or USB.
+
+## Font
+
+The interface is set in [MuseoModerno](https://github.com/Omnibus-Type/MuseoModerno) by Omnibus-Type,
+under the [SIL Open Font License 1.1](assets/fonts/OFL.txt).

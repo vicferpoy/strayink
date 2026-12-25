@@ -162,8 +162,8 @@ fn copyable(state: &State, key: &'static str, caption: &str, content: &str) -> E
         .radius(9.0)
         .fill(Color::srgb(style::WELL))
         .border(1.0, style::wash(0.06))
-        .child(text(caption).font(style::SMALL).color(Color::srgb(FAINT)).w(68.0))
-        .child(text(content).font(style::CODE.mono()).color(Color::srgb(MUTED)).grow(1.0).w(0.0).truncate_middle())
+        .child(text(caption).font(style::SMALL).color(Color::srgb(FAINT)).w(76.0))
+        .child(text(content).font(style::SMALL).color(Color::srgb(MUTED)).grow(1.0).w(0.0).truncate_middle())
         .child(copy)
 }
 

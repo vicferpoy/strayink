@@ -21,12 +21,16 @@ const RED: u32 = 0xe5484d;
 pub const SUCCESS: u32 = 0x3dd68c;
 pub const WARNING: u32 = 0xffb224;
 
-pub const TITLE: TextStyle = TextStyle::new(25.0, 650.0).tracking(-0.4);
-pub const HEADING: TextStyle = TextStyle::new(15.0, 600.0);
-pub const BODY: TextStyle = TextStyle::new(14.0, 420.0).lh(20.0);
-pub const LABEL: TextStyle = TextStyle::new(13.0, 550.0);
-pub const SMALL: TextStyle = TextStyle::new(12.0, 450.0).lh(16.0);
-pub const CODE: TextStyle = TextStyle::new(12.0, 450.0).lh(16.0);
+/// The only family of the interface. `assets/fonts` says why the file calls it so.
+pub const FAMILY: &str = "Studio Latin 09";
+pub const FONT: &[u8] = include_bytes!("../../assets/fonts/museo-moderno.ttf");
+
+// Nothing goes below 13 points, where this font's "rn" reads as "m".
+pub const TITLE: TextStyle = TextStyle::new(25.0, 650.0);
+pub const HEADING: TextStyle = TextStyle::new(16.0, 600.0);
+pub const BODY: TextStyle = TextStyle::new(14.0, 550.0).lh(20.0);
+pub const LABEL: TextStyle = TextStyle::new(14.0, 600.0).lh(18.0);
+pub const SMALL: TextStyle = TextStyle::new(13.0, 550.0).lh(18.0);
 
 macro_rules! icons {
     ($($name:ident => $body:literal),* $(,)?) => {
@@ -78,6 +82,8 @@ pub fn kit() -> Kit {
         accent: Color::srgb(STRONG),
     };
     let mut kit = Kit::from_palette(seed);
+    // The labels of the segmented control.
+    kit.ty.ui = LABEL;
     kit.c.border_focus = Color::srgb(STRONG);
     // The track of a switch that is on is light, so its knob can't be white.
     kit.c.knob_on = Color::srgb(ON_STRONG);

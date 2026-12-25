@@ -203,6 +203,9 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
 
 pub fn app() -> App<State> {
     let spec = AppSpec {
+        fonts: &[style::FONT],
+        // The overlays inherit these. The mono slot too, so that nothing brings a second family.
+        families: (style::FAMILY, style::FAMILY),
         setup: Some(|state: &mut State, waker| {
             let mut tablets = state.control.tablets.clone();
             let mut status = state.control.sharing.status();
@@ -226,12 +229,16 @@ pub fn app() -> App<State> {
         min_size: Some(MIN_SIZE),
         ..AppSpec::without_init("Inkpane", SIZE, view)
     };
-    // It has thumbnails of everything there is to share, which a shared display would show.
-    App::new(spec).exclude_from_capture(crate::screen::HIDE_OVERLAY)
+    App::new(spec)
+        // It has thumbnails of everything there is to share, which a shared display would show.
+        .exclude_from_capture(crate::screen::HIDE_OVERLAY)
+        // Figures of one width, so that sizes and counts don't move as they change.
+        .family_features(style::FAMILY, "'tnum' 1, 'lnum' 1")
 }
 
 fn view(state: &State, cx: &mut Cx<State>) -> El {
     let (width, _) = cx.window_size();
+    cx.help_look(rune::HelpLook::system(true).font(style::SMALL));
     let (name, page) = match state.page {
         Page::Choose => ("choose", choose::view(state, width)),
         Page::Session if state.connected == 0 || state.show_code => ("pair", pair::view(state)),
