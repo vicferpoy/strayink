@@ -42,6 +42,7 @@ it, or updates it. It also describes parts that are not built yet.
 | `web/ink.js` | What each stroke looks like on the tablet, and what the eraser touches |
 | `web/png.js` | The worker that makes the PNG of the drawing for Copy and Snapshot |
 | `web/toolbar.js` | The toolbar and its panels: the choice of tool, color and style, remembered in the browser |
+| `web/text.js` | The panel where a text is written before it is placed |
 | `assets/logo/` | The logo and app icons. `build.rs` puts the Windows one in the `.exe` |
 | `assets/fonts/` | The font of the interface, embedded in the binary too |
 
@@ -56,6 +57,16 @@ Rules that are easy to break:
   whole when it joins. Sharing something else (`Share`) drops the drawing and that history.
 - **`src/paint.rs` and `web/ink.js` draw the same thing**, with the same names in the same order, and
   repeat the sizes, which are in points of the computer's screen. Change them together.
+- **A text is one stroke, made by one command** (`Command::Text`), placed by the left end and the middle
+  of its first line. The page that places it breaks its long lines, once, so that it stays on the shared
+  screen (`layOut` in `web/ink.js`), and sends the breaks as part of the text. Nobody else decides a
+  break: each side draws the lines one at a time, from the same font. What the computer accepts
+  (`is_text` and `TEXT_SIZES` in `src/ink.rs`) is repeated in `web/text.js` and `web/index.html`, and
+  has to hold whatever `layOut` returns: the tablet draws a text before the computer has seen it.
+  Characters the font lacks come from each system, so their width can differ a little.
+- **A placed note is kept until the computer has been heard from after it** (`unheard` in
+  `web/app.js`): a dead connection takes what is sent, and the next `ready` replaces the drawing. A note
+  missing there goes back into the field.
 - **A see-through layer never darkens where it overlaps itself.** The overlay fades a whole element,
   the one around the canvas and as small as the stroke; the tablet fills one path, or a canvas of its
   own.
@@ -161,10 +172,11 @@ Don't add tests by default. Most changes need none.
 `src/flows.rs` protects these flows by connecting WebSocket clients to the real server:
 
 1. **Pairing** (`pairing`): a valid token connects, an invalid one is rejected with close code 4401.
-2. **Shared drawing** (`shared_drawing`): a stroke, erase, undo, redo, clear or visibility change
-   reaches the other tablets, and a tablet that joins or reconnects gets the current drawing and its
-   history. A new shared size, or that nothing is shared, reaches them too, and undo after sharing
-   something else brings nothing back.
+2. **Shared drawing** (`shared_drawing`): a stroke, text, erase, undo, redo, clear or visibility
+   change reaches the other tablets, and a tablet that joins or reconnects gets the current drawing and
+   its history. A text over the limits reaches nobody. A new shared size, or that nothing is shared,
+   reaches them too, and undo after sharing something else brings nothing back. A tablet that leaves
+   ends only the stroke it was drawing.
 3. **Live screen** (`live_screen`): the first picture arrives whole, then only changes, each one after the
    previous acknowledgment. The pictures are simulated, so recording the real screen is not covered.
 4. **Snapshots** (`snapshots`): a snapshot is stored with the drawing over the picture, answered and
@@ -214,6 +226,10 @@ CI has two independent workflows, and each one starts only when its files change
   An overlay that moves to a display with another scale can be one pixel too large, because Rune
   sizes it before it moves it.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
+- **Text:** compared between headless Rune and headless Chrome, and the panel tried in headless Chrome
+  with a simulated pen and keyboard. Not tried on the real overlay or tablet: the keyboard coming up,
+  dictation, handwriting in the field, a pen tap on the picture with nothing written, and how wrapped
+  lines come out with the tablet's fonts for other scripts and emoji.
 - **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it reached
   other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace with a
   143 Hz display. After scrolling, the app used no frames and 0.4% of one core for a minute. 40
@@ -227,6 +243,7 @@ CI has two independent workflows, and each one starts only when its files change
 
 Possible next steps, none of them started:
 
-1. Feedback from the real tablet: pen delay while the screen moves, and sharpness of small text.
+1. Feedback from the real tablet: pen delay while the screen moves, sharpness of small text, and
+   writing a text with the keyboard, dictation and handwriting.
 2. A switch to show the drawing in screen sharing on Windows.
 3. The first run on the Mac.

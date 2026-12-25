@@ -4,7 +4,7 @@
 use std::f32::consts::{PI, TAU};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use rune::{Color, El, LineCap, LiveShape, Shape, canvas_live, el};
+use rune::{Color, El, LineCap, LiveShape, Shape, TextStyle, canvas_live, el, text};
 
 use crate::ink::{Fill, Sample, Stroke, Tool};
 use crate::outline;
@@ -14,6 +14,11 @@ const QUADRATIC_STEPS: usize = 12;
 const BRUSH_STEP: f32 = 2.0;
 const TINT_ALPHA: f32 = 0.24;
 const CURSOR_SIZE: f32 = 10.0;
+const TEXT_WEIGHT: f32 = 600.0;
+/// From one line of a text to the next, in sizes.
+const TEXT_LINE: f32 = 1.25;
+/// The contrasting edge that keeps a text readable over any picture, in sizes.
+const TEXT_EDGE: f32 = 1.0 / 12.0;
 
 type Point = [f32; 2];
 /// `[x, y]` in points and the pressure of the pen.
@@ -355,8 +360,15 @@ fn outline(tool: Tool, a: Point, b: Point, width: f32) -> Vec<Line> {
         | Tool::Calligraphy
         | Tool::Dashed
         | Tool::Neon
-        | Tool::Number => Vec::new(),
+        | Tool::Number
+        | Tool::Text => Vec::new(),
     }
+}
+
+/// White or nearly black, whichever stands out from `color`.
+fn contrast(color: u32) -> u32 {
+    let [red, green, blue] = [16, 8, 0].map(|shift| ((color >> shift) & 0xff) as f32);
+    if 0.299 * red + 0.587 * green + 0.114 * blue > 155.0 { 0x121416 } else { 0xffffff }
 }
 
 /// A disc with a number in it.
@@ -365,8 +377,7 @@ fn marker([u, v]: Point, number: u32, color: u32, width: f32) -> Vec<Layer> {
     let s = (0.75 * width).clamp(2.5, 5.0);
     let w = (6 * digits.len() - 2) as f32;
     let radius = (6.0 * s).max((w / 2.0 + 2.0) * s);
-    let [red, green, blue] = [16, 8, 0].map(|shift| ((color >> shift) & 0xff) as f32);
-    let ink = if 0.299 * red + 0.587 * green + 0.114 * blue > 155.0 { 0x121416 } else { 0xffffff };
+    let ink = contrast(color);
     let lines = digits.iter().enumerate().flat_map(|(index, &digit)| {
         DIGITS[digit].iter().map(move |&(path, closed)| {
             let points = path
@@ -437,6 +448,8 @@ fn layers(stroke: &Stroke, screen: Point) -> Vec<Layer> {
             ]
         }
         Tool::Number => marker(last, stroke.number.unwrap_or(1), color, width),
+        // Rune lays out text itself, so a text is a sheet of its own kind.
+        Tool::Text => Vec::new(),
         Tool::Line
         | Tool::Arrow
         | Tool::DoubleArrow
@@ -531,9 +544,42 @@ fn emit(mut shape: Shape, layer: &Layer, color: Color) -> Shape {
     shape.triangles(triangles, [color])
 }
 
-/// Shapes painted together and faded as one, in a box `[left, top, width, height]` of the screen.
+/// A written text: its lines as typed, the first one starting at `at`, halfway up.
+#[derive(Clone, PartialEq)]
+pub struct Note {
+    text: String,
+    at: Point,
+    size: f32,
+    color: u32,
+}
+
+impl Note {
+    /// One element for each line, so that Rune never decides where one breaks.
+    fn view(&self) -> El {
+        let Self { text: written, at: [x, y], size, color } = self;
+        let (line, edge) = (size * TEXT_LINE, size * TEXT_EDGE);
+        let lines = written.split('\n').enumerate().filter(|(_, written)| !written.is_empty());
+        el().absolute(0.0, 0.0).w_full().h_full().children(lines.map(|(index, written)| {
+            text(written.to_string())
+                .font(TextStyle::new(*size, TEXT_WEIGHT).lh(line))
+                // The control window asks for figures of one width, which the tablet doesn't draw.
+                .font_features([(*b"tnum", 0)])
+                .color(Color::srgb(*color))
+                .text_stroke(edge, Color::srgb(contrast(*color)))
+                .absolute(*x, y - line / 2.0 + index as f32 * line)
+        }))
+    }
+}
+
+/// What a sheet holds: the shapes of some strokes, or a text.
+enum Content<S> {
+    Ink(S),
+    Text(Note),
+}
+
+/// Strokes painted together and faded as one, in a box `[left, top, width, height]` of the screen.
 pub struct Sheet<S = Shape> {
-    shape: S,
+    content: Content<S>,
     opacity: f32,
     area: [f32; 4],
 }
@@ -544,18 +590,27 @@ pub struct Sheet<S = Shape> {
 pub fn sheets<'a>(strokes: impl IntoIterator<Item = &'a Stroke>, screen: Point, fit: bool) -> Vec<Sheet> {
     let whole = [0.0, 0.0, screen[0], screen[1]];
     let mut sheets: Vec<Sheet> = Vec::new();
-    for mut layer in strokes.into_iter().flat_map(|stroke| layers(stroke, screen)) {
-        // A single area doesn't overlap itself, so its colour can carry the alpha.
-        let single = layer.lines.is_empty() && layer.areas.len() == 1;
-        let (alpha, opacity) = if single { (layer.alpha, 1.0) } else { (1.0, layer.alpha) };
-        let color = Color::srgb(layer.color).alpha(alpha);
-        match sheets.last_mut() {
-            Some(sheet) if sheet.opacity == 1.0 && opacity == 1.0 => {
-                sheet.shape = emit(std::mem::take(&mut sheet.shape), &layer, color);
-            }
-            _ => {
-                let area = if fit && opacity < 1.0 { layer.fit() } else { whole };
-                sheets.push(Sheet { shape: emit(Shape::new(), &layer, color), opacity, area });
+    for stroke in strokes {
+        if let Some(written) = &stroke.text {
+            let [x, y, _] = to_points(&stroke.points, screen)[0];
+            let note = Note { text: written.clone(), at: [x, y], size: stroke.width, color: stroke.color };
+            sheets.push(Sheet { content: Content::Text(note), opacity: 1.0, area: whole });
+            continue;
+        }
+        for mut layer in layers(stroke, screen) {
+            // A single area doesn't overlap itself, so its colour can carry the alpha.
+            let single = layer.lines.is_empty() && layer.areas.len() == 1;
+            let (alpha, opacity) = if single { (layer.alpha, 1.0) } else { (1.0, layer.alpha) };
+            let color = Color::srgb(layer.color).alpha(alpha);
+            match sheets.last_mut() {
+                Some(Sheet { content: Content::Ink(shape), opacity: 1.0, .. }) if opacity == 1.0 => {
+                    *shape = emit(std::mem::take(shape), &layer, color);
+                }
+                _ => {
+                    let area = if fit && opacity < 1.0 { layer.fit() } else { whole };
+                    let content = Content::Ink(emit(Shape::new(), &layer, color));
+                    sheets.push(Sheet { content, opacity, area });
+                }
             }
         }
     }
@@ -606,11 +661,17 @@ impl Layers {
         for (name, sheets) in [("finished", &self.finished), ("current", &self.current)] {
             for (index, sheet) in lock(sheets).iter().enumerate() {
                 let [left, top, width, height] = sheet.area;
-                let shape = canvas_live(&sheet.shape).w_full().h_full();
-                // Faded on the canvas itself, Rune would fade a lone list of triangles one by one, and
-                // darken it where they overlap. The element around it fades the shape as a whole.
-                let element = el().key(format!("{name}-{index}")).absolute(left, top).size(width, height);
-                view = view.child(element.child(shape).layer_opacity(sheet.opacity));
+                let element = el().absolute(left, top).size(width, height);
+                view = view.child(match &sheet.content {
+                    Content::Ink(shape) => {
+                        // Faded on the canvas itself, Rune would fade a lone list of triangles one by
+                        // one, and darken it where they overlap. The element around it fades the shape
+                        // as a whole.
+                        let shape = canvas_live(shape).w_full().h_full();
+                        element.key(format!("{name}-{index}")).child(shape).layer_opacity(sheet.opacity)
+                    }
+                    Content::Text(note) => element.key(format!("{name}-text-{index}")).child(note.view()),
+                });
             }
         }
         view.child(canvas_live(&self.cursor).key("cursor").absolute(0.0, 0.0).w_full().h_full())
@@ -618,18 +679,28 @@ impl Layers {
 
     fn show(&self, sheets: &Mutex<Vec<Sheet<LiveShape>>>, next: Vec<Sheet>) {
         let mut sheets = lock(sheets);
+        // Shapes change in place. Anything else needs the window to lay out its elements again.
         let same_elements = sheets.len() == next.len()
-            && sheets.iter().zip(&next).all(|(old, new)| old.opacity == new.opacity && old.area == new.area);
-        sheets.truncate(next.len());
-        for (index, Sheet { shape, opacity, area }) in next.into_iter().enumerate() {
-            match sheets.get_mut(index) {
-                Some(sheet) => {
-                    (sheet.opacity, sheet.area) = (opacity, area);
-                    sheet.shape.set(shape);
+            && sheets.iter().zip(&next).all(|(old, new)| {
+                let same_content = match (&old.content, &new.content) {
+                    (Content::Ink(_), Content::Ink(_)) => true,
+                    (Content::Text(old), Content::Text(new)) => old == new,
+                    _ => false,
+                };
+                same_content && old.opacity == new.opacity && old.area == new.area
+            });
+        let mut old = std::mem::take(&mut *sheets).into_iter();
+        sheets.extend(next.into_iter().map(|Sheet { content, opacity, area }| {
+            let content = match (old.next().map(|sheet| sheet.content), content) {
+                (Some(Content::Ink(live)), Content::Ink(shape)) => {
+                    live.set(shape);
+                    Content::Ink(live)
                 }
-                None => sheets.push(Sheet { shape: LiveShape::new(shape), opacity, area }),
-            }
-        }
+                (_, Content::Ink(shape)) => Content::Ink(LiveShape::new(shape)),
+                (_, Content::Text(note)) => Content::Text(note),
+            };
+            Sheet { content, opacity, area }
+        }));
         drop(sheets);
         if !same_elements && let Some(rebuild) = self.rebuild.get() {
             rebuild();

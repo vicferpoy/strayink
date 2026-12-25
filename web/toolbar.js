@@ -1,6 +1,8 @@
 // The dock and its panels: everything on the page that isn't the shared screen. It holds the current
 // choice of tool, color and style, and never touches the canvas or the socket.
 
+import { createText } from "./text.js";
+
 /** Icons on a 24 unit grid. */
 const ICONS = {
   pen: "M4 20l1.2-5L16 4.2q2-2 4 .1t-.2 4L9 19Z M14.5 5.7l3.8 3.8 M5.2 15 9 19",
@@ -25,6 +27,7 @@ const ICONS = {
   bubble: "M7 4h10q4 0 4 4v6q0 4-4 4h-6l-6 4v-4q-2-1-2-4V8q0-4 4-4Z",
   check: "M3 13l6 6L21 5",
   cross: "M5 5l14 14M5 19 19 5",
+  text: "M5 7V4h14v3M12 4v16M9 20h6",
   number: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M10 10l2.5-2v8M10 16h5",
   eraser: "m3 13 10-10q1-1 2 0l6 6q1 1 0 2l-9 9H8l-5-5q-1-1 0-2Zm4-4 8 8m-3 3h9",
   undo: "M9 5 3 11l6 6M3 11h11q7 0 7 8",
@@ -85,6 +88,7 @@ const HINT_MS = 480;
 const LEAVING_MS = 250;
 const SETTINGS = "inkpane.toolbar";
 const SAMPLE_HINT = "Tap screen to sample";
+const PLACE_HINT = "Tap to place text";
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
 /** The grid of colors: hue columns and lightness rows in OKLCH, with grays in a last column. */
@@ -279,15 +283,31 @@ export function createToolbar(actions) {
     if (penDown) document.body.classList.add("contact");
   };
 
-  /** Shows `text` for `ms`, or until something else takes its place if `ms` is zero. */
+  /** Whether the notice on show goes away by itself. */
+  let passing = false;
+
+  /** What the next tap is for, said while nothing else is: to sample, or to place a note that waits. */
+  const waiting = () => (!state.connected ? "" : sampling ? SAMPLE_HINT : placing() ? PLACE_HINT : "");
+
+  /** Shows `text` for `ms`, or until something else takes its place if `ms` is zero. An empty one
+   * leaves the hint of the next tap, if there is one. */
   function notify(text, ms = NOTICE_MS) {
     const notice = byId("notice");
     clearTimeout(noticeTimer);
-    if (text) holdBack();
+    passing = Boolean(text && ms);
+    if (passing) noticeTimer = setTimeout(() => notify("", 0), ms);
+    const shown = text || waiting();
+    if (shown) holdBack();
+    // A hint that is already there doesn't arrive again.
+    if (!text && notice.textContent === shown) return;
     // An empty notice has no box, so nothing lies over the canvas.
-    notice.replaceChildren(...(text ? [Object.assign(document.createElement("span"), { textContent: text })] : []));
-    if (text && ms) noticeTimer = setTimeout(notify, ms, "");
+    notice.replaceChildren(...(shown ? [Object.assign(document.createElement("span"), { textContent: shown })] : []));
   }
+
+  /** Shows the hint that is due, or takes away one that isn't, without cutting a notice short. */
+  const rehint = () => {
+    if (!passing) notify("", 0);
+  };
 
   /** Says to screen readers what the eye already sees. */
   const announce = (text) => (byId("spoken").textContent = text);
@@ -345,10 +365,18 @@ export function createToolbar(actions) {
 
   // ---- Tool and color ------------------------------------------------------
 
+  /** The panel of the text tool. Closing it with a note chooses the tool that places it. */
+  const text = createText();
+  /** Whether a text is waiting for the tap that places it. */
+  const placing = () => tool === "text" && Boolean(text.note().text);
+
   function selectTool(next) {
+    const left = placing() && next !== "text";
     tool = next;
     if (tool in BRUSHES) brush = tool;
     else if (tool in SHAPES) shape = tool;
+    // A hint about the tool that is being left goes with it.
+    if (left) notify("");
     renderStyle();
   }
 
@@ -391,6 +419,7 @@ export function createToolbar(actions) {
     setIcon(shapes.firstElementChild, shape);
     press(brushes, tool in BRUSHES);
     press(shapes, tool in SHAPES);
+    press(byId("text"), tool === "text");
     press(byId("eraser"), tool === "eraser");
 
     label(byId("current-color"), `Color, ${hex(color)}`, "Color");
@@ -404,7 +433,7 @@ export function createToolbar(actions) {
 
     const expand = byId("expand");
     setIcon(expand.firstElementChild, tool);
-    const name = tool === "eraser" ? "Eraser" : (BRUSHES[tool]?.name ?? SHAPES[tool]);
+    const name = { eraser: "Eraser", text: "Text" }[tool] ?? BRUSHES[tool]?.name ?? SHAPES[tool];
     label(expand, `Expand toolbar, ${name}, ${hex(color)}`, "Expand toolbar");
 
     for (const item of document.querySelectorAll("[data-tool]")) press(item, item.dataset.tool === tool);
@@ -537,6 +566,11 @@ export function createToolbar(actions) {
       if (newState !== "open") {
         panelLeft = performance.now();
         cancelDrag();
+        // However it closes, the next tap places the note in it. Cancel has emptied it by then.
+        if (panel.id === "text-panel") {
+          if (text.note().text) selectTool("text");
+          rehint();
+        }
         return;
       }
       holdBack();
@@ -546,12 +580,12 @@ export function createToolbar(actions) {
     // Opened with the keyboard, the panel takes the focus and keeps it until it closes.
     opener.addEventListener("click", ({ detail }) => {
       if (detail === 0) {
-        requestAnimationFrame(() => (panel.querySelector('#palette, [aria-pressed="true"]') ?? panel.querySelector("button")).focus());
+        requestAnimationFrame(() => (panel.querySelector('#palette, textarea, [aria-pressed="true"]') ?? panel.querySelector("button")).focus());
       }
     });
     panel.addEventListener("keydown", (event) => {
       if (event.key !== "Tab") return;
-      const stops = [...panel.querySelectorAll("button, input, [tabindex]")].filter((stop) => stop.checkVisibility() && !stop.disabled);
+      const stops = [...panel.querySelectorAll("button, input, textarea, [tabindex]")].filter((stop) => stop.checkVisibility() && !stop.disabled);
       const next = stops.indexOf(document.activeElement) + (event.shiftKey ? -1 : 1);
       event.preventDefault();
       stops.at(next % stops.length).focus();
@@ -564,7 +598,8 @@ export function createToolbar(actions) {
    */
   function place(panel, opener) {
     const box = dock.getBoundingClientRect();
-    const trigger = opener.getBoundingClientRect();
+    // A collapsed toolbar doesn't show the button.
+    const trigger = (opener.checkVisibility() ? opener : dock).getBoundingClientRect();
     const width = Math.min(parseFloat(getComputedStyle(panel).getPropertyValue("--panel-width")), innerWidth - 16);
     const anchor = trigger.left + trigger.width / 2;
     const within = Math.max(box.left, Math.min(anchor - width / 2, box.right - width));
@@ -578,6 +613,8 @@ export function createToolbar(actions) {
   new ResizeObserver(() => {
     const panel = openPanel();
     if (panel) place(panel, dock.querySelector(`[popovertarget="${panel.id}"]`));
+    // `place` knows nothing of a keyboard over the panel.
+    text.lift();
   }).observe(document.querySelector("main"));
 
   // ---- Dock ----------------------------------------------------------------
@@ -806,7 +843,7 @@ export function createToolbar(actions) {
   document.addEventListener("keydown", (event) => {
     if (!state.connected) return;
     if (event.key === "Escape") cancelSampling();
-    if (event.target.matches('input[type="text"]')) return;
+    if (event.target.matches('input[type="text"], textarea')) return;
     const command = event.ctrlKey || event.metaKey;
     if (command && event.key.toLowerCase() === "z") {
       event.preventDefault();
@@ -831,9 +868,8 @@ export function createToolbar(actions) {
   function dismiss() {
     hideTip();
     closePanel();
-    // A touch beside the picture samples nothing, so the hint stays until something does.
-    if (sampling) notify(SAMPLE_HINT, 0);
-    else notify("");
+    // A touch beside the picture samples and places nothing, so its hint stays until something does.
+    notify("");
   }
 
   arrange();
@@ -848,7 +884,21 @@ export function createToolbar(actions) {
         const { width, opacity } = settings.brushes[tool];
         return { tool, color, width, opacity: opacity / 100, fill: "outline" };
       }
+      if (tool === "text") return { tool, color, ...text.note() };
       return { tool, color, width: settings.shapeWidth, opacity: 1, fill: settings.fill };
+    },
+    /** Takes the text that has just been placed, ready for the next one. */
+    placed() {
+      text.clear();
+      notify("");
+      this.used(color);
+    },
+    /** Asks for a text to place. */
+    write: () => text.open(),
+    /** Takes back a placed text that was lost, to be placed again. */
+    restore(value) {
+      text.restore(value);
+      rehint();
     },
     /** Whether shapes snap without holding the pen still. */
     constrain: () => settings.constrain,
@@ -857,6 +907,7 @@ export function createToolbar(actions) {
       const { visible: shown, snapshots: taken, connected } = state;
       Object.assign(state, changes);
       renderState();
+      if (!connected && state.connected) rehint();
       // Not for the count a tablet finds when it joins.
       if (connected && state.snapshots > taken) {
         animate(byId("snapshot-count"), [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], 200);
@@ -870,15 +921,21 @@ export function createToolbar(actions) {
     dismiss,
     /**
      * For a pen that touches the screen: what lies over the canvas is gone at once, also what was
-     * on its way out, and stays gone until the pen lifts.
+     * on its way out, and stays gone until the pen lifts. Says which panel that closed: `"note"`, the
+     * one with a note to place, `"other"` or `null`.
      */
     contact() {
       penDown = true;
+      const open = openPanel();
+      // A note written in its panel is kept for the next tap to place.
+      const note = open?.id === "text-panel" && Boolean(text.note().text);
       // With nothing over the canvas, nothing is touched: any change would delay the stroke's start.
       // A hint is already gone, as any press takes it.
-      if (!openPanel() && !byId("notice").firstChild && performance.now() - panelLeft > LEAVING_MS) return;
+      if (!open && !byId("notice").firstChild && performance.now() - panelLeft > LEAVING_MS) return null;
       holdBack();
       dismiss();
+      if (note) return "note";
+      return open ? "other" : null;
     },
     /** Remembers a color something was drawn with. */
     used(drawn) {
