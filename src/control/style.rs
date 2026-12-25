@@ -54,33 +54,26 @@ icons! {
     ALERT => r#"<path d="M12 4.5l8.5 14.5h-17zM12 10v4M12 16.8h.01"/>"#,
 }
 
-/// The mark of the app: two corners of a frame and a stroke of ink that leaves it.
+/// The mark of the app: two corners of a frame and a stroke of ink that leaves it. This is the
+/// drawing for sizes above 24 px.
 pub fn logo(size: f32) -> El {
-    // The drawing for 24 px and below has wider openings, so that they don't close up.
-    let (view, width, frame, ink) = if size > 24.0 {
-        (
-            96.0,
-            10.0,
+    const VIEW: f32 = 96.0;
+    let mark = Shape::new()
+        // The view box scales the paths but not the width of a stroke.
+        .stroke_svg(
             "M14 34V26C14 18 18 14 26 14H51 M82 62V70C82 78 78 82 70 82H45",
+            10.0 * size / VIEW,
+            LineCap::Round,
+            Color::srgb(TEXT),
+        )
+        .fill_svg(
             "M4.4 60.94C15.53 43.06 46.1 24.04 61.94 24.04C72.36 24.04 74.77 32.28 65.84 42.12C60.16 48.4 \
              51.49 53.54 45 59.5C64 53 82 40 93 28.5C88 46.03 57.07 70.98 38.95 70.98C27.94 70.98 26.59 \
              61.76 33.92 52.71C38.45 47.11 46.46 41.37 52 36C37.99 41.99 21.25 55.17 12.71 66.83C11.81 \
              68.05 10.91 69.4 8.59 69.4C5.45 69.4 3.33 66.94 3.33 64.12C3.33 62.76 3.81 61.89 4.4 60.94Z",
+            Color::srgb(RED),
         )
-    } else {
-        (
-            16.0,
-            2.0,
-            "M2 5V4Q2 2 4 2H7 M14 11V12Q14 14 12 14H9",
-            "M1 9.5C3 6.75 7 4 10.25 4C12.25 4 12.75 5.7 11.25 7L7.5 10.25Q12.25 8.5 15.5 5C14 8.5 9.25 \
-             12 6.25 12C4.25 12 3.85 10.3 5.25 9L8.75 5.75Q5 7 2.5 10.75C1.7 11.95 0 10.875 1 9.5Z",
-        )
-    };
-    let mark = Shape::new()
-        // The view box scales the paths but not the width of a stroke.
-        .stroke_svg(frame, width * size / view, LineCap::Round, Color::srgb(TEXT))
-        .fill_svg(ink, Color::srgb(RED))
-        .view_box(view, view);
+        .view_box(VIEW, VIEW);
     canvas(mark).size(size, size).label("Inkpane")
 }
 
