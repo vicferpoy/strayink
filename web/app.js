@@ -454,6 +454,18 @@ function issue(command) {
   send(command);
 }
 
+const encoder = new Worker("png.js");
+
+/** The PNG of what `canvas` holds, which leaves it empty. */
+function toPng(canvas) {
+  const picture = canvas.transferToImageBitmap();
+  const { port1, port2 } = new MessageChannel();
+  encoder.postMessage(picture, [picture, port2]);
+  return new Promise((resolve, reject) => {
+    port1.onmessage = ({ data }) => (data ? resolve(data) : reject(new Error("could not make the PNG")));
+  });
+}
+
 /** Sends the computer the drawing as a picture of the screen's size, to put on top of the screen. */
 async function sendDrawing(action, painted = current ? [...shown(), current] : shown()) {
   const connection = socket;
@@ -461,7 +473,7 @@ async function sendDrawing(action, painted = current ? [...shown(), current] : s
   const drawing = new OffscreenCanvas(width, height).getContext("2d");
   const whole = { left: 0, top: 0, width, height, screen };
   for (const stroke of painted) paint(drawing, stroke, whole);
-  const png = await drawing.canvas.convertToBlob();
+  const png = await toPng(drawing.canvas);
   // A later connection would take the answer for that of a later snapshot.
   if (socket === connection) socket?.send(new Blob([Uint8Array.of(action), png]));
 }
