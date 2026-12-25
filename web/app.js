@@ -375,7 +375,14 @@ function extendCurrent(samples) {
   current.points.push(...samples);
   // A shape keeps the two corners it is dragged between.
   if (!isBrush(current.tool)) current.points = [current.points[0], current.points.at(-1)].slice(0, current.points.length);
-  if (appendable(current) && current === sketched.stroke && area === sketched.area) {
+  // A position that repeats changes how the segment before it ends, which appending can't take back.
+  const rests = samples.some(([x, y], index) => {
+    const before = current.points[start + index - 1];
+    return before && before[0] === x && before[1] === y;
+  });
+  // `live` is behind while a frame is awaited.
+  const upToDate = current === sketched.stroke && area === sketched.area && sketched.samples === start;
+  if (appendable(current) && upToDate && !rests) {
     // Straight to the visible canvas, without waiting for a frame.
     for (const context of [visible, live]) onScreen(context, () => paint(context, current, target(), start));
     sketched.samples = current.points.length;
