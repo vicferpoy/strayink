@@ -147,7 +147,7 @@ impl State {
         };
         // Out of the way, so that what is under this window can be selected.
         tx.minimize();
-        self.pickers.open(current);
+        self.pickers.open(&self.control.sharing.displays(), current);
     }
 
     /// Takes in what changed elsewhere. Returns whether there is anything new to show.
@@ -176,19 +176,12 @@ impl State {
     }
 }
 
-/// The control window, with a region picker for each display.
-pub fn install(
-    mut app: App<State>,
-    displays: &[rune::Display],
-    control: Control,
-) -> App<State> {
+/// The control window, with its region pickers.
+pub fn install(app: App<State>, control: Control) -> App<State> {
     let handle = app.handle();
-    let pickers = Pickers::new(&mut app, displays, handle.clone());
-    let (sharing, selectors) = (control.sharing.clone(), pickers.clone());
-    let follow = move |_: &rune::DisplayEvent, displays: &[rune::Display]| {
-        selectors.set_displays(displays);
-        sharing.set_displays(displays.to_vec());
-    };
+    let pickers = Pickers::new(handle.clone());
+    let sharing = control.sharing.clone();
+    let follow = move |_: &rune::DisplayEvent, displays: &[rune::Display]| sharing.set_displays(displays.to_vec());
     app.on_displays(follow).init(move || State {
         control,
         handle,

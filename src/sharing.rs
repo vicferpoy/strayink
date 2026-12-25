@@ -137,6 +137,11 @@ impl Sharing {
         }
     }
 
+    /// The displays connected now.
+    pub fn displays(&self) -> Vec<rune::Display> {
+        self.lock().displays.clone()
+    }
+
     /// Follows displays being added, removed or changed.
     pub fn set_displays(&self, displays: Vec<rune::Display>) {
         let mut screens = self.lock();

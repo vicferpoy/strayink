@@ -1,6 +1,6 @@
 //! Selecting a region: a dimmed layer over every display, to drag a rectangle on.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use rune::{
@@ -36,11 +36,12 @@ enum Grab {
     Resize(i8, i8),
 }
 
-#[derive(Clone)]
+/// The layers on screen, one for each display, so that they can act together.
+type Layers = Arc<Mutex<Vec<OverlayHandle<Picker>>>>;
+
 pub struct Pickers {
-    all: Arc<OnceLock<Vec<OverlayHandle<Picker>>>>,
-    /// Where each picker's display starts on the desktop.
-    origins: Vec<(i32, i32)>,
+    open: Layers,
+    app: AppHandle<State>,
 }
 
 pub struct Picker {
@@ -52,73 +53,58 @@ pub struct Picker {
     selection: Option<Selection>,
     drag: Option<(Grab, Selection)>,
     app: AppHandle<State>,
-    all: Arc<OnceLock<Vec<OverlayHandle<Picker>>>>,
+    open: Layers,
+}
+
+fn lock(layers: &Layers) -> MutexGuard<'_, Vec<OverlayHandle<Picker>>> {
+    layers.lock().expect("no code panics while holding the layers")
+}
+
+/// Takes the layers off the screen.
+fn close(layers: &Layers) {
+    lock(layers).drain(..).for_each(|layer| layer.close());
 }
 
 impl Pickers {
-    /// Adds a hidden picker for each of `displays` to `app`.
-    pub fn new(app: &mut rune::App<State>, displays: &[rune::Display], handle: AppHandle<State>) -> Self {
-        let all = Arc::new(OnceLock::new());
-        let mut origins = Vec::new();
-        let pickers = displays
-            .iter()
-            .enumerate()
-            .map(|(index, display)| {
-                let origin = origin(display);
-                origins.push(origin);
-                let (scale, size) = measure(display);
-                let picker = Picker {
-                    index,
-                    origin,
-                    scale,
-                    size,
-                    selection: None,
-                    drag: None,
-                    app: handle.clone(),
-                    all: all.clone(),
-                };
-                let options = OverlayOptions {
-                    display: display.id.clone().map_or(DisplayTarget::Primary, DisplayTarget::Id),
-                    placement: Some(OverlayPlacement::FullScreen),
-                    level: OverlayLevel::AboveOverlays,
-                    input: OverlayInput::All,
-                    keys: KeyPolicy::OnDemand,
-                    exclude_from_capture: screen::HIDE_OVERLAY,
-                    ..Default::default()
-                };
-                let name = format!("Inkpane region {}", index + 1).leak();
-                let spec = OverlaySpec::new(name, (size[0], size[1]), view).options(options).on_key(key);
-                app.overlay(spec, picker)
-            })
-            .collect();
-        all.set(pickers).ok();
-        Self { all, origins }
+    pub fn new(app: AppHandle<State>) -> Self {
+        Self { open: Layers::default(), app }
     }
 
-    /// Shows every picker, with `current` selected on its display. That one gets the keys, so that
-    /// they act on the selection; a press on another picker moves them there.
-    pub fn open(&self, current: Option<Area>) {
-        let selected = current.and_then(|area| self.origins.iter().position(|origin| *origin == area.origin));
-        for (index, picker) in self.all.get().into_iter().flatten().enumerate() {
-            let selection = current.filter(|_| selected == Some(index)).map(|area| area.points());
-            picker.update(move |picker, _| {
-                picker.selection = selection;
-                picker.drag = None;
+    /// Puts a layer over each of `displays`, with `current` selected on its own. That one gets the
+    /// keys, so that they act on the selection; a press on another layer moves them there.
+    pub fn open(&self, displays: &[rune::Display], current: Option<Area>) {
+        close(&self.open);
+        let selected = current.and_then(|area| displays.iter().position(|display| origin(display) == area.origin));
+        for (index, display) in displays.iter().enumerate() {
+            let (scale, size) = measure(display);
+            let picker = Picker {
+                index,
+                origin: origin(display),
+                scale,
+                size,
+                selection: current.filter(|_| selected == Some(index)).map(|area| area.points()),
+                drag: None,
+                app: self.app.clone(),
+                open: self.open.clone(),
+            };
+            let options = OverlayOptions {
+                display: display.id.clone().map_or(DisplayTarget::Primary, DisplayTarget::Id),
+                placement: Some(OverlayPlacement::FullScreen),
+                level: OverlayLevel::AboveOverlays,
+                input: OverlayInput::All,
+                keys: KeyPolicy::OnDemand,
+                exclude_from_capture: screen::HIDE_OVERLAY,
+                ..Default::default()
+            };
+            let layer = self.app.overlay(move || {
+                let spec = OverlaySpec::new("Inkpane region", (size[0], size[1]), view);
+                (spec.options(options).on_key(key), picker)
             });
-            picker.show();
-        }
-        if let Some(picker) = self.all.get().and_then(|all| all.get(selected.unwrap_or(0))) {
-            picker.request_keys();
-        }
-    }
-
-    /// Keeps up with displays that changed resolution or scale.
-    pub fn set_displays(&self, displays: &[rune::Display]) {
-        for (picker, at) in self.all.get().into_iter().flatten().zip(&self.origins) {
-            if let Some(display) = displays.iter().find(|display| origin(display) == *at) {
-                let (scale, size) = measure(display);
-                picker.update(move |picker, _| (picker.scale, picker.size) = (scale, size));
+            layer.show();
+            if index == selected.unwrap_or(0) {
+                layer.request_keys();
             }
+            lock(&self.open).push(layer);
         }
     }
 }
@@ -136,14 +122,8 @@ fn measure(display: &rune::Display) -> (f32, [f32; 2]) {
 }
 
 impl Picker {
-    fn hide_all(&self) {
-        for picker in self.all.get().into_iter().flatten() {
-            picker.hide();
-        }
-    }
-
     fn cancel(&self) {
-        self.hide_all();
+        close(&self.open);
         self.app.focus();
     }
 
@@ -153,7 +133,7 @@ impl Picker {
         let [x, y, width, height] = selection.map(|points| (points * self.scale).round());
         let rect = Rect { x: x as i32, y: y as i32, width: width as u32, height: height as u32 };
         let (app, origin) = (self.app.clone(), self.origin);
-        self.hide_all();
+        close(&self.open);
         std::thread::spawn(move || {
             std::thread::sleep(HIDE_DELAY);
             let Some(display) = source::display_at(origin) else { return app.focus() };
@@ -191,8 +171,7 @@ impl Picker {
 
     /// There is only one selection among all displays.
     fn clear_others(&self) {
-        let others = self.all.get().into_iter().flatten().enumerate();
-        for (_, picker) in others.filter(|(index, _)| *index != self.index) {
+        for (_, picker) in lock(&self.open).iter().enumerate().filter(|(index, _)| *index != self.index) {
             picker.update_if(|picker, _| picker.selection.take().is_some());
         }
     }

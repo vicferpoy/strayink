@@ -87,7 +87,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             runtime: runtime.clone(),
             sharing,
         };
-        let app = control::install(app, displays, control);
+        let app = control::install(app, control);
         runtime.spawn(server::serve(listener, Session { token, canvas, screen, tablets }));
         [WindowSpec::from_app("control", app)]
     });
