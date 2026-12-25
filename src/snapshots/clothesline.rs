@@ -60,7 +60,10 @@ pub trait Embeds: 'static {
 /// A print that exists: its picture and where it is. The view is bound to its place, so that
 /// whatever moves the prints decides it, and moving them doesn't build the view again.
 pub struct Print {
+    shot: Arc<Snapshot>,
     pub picture: Pixels,
+    pub fall: Live<[f32; 2]>,
+    pub opacity: Live<f32>,
     /// The left of its slot on the line.
     pub slot: Live<[f32; 2]>,
     /// How far below its place at rest it hangs.
@@ -70,8 +73,24 @@ pub struct Print {
 }
 
 impl Print {
-    fn new(shot: &Snapshot) -> Self {
-        Self { picture: pixels(shot.preview.clone()), slot: Live::new([0.0; 2]), drop: Live::new([0.0; 2]), angle: Live::new(0.0) }
+    fn new(shot: &Arc<Snapshot>) -> Self {
+        Self {
+            shot: shot.clone(),
+            picture: pixels(shot.preview.clone()),
+            slot: Live::new([0.0; 2]),
+            drop: Live::new([0.0; 2]),
+            angle: Live::new(0.0),
+            fall: Live::new([0.0; 2]),
+            opacity: Live::new(1.0),
+        }
+    }
+
+    fn publish(&self, pose: rope::Pose) {
+        self.slot.set([pose.left - theme::SLOT_SIDE, 0.0]);
+        self.drop.set([0.0, pose.drop]);
+        self.angle.set(resting_tilt(self.shot.id) + pose.swing);
+        self.fall.set([0.0, theme::FALL * pose.fall]);
+        self.opacity.set(1.0 - pose.fall);
     }
 }
 
@@ -357,7 +376,13 @@ impl Clothesline {
         self.rail.set([0.0, rail]);
         // The title comes as the screws pass under it, and the rest as the line arrives.
         self.titles.set(smooth((cord + ends + rail - 43.0) / 18.0));
-        self.readout.set(smooth((portion - 0.875) / 0.125));
+        let readout = smooth((portion - 0.875) / 0.125);
+        let empty = if self.shots.is_empty() {
+            self.rope.leaving().map(|(_, pose)| pose.fall).fold(1.0, f32::min)
+        } else {
+            1.0
+        };
+        self.readout.set(readout * empty);
         self.scroller.set(scroller);
         let knots = self.rope.knots();
         let points: Vec<[f32; 2]> = (0..KNOTS).map(|i| [self.rope.knot_x(i), cord + knots[i]]).collect();
@@ -378,7 +403,13 @@ impl Clothesline {
         let built: Vec<usize> = (first..end).chain(cursor).collect();
 
         let before = self.prints.len();
-        self.prints.retain(|id, _| built.iter().any(|&index| self.shots[index].id == *id));
+        self.prints.retain(|id, print| {
+            if let Some((_, pose)) = self.rope.leaving().find(|(gone, _)| gone == id) {
+                print.publish(pose);
+                return true;
+            }
+            built.iter().any(|&index| self.shots[index].id == *id)
+        });
         let mut changed = self.prints.len() != before;
         for index in built {
             let shot = &self.shots[index];
@@ -387,11 +418,13 @@ impl Clothesline {
                 changed = true;
                 Print::new(shot)
             });
-            print.slot.set([pose.left - theme::SLOT_SIDE, 0.0]);
-            print.drop.set([0.0, pose.drop]);
-            print.angle.set(resting_tilt(shot.id) + pose.swing);
+            print.publish(pose);
         }
         changed || calm_changed
+    }
+
+    pub fn leaving(&self) -> impl Iterator<Item = &Arc<Snapshot>> {
+        self.rope.leaving().filter_map(|(id, _)| self.prints.get(&id).map(|print| &print.shot))
     }
 
     /// Whether the line is down and the row at rest.
@@ -468,7 +501,7 @@ impl Clothesline {
         let pivot = [at.left + width / 2.0, top + at.drop - theme::PIVOT];
         let below = |angle: f32, far: f32| [pivot[0] - far * angle.sin(), pivot[1] + far * angle.cos()];
         Some(Pose {
-            center: below(angle, scale * (height / 2.0 + theme::PIVOT)),
+            center: below(angle, scale * (height / 2.0 + theme::PIVOT) + theme::FALL * at.fall),
             size: [width * scale, height * scale],
             angle,
             scale,
@@ -641,6 +674,10 @@ impl Clothesline {
 
     /// Takes in a snapshot that was added, removed or brought back.
     pub fn changed(&mut self) -> bool {
+        self.refresh(&[])
+    }
+
+    fn refresh(&mut self, restored: &[u64]) -> bool {
         if !self.out {
             return false;
         }
@@ -654,7 +691,7 @@ impl Clothesline {
         let arrived: Vec<u64> = kept
             .iter()
             .map(|shot| shot.id)
-            .filter(|id| self.shots.last().is_none_or(|newest| *id > newest.id))
+            .filter(|id| self.shots.last().is_none_or(|newest| *id > newest.id) && !restored.contains(id))
             .collect();
         self.shots = kept;
         self.confirming &= !self.shots.is_empty();
@@ -769,7 +806,11 @@ impl Clothesline {
 
     pub fn remove(&mut self, id: u64) {
         let Some(index) = self.index(id) else { return };
+        if self.away != Some(id) && !self.reduced() {
+            self.rope.detach(index);
+        }
         self.snapshots.remove(id);
+        self.confirming = false;
         self.hovered = None;
         // Its successor takes the keyboard's place, or else the one before it.
         let had_cursor = self.cursor.is_some();
@@ -795,8 +836,15 @@ impl Clothesline {
             return;
         }
         let restored = self.snapshots.undo();
+        let returning = match restored.as_slice() {
+            [id] if !self.reduced() && !self.rope.leaving().any(|(gone, _)| gone == *id) => Some(*id),
+            _ => None,
+        };
         self.hovered = None;
-        self.changed();
+        self.refresh(&restored);
+        if let Some(index) = returning.and_then(|id| self.index(id)) {
+            self.rope.restore(index);
+        }
         if let Some(&id) = restored.last() {
             self.selected = id;
             self.cursor = self.cursor.map(|_| id);

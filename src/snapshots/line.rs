@@ -32,10 +32,12 @@ pub fn view<S: Embeds>(line: &Clothesline, empty: &'static str) -> El {
         .live_offset(&line.rail)
         .children(pull)
         .child(wire)
-        .children((0..line.shots.len()).filter_map(|index| print::<S>(line, index)));
+        .children(line.shots.iter().filter_map(|shot| print::<S>(line, shot)))
+        .children(line.leaving().filter_map(|shot| print::<S>(line, shot)).map(El::inert));
     let empty = line.shots.is_empty().then(|| {
         row()
             .key("empty")
+            .transition(theme::fade())
             .absolute(0.0, setting.cord + theme::EMPTY_Y)
             .w(width)
             .justify_center()
@@ -158,8 +160,7 @@ fn scrollbar<S: Embeds>(line: &Clothesline) -> El {
 
 /// A print with its peg and, level under it, when it was taken or what can be done with it. `None`
 /// for one that doesn't exist now.
-fn print<S: Embeds>(line: &Clothesline, index: usize) -> Option<El> {
-    let shot = &line.shots[index];
+fn print<S: Embeds>(line: &Clothesline, shot: &Arc<Snapshot>) -> Option<El> {
     let id = shot.id;
     let [width, height] = print_size(shot.width, shot.height);
     let at = line.prints.get(&id)?;
@@ -174,6 +175,7 @@ fn print<S: Embeds>(line: &Clothesline, index: usize) -> Option<El> {
     let paper = el()
         .key(format!("paper-{id}"))
         .size(width, height)
+        .live_offset(&at.fall)
         .origin(0.5, pivot)
         .rotate(straight)
         .rotate_motion(theme::SETTLE)
@@ -209,11 +211,12 @@ fn print<S: Embeds>(line: &Clothesline, index: usize) -> Option<El> {
         .child(below);
     let slot = el()
         .key(format!("slot-{id}"))
-        // Scrolling into sight shows nothing: only removing one fades it away.
+        // Scrolling into sight never fades a print in.
         .mount_whole()
         .absolute(0.0, line.setting.cord + theme::SLOT)
         .size(width + 2.0 * theme::SLOT_SIDE, theme::SLOT_END - theme::SLOT)
         .live_offset(&at.slot)
+        .live_opacity(&at.opacity)
         .on_hover_change(move |state: &mut S, over, tx: &mut Tx| {
             // Prints passing under the pointer don't change.
             if !state.line().calm() {
@@ -293,5 +296,12 @@ fn quick<S: Embeds>(line: &Clothesline, id: u64) -> El {
                 state.moved(tx);
             })
     };
-    row().key("quick").h(32.0).gap(3.0).center().child(action(Action::Copy)).child(action(Action::Save))
+    let delete = button(&format!("delete-{id}"), "Delete snapshot", &style::TRASH)
+        .w(34.0)
+        .fill(color(theme::MATTE))
+        .on_press(act::<S>(move |line| line.remove(id)));
+    row().key("quick").h(32.0).gap(3.0).center()
+        .child(action(Action::Copy))
+        .child(action(Action::Save))
+        .child(delete)
 }
