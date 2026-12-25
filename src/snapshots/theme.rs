@@ -51,6 +51,8 @@ pub const PRINT_TOP: f32 = 70.0;
 /// Where the captions go, and the zone that keeps a print's buttons up.
 pub const CAPTION: f32 = 224.0;
 pub const ZONE: (f32, f32) = (67.0, 259.0);
+/// How much wider than its print that zone is, on each side.
+pub const SLOT_SIDE: f32 = 12.0;
 /// How far above a print its pivot is.
 pub const PIVOT: f32 = 9.0;
 /// How the prints rest, in degrees, and their pegs.

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rune::{El, SurfaceFit, Tx, col, el, icon, row, spacer, text};
 
 use super::art::{self, Look};
-use super::clothesline::{Action, Clothesline, Strip, print_key, resting_tilt};
+use super::clothesline::{Action, Clothesline, print_key, resting_tilt};
 use super::theme::{self, color};
 use super::{Snapshot, layout};
 use crate::control::style;
@@ -33,7 +33,7 @@ pub fn view<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline) -> El {
     let content = if line.shots.is_empty() {
         content.child(empty(inner))
     } else {
-        line.built(&strip).into_iter().fold(content, |content, index| content.child(print::<S>(line, &strip, index)))
+        content.children((0..line.shots.len()).filter_map(|index| print::<S>(line, index)))
     };
     let surface = el()
         .size(width, theme::PANEL_HEIGHT)
@@ -114,13 +114,13 @@ fn empty(width: f32) -> El {
         .child(art::peg().absolute(width / 2.0 - art::PEG.0 / 2.0, -46.0).rotate(theme::PEG_TILT[0] * theme::RADIANS))
 }
 
-/// A print with its peg, its caption and the zone around them, where the line has it now.
-fn print<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, strip: &Strip, index: usize) -> El {
+/// A print with its peg, its caption and the zone around them, bound to where the line has it.
+/// `None` for one that doesn't exist now.
+fn print<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, index: usize) -> Option<El> {
     let shot = &line.shots[index];
     let id = shot.id;
     let [width, height] = layout::print_size(shot.width, shot.height);
-    let at = line.pose(strip, index);
-    let inner = strip.width - 2.0;
+    let at = line.prints.get(&id)?;
     let hot = line.is_hot(id);
     let pivot = -theme::PIVOT / height;
     let straight = if hot { -resting_tilt(id) } else { 0.0 };
@@ -137,36 +137,31 @@ fn print<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, strip: &Strip,
         .key("swing")
         .size(width, height)
         .origin(0.5, pivot)
-        .rotate(at.angle)
-        .rotate_motion(rune::Anim::INSTANT)
+        .live_rotation(&at.angle)
         .child(paper)
         .child(art::peg().absolute(width / 2.0 - art::PEG.0 / 2.0, -23.0).rotate(peg_tilt));
-    // Positions that follow the row are offsets that land at once: Rune would spring a change of
-    // place, and the prints would trail behind.
     let hanging = el()
         .key("hanging")
-        .absolute(12.0, 0.0)
-        .offset(0.0, at.y - theme::ZONE.0)
-        .offset_motion(rune::Anim::INSTANT)
+        .absolute(theme::SLOT_SIDE, 0.0)
+        .live_offset(&at.hang)
         .size(width, height)
         .child(swing);
 
     // The caption and the buttons fade into each other.
     let below = if hot { quick::<S>(line, id) } else { caption(shot) };
-    let below = below.absolute(0.0, theme::CAPTION - theme::ZONE.0).w(width + 24.0).transition(theme::fade());
+    let below = below.absolute(0.0, theme::CAPTION - theme::ZONE.0).w(width + 2.0 * theme::SLOT_SIDE).transition(theme::fade());
     let slot = el().key(format!("slot-{id}"));
     let slot = if line.appeared.contains(&id) { slot } else { slot.mount_whole() };
-    slot.absolute(0.0, theme::ZONE.0)
-        .offset(at.x - 12.0, 0.0)
-        .offset_motion(rune::Anim::INSTANT)
-        .size(width + 24.0, theme::ZONE.1 - theme::ZONE.0)
-        .opacity(layout::presence(at.x + width / 2.0, width, inner))
-        // It follows the print's place as it travels, without lagging behind.
-        .opacity_motion(rune::Anim::INSTANT)
+    let slot = slot
+        .absolute(0.0, theme::ZONE.0)
+        .live_offset(&at.slot)
+        .size(width + 2.0 * theme::SLOT_SIDE, theme::ZONE.1 - theme::ZONE.0)
+        .live_opacity(&at.presence)
         .transition(theme::rise(16.0))
-        .on_hover_change(move |state: &mut S, over, _: &mut Tx| state.borrow_mut().hover(id, over))
+        .on_hover_change(move |state: &mut S, over, tx: &mut Tx| state.borrow_mut().hover(id, over, tx))
         .child(hanging)
-        .child(below)
+        .child(below);
+    Some(slot)
 }
 
 /// The framed picture, which is also the button that opens it.
@@ -191,8 +186,8 @@ fn paper<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, shot: &Arc<Sna
         .radius(4.0)
         .clip_rounded(4.0)
         .fill(color(theme::MATTE));
-    if let Some(preview) = line.previews.get(&id) {
-        picture = picture.child(el().w_full().h_full().pixels_fit(preview, SurfaceFit::Fit));
+    if let Some(print) = line.prints.get(&id) {
+        picture = picture.child(el().w_full().h_full().pixels_fit(&print.picture, SurfaceFit::Fit));
     }
     let paper = el()
         .key(print_key(id))

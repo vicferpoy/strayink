@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use rune::{Cx, DragItem, El, FileDialogOptions, HelpLook, Icon, Key, KeyEvent, Phase, Pixels, Tx, WheelEvent};
+use rune::{Cx, DragItem, El, FileDialogOptions, HelpLook, Icon, Key, KeyEvent, Live, Phase, Pixels, Tx, WheelEvent};
 use xcap::image;
 
 use super::scroll::{Glide, Scroll};
@@ -45,12 +45,30 @@ impl Host {
     }
 }
 
-/// Where a print is: its left and top on the line, and how far it is tipped, in radians. The view
-/// only applies it, so that whatever moves the prints decides it.
-pub struct Pose {
-    pub x: f32,
-    pub y: f32,
-    pub angle: f32,
+/// A print that exists: its picture and where it is. The view is bound to its place, so that
+/// whatever moves the prints decides it, and moving them doesn't build the view again.
+pub struct Print {
+    pub picture: Pixels,
+    /// The left of its slot on the line.
+    pub slot: Live<[f32; 2]>,
+    /// How far below the top of its slot it hangs.
+    pub hang: Live<[f32; 2]>,
+    /// How far it is tipped, in radians.
+    pub angle: Live<f32>,
+    /// How solid it is.
+    pub presence: Live<f32>,
+}
+
+impl Print {
+    fn new(shot: &Snapshot) -> Self {
+        Self {
+            picture: pixels(shot.preview.clone()),
+            slot: Live::new([0.0; 2]),
+            hang: Live::new([0.0; 2]),
+            angle: Live::new(0.0),
+            presence: Live::new(1.0),
+        }
+    }
 }
 
 /// How a print rests, in radians.
@@ -110,8 +128,8 @@ pub struct Clothesline {
     pub viewing: bool,
     /// How many points across the line has.
     room: f32,
-    /// The pictures of the prints on screen.
-    pub previews: HashMap<u64, Pixels>,
+    /// The prints that exist, which are the ones the view draws.
+    pub prints: HashMap<u64, Print>,
     /// The picture the viewer shows, once it is decoded.
     pub full: Option<(u64, Pixels)>,
     /// What was just done with a snapshot and whether it worked, shown on its button for a moment.
@@ -147,7 +165,7 @@ impl Clothesline {
             focused: None,
             viewing: false,
             room: 1280.0,
-            previews: HashMap::new(),
+            prints: HashMap::new(),
             full: None,
             done: None,
             dones: 0,
@@ -176,14 +194,6 @@ impl Clothesline {
     /// The width of the line.
     pub fn width(&self) -> f32 {
         self.strip().width
-    }
-
-    /// Where the print at `index` is now.
-    pub fn pose(&self, strip: &Strip, index: usize) -> Pose {
-        let id = self.shots[index].id;
-        let x = strip.left(index, self.scroll.at()) + self.shifts.get(&id).map_or(0.0, |shift| shift.at);
-        let y = layout::hang(x + strip.widths[index] / 2.0, strip.width - 2.0);
-        Pose { x, y, angle: resting_tilt(id) + self.scroll.sway() }
     }
 
     /// Asks the host to put the line away.
@@ -233,7 +243,7 @@ impl Clothesline {
     }
 
     /// The prints that exist: the ones in sight and their neighbors, and the one the keyboard is on.
-    pub fn built(&self, strip: &Strip) -> Vec<usize> {
+    fn built(&self, strip: &Strip) -> Vec<usize> {
         let at = self.scroll.at();
         let in_sight = |index: &usize| {
             let left = strip.left(*index, at);
@@ -268,7 +278,7 @@ impl Clothesline {
         self.scroll.jump(0.0);
         self.shifts.clear();
         self.shots.clear();
-        self.previews.clear();
+        self.prints.clear();
         self.full = None;
     }
 
@@ -278,9 +288,10 @@ impl Clothesline {
         self.removed = self.snapshots.removed();
     }
 
-    fn settle(&mut self) {
-        self.rearranged = false;
+    /// Ends the change to what is on the line. Says whether there was one.
+    fn settle(&mut self) -> bool {
         self.appeared.clear();
+        std::mem::take(&mut self.rearranged)
     }
 
     /// Changes the row, sliding the prints that stay from where they were to their new places.
@@ -307,13 +318,40 @@ impl Clothesline {
         self.load();
     }
 
-    /// Makes the pictures of the prints that exist, and drops the others.
-    pub fn load(&mut self) {
-        let built: Vec<Arc<Snapshot>> = self.built(&self.strip()).iter().map(|&i| self.shots[i].clone()).collect();
-        self.previews.retain(|id, _| built.iter().any(|shot| shot.id == *id));
-        for shot in built {
-            self.previews.entry(shot.id).or_insert_with(|| pixels(shot.preview.clone()));
+    /// Puts the prints that exist where they are now, and drops the others. Says whether they are
+    /// not the same ones as before: only then does the view have to be built again.
+    pub fn load(&mut self) -> bool {
+        let strip = self.strip();
+        let built = self.built(&strip);
+        let before = self.prints.len();
+        self.prints.retain(|id, _| built.iter().any(|&index| self.shots[index].id == *id));
+        let mut changed = self.prints.len() != before;
+        let (at, sway, inner) = (self.scroll.at(), self.scroll.sway(), strip.width - 2.0);
+        for index in built {
+            let shot = &self.shots[index];
+            let x = strip.left(index, at) + self.shifts.get(&shot.id).map_or(0.0, |shift| shift.at);
+            let width = strip.widths[index];
+            let center = x + width / 2.0;
+            let print = self.prints.entry(shot.id).or_insert_with(|| {
+                changed = true;
+                Print::new(shot)
+            });
+            print.slot.set([x - theme::SLOT_SIDE, 0.0]);
+            print.hang.set([0.0, layout::hang(center, inner) - theme::ZONE.0]);
+            print.angle.set(resting_tilt(shot.id) + sway);
+            print.presence.set(layout::presence(center, width, inner));
         }
+        changed
+    }
+
+    /// Follows the hand or the wheel. The view is only built again if there is more to it than
+    /// a row that was already running.
+    fn run_on(&mut self, was_moving: bool, tx: &mut Tx) {
+        let settled = self.settle();
+        if !self.load() && was_moving && !settled {
+            tx.live_only();
+        }
+        self.animate(tx);
     }
 
     /// Takes in a snapshot that was added, removed or brought back.
@@ -376,7 +414,8 @@ impl Clothesline {
         }
     }
 
-    /// One frame of the movement, `now` seconds after the app started. Says whether anything moved.
+    /// One frame of the movement, `now` seconds after the app started. Says whether the view has to
+    /// be built again: the prints that exist move without that.
     pub fn tick(&mut self, now: f64, tx: &mut Tx) -> bool {
         if !self.moving() {
             self.frame = None;
@@ -385,12 +424,13 @@ impl Clothesline {
         // A long gap means the movement just started.
         let seconds = self.frame.map(|then| (now - then) as f32).filter(|gap| *gap < 0.1).unwrap_or(1.0 / 120.0);
         self.frame = Some(now);
-        self.settle();
+        let settled = self.settle();
+        let was_running = self.scroll.moving();
         self.scroll.step(seconds.min(1.0 / 30.0));
         self.shifts.retain(|_, shift| shift.step(seconds.min(1.0 / 30.0)));
-        self.load();
         self.animate(tx);
-        true
+        // A print under the pointer straightens once the row stops.
+        self.load() || settled || was_running != self.scroll.moving()
     }
 
     /// The wheel or a trackpad over the line, on either axis.
@@ -400,20 +440,19 @@ impl Clothesline {
         if delta == 0.0 || self.strip().max == 0.0 {
             return;
         }
-        self.settle();
+        let was_moving = self.scroll.moving();
         match (event.notch, self.reduced.get()) {
             (true, false) => self.scroll.go_by(delta.signum() * theme::NOTCH),
             (true, true) => self.scroll.jump(self.scroll.at() + delta.signum() * theme::NOTCH),
             (false, false) => self.scroll.nudge(delta),
             (false, true) => self.scroll.jump(self.scroll.at() + delta),
         }
-        self.load();
-        self.animate(tx);
+        self.run_on(was_moving, tx);
     }
 
     /// The pointer pulling the bare cord.
     pub fn pull(&mut self, drag: &mut rune::Drag, tx: &mut Tx) {
-        self.settle();
+        let was_moving = self.scroll.moving();
         match drag.phase {
             Phase::Down => {
                 drag.data = self.scroll.at();
@@ -425,11 +464,14 @@ impl Clothesline {
                 self.scroll.release(velocity);
             }
         }
-        self.load();
-        self.animate(tx);
+        self.run_on(was_moving, tx);
     }
 
-    pub fn hover(&mut self, id: u64, over: bool) {
+    pub fn hover(&mut self, id: u64, over: bool, tx: &mut Tx) {
+        // Prints passing under the pointer don't change.
+        if self.scroll.moving() {
+            tx.live_only();
+        }
         if over {
             self.hovered = Some(id);
         } else if self.hovered == Some(id) {

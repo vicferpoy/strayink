@@ -16,7 +16,7 @@ pub fn view<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, [width, hei
         let size = (shot.width as f32 * fit, shot.height as f32 * fit);
         let id = shot.id;
         // Its preview stands in until the picture is decoded.
-        let pixels = line.full.as_ref().filter(|(full, _)| *full == id).map(|(_, full)| full).or(line.previews.get(&id));
+        let pixels = line.full.as_ref().filter(|(full, _)| *full == id).map(|(_, full)| full).or(line.prints.get(&id).map(|print| &print.picture));
         let picture = el()
             .key(format!("large-{id}"))
             .size(size.0, size.1)

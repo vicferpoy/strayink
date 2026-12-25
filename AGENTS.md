@@ -93,8 +93,9 @@ Rules that are easy to break:
   only a `Host` to post changes and to close. Keep the viewer and what can be done with a snapshot
   in it, and everything about where it shows in `overlay.rs`, which a bar on the computer will
   replace. Open and close it with `LineOverlay::set_open` or `toggle`.
-- **The view only applies where a print is** (`Clothesline::pose`), so that what moves the prints can
-  change without touching the view.
+- **The view is bound to where a print is** (`Print`, set in `Clothesline::load`), so that what moves
+  the prints can change without touching the view, and moving them doesn't build it again. Call `load`
+  after anything that changes which prints exist or where they are.
 - **The clothesline must not cost a click or a frame.** Its overlay is hidden while the line is away,
   takes input only where the line is, and draws nothing once still.
 - **Overlay changes made from outside its window need `Tx::animated`**, or Rune applies them without
