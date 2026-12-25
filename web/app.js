@@ -19,6 +19,8 @@ const PALM_GRACE_MS = 500;
 const PEN_DEVICE = "strayink.pen";
 /** A finger's stroke shows once it has gone this far, or lifted: a pinch that starts leaves no mark. */
 const FINGER_SLOP_PX = 8;
+/** A finger that stays this long rests on the picture, and places no note when it lifts. */
+const TAP_MS = 500;
 /**
  * A second finger turns a stroke into a pinch while the stroke is younger than this or has gone less
  * far than this. Past both, it was meant: a hand that rests or a thumb that strays must not take it.
@@ -719,7 +721,7 @@ function tapText({ color, size, text }, sample, closed, pointerType) {
   // the field. Nor can a note be measured before its font has loaded.
   if (closed === "note" || !lettered) return;
   if (tooLong(text)) {
-    toolbar.notify("Too long. 500 characters at most.");
+    toolbar.notify("500 characters max");
     return;
   }
   const note = layOut(text, size, sample.slice(0, 2), screen);
@@ -819,8 +821,10 @@ canvas.addEventListener("click", (event) => {
 });
 // A finger that draws gets no click, see `touchstart` below. The end of its touch may too, and comes
 // after the browser has closed panels for the lift.
+// A stylus sends touches too, and its own click is still to come.
 canvas.addEventListener("touchend", () => {
-  if (writing === "touch") toolbar.write();
+  if (writing !== "touch") return;
+  toolbar.write();
   writing = null;
 });
 
@@ -876,11 +880,12 @@ function liftPen(cancelled = false) {
   // A finger that lifted without moving leaves its dot, unless the tap was to close a panel. With a
   // shape it is a tap, jitter and all.
   if (pen.held && !cancelled && !pen.dismissing) begin(isBrush(pen.style.tool) ? pen.held : pen.held.slice(0, 1));
-  const { id, erased, sampling, color, tap, reach, dismissing } = pen;
+  const { id, erased, sampling, color, tap, reach, since, dismissing } = pen;
   dropPen();
   if (tap) {
-    // Only a tap: a finger that dragged asks for nothing.
-    if (!cancelled && !dismissing && reach <= FINGER_SLOP_PX) tapText(tap.style, tap.sample, null, "touch");
+    // Only a tap: a finger that dragged or rested asks for nothing.
+    const tapped = reach <= FINGER_SLOP_PX && performance.now() - since < TAP_MS;
+    if (!cancelled && !dismissing && tapped) tapText(tap.style, tap.sample, null, "touch");
     return;
   }
   if (sampling) {

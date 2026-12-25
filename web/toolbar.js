@@ -650,19 +650,26 @@ export function createToolbar(actions) {
   const [tools, toolsRule, colors, historyRule, history] = rows[0].children;
   const [capture, viewRule, view] = rows[1].children;
   const twoRows = matchMedia("(width <= 980px) and (height > 500px), (width < 700px), (orientation: portrait)");
+  /** So narrow that the actions take two lines. */
+  const tight = matchMedia("(width < 360px)");
   function arrange() {
     const order = (items) => (settings.right ? items.toReversed() : items);
-    // On a phone undo, redo and clear go with the actions, so that each half fits in a row.
+    // On a phone undo and redo go with the actions, so that each half fits in a row.
     const [drawing, acting] = phone.matches
       ? [[tools, toolsRule, colors], [history, historyRule, capture, viewRule, view]]
       : [[tools, toolsRule, colors, historyRule, history], [capture, viewRule, view]];
+    // Clear sits past a divider there: a tap that misses Redo would clear, and take what Redo had.
+    if (phone.matches) capture.prepend(byId("clear"));
+    else history.append(byId("clear"));
     rows[0].append(...order(drawing));
-    rows[1].append(...order(acting));
+    // The narrowest phone has undo, redo and "More" on one line, and the rest under a rule.
+    rows[1].append(...(tight.matches ? [...order([history, view]), historyRule, capture, viewRule] : order(acting)));
     // In a single line the groups of actions change sides with the drawing ones too.
     dock.append(...(settings.right && !twoRows.matches ? [rows[1], between, rows[0]] : [rows[0], between, rows[1]]));
     byId("swap").lastElementChild.textContent = `Move tools ${settings.right ? "left" : "right"}`;
   }
   twoRows.addEventListener("change", arrange);
+  tight.addEventListener("change", arrange);
   phone.addEventListener("change", () => {
     cancelDrag();
     arrange();

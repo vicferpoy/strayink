@@ -706,8 +706,17 @@ input[type="range"]::-webkit-slider-thumb {
   body:has(#fullscreen:not([hidden])) #more-panel #fullscreen-row, body:has(#zoom:not([hidden])) #copy-row { display: flex; }
 }
 
+/* Too narrow for the tools beside the colors, and for the actions in one line: each group is centered
+   on a line of its own or shared whole, and only the rule past undo and redo stays, under them.
+   `toolbar.js` has the same query. */
+@media (width < 360px) {
+  .row { justify-content: space-around; }
+  .row .sep { display: none; }
+  .row .sep.history { display: block; flex-basis: 100%; height: 1px; margin: 4px 0; }
+}
+
 /* Upright: the free color field goes under the grid. */
-@media (width < 600px) {
+@media (width < 600px) and ((orientation: portrait) or (height > 500px)) {
   #spectrum { flex-direction: column; }
   #palette { flex: none; height: 264px; }
   #mix { width: auto; }

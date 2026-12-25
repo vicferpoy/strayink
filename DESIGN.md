@@ -145,12 +145,12 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 - Snap switches on square, circle and 45° constraints. Keep “Or hold still at the end.” Point sampling reads the clean image.
 - Copy and Snapshot keep the ink, so people can record a drawing step by step. Clearing is theirs. Update the count in place.
 - More holds the mark, latency, handedness, full screen and, once a pen has been seen, the Draw with finger switch. A usable toolbar implies connection.
-- On a phone, narrow or as short as one on its side, use two rows upright and one on its side. Undo, redo and Clear ink join the actions and Collapse moves to More. Below 400 wide, and from 700 to 719 on its side, Full screen moves to More too, and Copy while the zoom button takes its place. Elsewhere More has Full screen only while zoom takes its place. Panels rise from the bottom, and the color grid has cells of at least 44.
+- On a phone, narrow or as short as one on its side, use two rows upright; on its side, one from 700 wide and two below. Undo and redo join the actions. Clear ink stands past their divider, with the capture actions, so a tap that misses Redo doesn’t clear. Collapse moves to More. Below 360 wide, tools and colors take a line each, and the actions go under a rule below Undo, Redo and More. Below 400 wide, and from 700 to 719 on its side, Full screen moves to More too, and Copy while the zoom button takes its place. Elsewhere More has Full screen only while zoom takes its place. Panels rise from the bottom, and the color grid has cells of about 44.
 - On loss, disable input, dismiss panels and dim the last frame. Show the broken tablet, “Reconnecting…” and the recovery instruction. An expired QR needs a new scan.
 - A note wraps where it is placed, at 32 em at most, and moves only as far as it takes to stay on the
   shared screen. However its panel closes, except with Cancel, the next pen tap places it. A pen on the
   picture with the panel open only closes it. A finger that draws does the same, and places it on
-  lifting after a tap, never with a pinch. A note lost with the connection returns to the field. On a
+  lifting after a tap of under half a second, never with a pinch. A note lost with the connection returns to the field. On a
   phone too the panel stays in the upper half, where the keyboard doesn’t reach. On its side it has two
   rows: the field, then its size and the buttons.
 - A pen contact removes panels, notices and their animations before sample zero.

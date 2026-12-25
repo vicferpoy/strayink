@@ -89,7 +89,7 @@ Rules that are easy to break:
   turns it off. Otherwise fingers only move the view. A thumb that rests beside the picture takes no
   part. A drawing finger goes the way of the pen, but sends nothing until it has moved or lifted, so
   that the start of a pinch leaves no mark anywhere. With the text tool it places the note, or asks
-  for one, on lifting after a tap, where the pen does on contact. A finger's tap that closes a panel
+  for one, on lifting after a short tap, where the pen does on contact. A finger's tap that closes a panel
   draws nothing; every contact of the pen counts.
 - **The phone layout is one media query,** the same in `web/style.css` and `web/toolbar.js` (`PHONE`):
   narrow, or as short as a phone on its side. There the toolbar leaves Collapse to "More", undo, redo
