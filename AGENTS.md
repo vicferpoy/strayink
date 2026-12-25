@@ -95,6 +95,7 @@ Rules that are easy to break:
   narrow, or as short as a phone on its side. There the toolbar leaves Collapse to "More", undo, redo
   and Clear change rows, panels are sheets and the color grid is coarser. Where Clear and Full screen
   don't both fit, Full screen is in "More" too, and so is Copy while the zoom button has its place.
+  Below 360 wide a second pair (`tight`) puts the actions on two lines.
 - **Nothing may stay over the canvas,** or it loses its low latency. The toolbar takes its own space,
   also in portrait, where `park` in `web/app.js` moves it down to the picture. Its panels, notices and
   hints lie over the canvas only for a moment. A pen that touches the screen removes them at once and
