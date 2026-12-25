@@ -528,6 +528,8 @@ body[data-state="idle"] canvas { visibility: hidden; }
     background: linear-gradient(to right, Highlight var(--filled), CanvasText var(--filled));
     forced-color-adjust: none;
   }
+  /* The thumb inherits that opt out from the track. */
+  input[type="range"]::-webkit-slider-thumb { border-color: CanvasText; background: Canvas; }
   /* The rings that mark the ink keep the color of the dot, so they name a system color. */
   #current-color .dot, .swatches button[aria-pressed="true"] .dot, #expand .dot { outline-color: CanvasText; }
 }
