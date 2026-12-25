@@ -16,7 +16,7 @@ use crate::server::Canvas;
 use crate::sharing::{Sharing, Status};
 use crate::source::{self, Choice, Source};
 use picker::Pickers;
-use style::{FAINT, MUTED, SUCCESS, TEXT, WARNING};
+use style::{FAINT, MUTED, SUCCESS, WARNING};
 
 const SIZE: (f32, f32) = (940.0, 680.0);
 const MIN_SIZE: (f32, f32) = (820.0, 640.0);
@@ -272,8 +272,7 @@ fn header(state: &State) -> El {
         .px(4.0)
         .items_center()
         .gap(10.0)
-        .child(style::logo(30.0))
-        .child(text("Inkpane").font(style::HEADING).color(Color::srgb(TEXT)))
+        .child(style::lockup(28.0))
         .child(spacer())
         .child(
             row()

@@ -54,27 +54,21 @@ icons! {
     ALERT => r#"<path d="M12 4.5l8.5 14.5h-17zM12 10v4M12 16.8h.01"/>"#,
 }
 
-/// The mark of the app: two corners of a frame and a stroke of ink that leaves it. This is the
-/// drawing for sizes above 24 px.
-pub fn logo(size: f32) -> El {
-    const VIEW: f32 = 96.0;
+/// The mark with the name of the app, as `lockup-on-dark.svg` draws them. This is the drawing for
+/// heights above 24 px.
+pub fn lockup(height: f32) -> El {
+    const SVG: &str = include_str!("../../assets/logo/lockup-on-dark.svg");
+    const VIEW: (f32, f32) = (377.0, 96.0);
+    // The three paths of the drawing, in order: the corners, the ink and the name.
+    let mut paths = SVG.split(r#" d=""#).skip(1).filter_map(|rest| rest.split('"').next());
+    let [corners, ink, name] = std::array::from_fn(|_| paths.next().unwrap_or_default());
     let mark = Shape::new()
         // The view box scales the paths but not the width of a stroke.
-        .stroke_svg(
-            "M14 34V26C14 18 18 14 26 14H51 M82 62V70C82 78 78 82 70 82H45",
-            10.0 * size / VIEW,
-            LineCap::Round,
-            Color::srgb(TEXT),
-        )
-        .fill_svg(
-            "M4.4 60.94C15.53 43.06 46.1 24.04 61.94 24.04C72.36 24.04 74.77 32.28 65.84 42.12C60.16 48.4 \
-             51.49 53.54 45 59.5C64 53 82 40 93 28.5C88 46.03 57.07 70.98 38.95 70.98C27.94 70.98 26.59 \
-             61.76 33.92 52.71C38.45 47.11 46.46 41.37 52 36C37.99 41.99 21.25 55.17 12.71 66.83C11.81 \
-             68.05 10.91 69.4 8.59 69.4C5.45 69.4 3.33 66.94 3.33 64.12C3.33 62.76 3.81 61.89 4.4 60.94Z",
-            Color::srgb(RED),
-        )
-        .view_box(VIEW, VIEW);
-    canvas(mark).size(size, size).label("Inkpane")
+        .stroke_svg(corners, 10.0 * height / VIEW.1, LineCap::Round, Color::srgb(TEXT))
+        .fill_svg(ink, Color::srgb(RED))
+        .fill_svg(name, Color::srgb(TEXT))
+        .view_box(VIEW.0, VIEW.1);
+    canvas(mark).size(height * VIEW.0 / VIEW.1, height).label("Inkpane")
 }
 
 pub fn kit() -> Kit {
