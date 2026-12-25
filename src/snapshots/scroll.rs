@@ -6,6 +6,14 @@ use super::theme;
 /// The longest step taken at once, so that the springs stay stable.
 const STEP: f32 = 1.0 / 240.0;
 
+/// The steps a frame of `seconds` takes: equal ones that add up to it, so that the row runs the same
+/// however many frames a display shows.
+fn steps(seconds: f32) -> (usize, f32) {
+    let seconds = seconds * theme::PACE;
+    let count = (seconds / STEP).ceil().max(1.0);
+    (count as usize, seconds / count)
+}
+
 /// A damped spring at rest on zero.
 #[derive(Clone, Copy, Default)]
 pub struct Glide {
@@ -31,8 +39,9 @@ impl Glide {
 
     /// Moves toward zero for `seconds`. False once it is there.
     pub fn step(&mut self, seconds: f32) -> bool {
-        for _ in 0..(seconds / STEP).ceil() as usize {
-            self.pull(0.0, theme::REFLOW, STEP);
+        let (count, dt) = steps(seconds);
+        for _ in 0..count {
+            self.pull(0.0, theme::REFLOW, dt);
         }
         let moving = !self.resting(0.0, 0.3);
         if !moving {
@@ -126,21 +135,22 @@ impl Scroll {
         if !self.moving {
             return;
         }
-        for _ in 0..(seconds / STEP).ceil() as usize {
+        let (count, dt) = steps(seconds);
+        for _ in 0..count {
             let beyond = self.row.at.clamp(0.0, self.max);
             if self.held {
                 // The hand moves it: its speed only fades, for the sway.
-                self.row.velocity *= (-theme::FRICTION * 4.0 * STEP).exp();
+                self.row.velocity *= (-theme::FRICTION * 4.0 * dt).exp();
             } else if let Some(target) = self.target {
-                self.row.pull(target, theme::TRAVEL, STEP);
+                self.row.pull(target, theme::TRAVEL, dt);
             } else if beyond != self.row.at {
-                self.row.pull(beyond, theme::STOP, STEP);
+                self.row.pull(beyond, theme::STOP, dt);
             } else {
-                self.row.velocity *= (-theme::FRICTION * STEP).exp();
-                self.row.at += self.row.velocity * STEP;
+                self.row.velocity *= (-theme::FRICTION * dt).exp();
+                self.row.at += self.row.velocity * dt;
             }
             let trail = (-self.row.velocity * theme::SWAY_PER_SPEED).clamp(-theme::SWAY_MOST, theme::SWAY_MOST);
-            self.sway.pull(trail, theme::SWING, STEP);
+            self.sway.pull(trail, theme::SWING, dt);
         }
         let end = self.target.unwrap_or(self.row.at.clamp(0.0, self.max));
         let still = self.sway.resting(0.0, 0.002)

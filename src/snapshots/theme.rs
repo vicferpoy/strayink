@@ -62,6 +62,9 @@ pub const PEG_TILT: [f32; 4] = [-6.0, 5.0, -4.0, 6.0];
 pub const LIFT: f32 = 1.075;
 
 // Running the row along the cord. Springs here are `(period in seconds, damping)`.
+/// How fast time runs for the row, against the clock. Its springs and friction below were judged by
+/// eye running this much faster, so this is what keeps their feel.
+pub const PACE: f32 = 143.0 / 120.0;
 /// How fast a flung row slows down, per second.
 pub const FRICTION: f32 = 3.2;
 /// How much of a pull past an end it gives.
