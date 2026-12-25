@@ -26,6 +26,7 @@ and how to run it. "Inkpane" is a provisional name.
 | `src/server.rs` | `Canvas`, the shared drawing, and the `/ink` and `/screen` WebSockets |
 | `src/screen.rs` | Screen recording, changed areas as JPEG, copy to the clipboard |
 | `src/control.rs` | Control window: QR code, connection status, "Clear drawing" |
+| `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
 
 Rules that are easy to break:
@@ -51,7 +52,7 @@ relying on memory or on newer documentation.
 
 ```sh
 cargo build --release
-cargo test
+scripts/test-changed.sh   # only the tests your change affects, see Tests
 cargo clippy --all-targets -- -D warnings
 cargo check --target aarch64-apple-darwin   # type-checks the Mac build from any system
 ```
@@ -65,6 +66,7 @@ From WSL, use the Windows toolchain with a target folder on the Windows drive:
 export CARGO_TARGET_DIR="$(cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')\\inkpane\\target"
 export WSLENV=CARGO_TARGET_DIR
 cargo.exe build --release
+CARGO=cargo.exe scripts/test-changed.sh
 ```
 
 - Close the app before building, because Windows locks the running `.exe`.
@@ -73,8 +75,45 @@ cargo.exe build --release
 - The app always uses port 7420, so only one copy can run. Worktrees share the target folder too, so
   build again before running: the `.exe` may come from another one.
 
-There are no end-to-end tests in the repository. For a change in drawing, connection or streaming, also
-try the page in Chrome with simulated pen input, and say what was not tried on a real tablet.
+For a change in drawing, connection or streaming, also try the page in Chrome with simulated pen input,
+and say what was not tried on a real tablet.
+
+## Tests
+
+Don't add tests by default. Most changes need none.
+
+- **Prefer flow or end-to-end tests**, and only for important behavior that must not change. They go
+  through the real entry points, such as the WebSockets or the page, and check what the user would notice.
+- **Write a unit test only for critical logic** that can break unnoticed and that a flow test can't cover
+  well, such as the bounds of the changed screen area.
+- **Never unit test anything visual:** shapes, stroke widths, colors, layout, styles or the control window.
+  Check those by looking at them.
+
+`src/flows.rs` protects these flows by connecting WebSocket clients to the real server:
+
+1. **Pairing** (`pairing`): a valid token connects, an invalid one is rejected with close code 4401.
+2. **Shared drawing** (`shared_drawing`): a stroke, undo or clear reaches the other tablets, and a tablet
+   that joins or reconnects gets the current drawing.
+3. **Live screen** (`live_screen`): the first picture arrives whole, then only changes, each one after the
+   previous acknowledgment. The pictures are simulated, so recording the real screen is not covered.
+
+The tablet page has no automated tests. Try it in Chrome.
+
+### Run only what the change affects
+
+`scripts/test-changed.sh [base]` picks the tests from the files that differ from `base` (`origin/main` by
+default), including uncommitted ones.
+
+CI has two independent workflows, and each one starts only when its files change:
+
+- **Check** (`check.yml`): any change in `src/` or the dependencies. It only runs `cargo check` for Windows
+  and macOS, from Linux.
+- **Test** (`test.yml`): files with tests. It runs the script above on Windows.
+
+- Don't run the whole suite "just in case", and don't repeat tests that passed if the code hasn't changed.
+- When adding a source file with tests, add it to the script and to `paths` in
+  `.github/workflows/test.yml`.
+- Keep CI fast: no lints or release builds. Run clippy locally.
 
 ## Conventions
 

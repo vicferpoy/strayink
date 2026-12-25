@@ -1,0 +1,42 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+    paths: &tested
+      - src/ink.rs
+      - src/screen.rs
+      - src/server.rs
+      - src/flows.rs
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - scripts/test-changed.sh
+      - .github/workflows/test.yml
+  pull_request:
+    paths: *tested
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its previous run. Every push to main runs.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/test-changed.sh "$BASE"
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

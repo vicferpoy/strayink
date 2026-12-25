@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Runs only the tests affected by the files that differ from a base commit, uncommitted ones included.
+# Usage: [CARGO=cargo.exe] scripts/test-changed.sh [base, origin/main by default]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+base=$(git merge-base "${1:-origin/main}" HEAD)
+changed=$(git diff --name-only --no-renames "$base"; git ls-files --others --exclude-standard)
+
+filters=()
+while read -r file; do
+  case $file in
+    src/ink.rs) filters+=(flows::shared_drawing) ;;
+    src/screen.rs) filters+=(screen:: flows::live_screen) ;;
+    src/server.rs | src/flows.rs) filters+=(flows::) ;;
+    Cargo.toml | Cargo.lock | rust-toolchain.toml | scripts/test-changed.sh | .github/workflows/test.yml)
+      filters+=(::) ;; # Matches every test.
+  esac
+done <<< "$changed"
+
+if ((${#filters[@]} == 0)); then
+  echo "No tests cover the changed files."
+  exit
+fi
+echo "Running: ${filters[*]}"
+"${CARGO:-cargo}" test -- "${filters[@]}"
