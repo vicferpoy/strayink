@@ -1,7 +1,7 @@
 //! What the bar looks like. Its elements are built at their resting places once, and then moved by
 //! the values of `Live`, so that no frame of a movement builds them again.
 
-use rune::{Color, Cursor, Cx, El, Icon, LineCap, PointerEvent, Shadow, Shape, Tx, canvas, el, row};
+use rune::{Color, Cursor, Cx, El, Icon, PointerEvent, Shadow, Tx, el, row};
 
 use super::layout::{self, COMPACT, FOLDED, MARK, NARROW};
 use super::{Bar, Kind, Window};
@@ -10,8 +10,6 @@ use crate::actions::Action;
 use crate::control::style::{self, paint};
 
 const RADIUS: f32 = 11.0;
-/// The red of the ink in the mark.
-const RED: u32 = 0xe5484d;
 /// Behind the eye while the ink is hidden.
 const HIDDEN_GROUND: u32 = 0x493929;
 
@@ -101,18 +99,11 @@ fn glyph(symbol: &'static Icon, size: f32) -> El {
 
 /// The small drawing of the mark. A press opens the app, a drag moves the bar.
 fn mark() -> El {
-    const SVG: &str = include_str!("../../assets/logo/mark-small.svg");
-    let mut paths = SVG.split(r#" d=""#).skip(1).filter_map(|rest| rest.split('"').next());
-    let [corners, ink] = std::array::from_fn(|_| paths.next().expect("the mark has corners and ink"));
-    let shape = Shape::new()
-        // The view box scales the paths but not the width of a stroke.
-        .stroke_svg(corners, 2.0 * MARK / 16.0, LineCap::Round, paint(style::PAPER))
-        .fill_svg(ink, paint(RED))
-        .view_box(16.0, 16.0);
+    let drawing = style::drawing(include_str!("../../assets/logo/mark-small-on-dark.svg"), MARK);
     let name = format!("Open {NAME}");
     button("mark", &name, NARROW)
         .absolute(0.0, 0.0)
-        .child(canvas(shape).size(MARK, MARK).a11y_hidden())
+        .child(drawing.a11y_hidden())
         .on_press(|bar: &mut Bar| bar.run(Action::Open))
         .on_drag(Bar::drag)
 }

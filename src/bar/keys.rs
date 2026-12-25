@@ -20,7 +20,7 @@ pub fn install<S>(app: &mut App<S>, bar: Handle) -> OverlayHandle<Keys> {
         exclude_from_capture: screen::HIDE_OVERLAY,
         ..Default::default()
     };
-    let spec = OverlaySpec::new("Inkpane snapshots", (1.0, 1.0), view)
+    let spec = OverlaySpec::new("Strayink snapshots", (1.0, 1.0), view)
         .options(options)
         .on_key(|keys: &mut Keys, event: &KeyEvent, tx: &mut Tx| {
             let (event, repeat) = (event.clone(), tx.key_repeat());

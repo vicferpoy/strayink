@@ -8,16 +8,21 @@
 
 :root {
   color-scheme: dark;
-  --background: #111315;
-  --surface: #222528;
-  --raised: #323539;
-  --line: #414448;
-  --text: #f7f8f9;
-  --muted: #b4b8be;
-  /* The selected tool, and what sits on it. */
-  --on: #f4f5f6;
-  --on-text: #151719;
+  /* Around the shared picture. `app.js` paints the canvas with it too. */
+  --background: #151619;
+  /* Toolbar, panels and notices. */
+  --surface: #222427;
+  /* Under the pointer, and the choice within a panel. */
+  --raised: #333539;
+  --line: #45484d;
+  /* Text, the selected tool and focus, with `--ground` for what sits on them. */
+  --paper: #f6f5f1;
+  --ground: #17181a;
+  --muted: #bcbec2;
+  /* The ink is hidden on the computer. */
+  --warm: #ffcc87;
   --ink: #e5484d;
+  --settle: cubic-bezier(0.2, 0, 0, 1);
 }
 
 * {
@@ -42,8 +47,8 @@ body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   overflow: hidden;
   background: var(--background);
-  color: var(--text);
-  font: 500 14px/1.3 "MuseoModerno", system-ui, sans-serif;
+  color: var(--paper);
+  font: 480 14px/1.35 "MuseoModerno", system-ui, sans-serif;
 }
 
 /* ---- Controls ------------------------------------------------------------- */
@@ -58,11 +63,11 @@ button {
   min-block-size: 44px;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: 7px;
   background: transparent;
-  color: var(--text);
+  color: var(--paper);
   font: inherit;
-  font-weight: 600;
+  font-weight: 530;
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
@@ -72,16 +77,17 @@ button {
   button:enabled:hover { background-color: var(--raised); }
 }
 
+button:enabled:active { background-color: var(--raised); }
+button:disabled { opacity: .36; cursor: default; }
+
 @media (prefers-reduced-motion: no-preference) {
-  button { transition: scale 100ms ease-out, background-color 120ms ease-out; }
-  button:enabled:active { scale: .95; }
+  button { transition: transform 85ms var(--settle); }
+  button:enabled:active { transform: scale(.955); }
 }
 
-button:enabled:active { background-color: var(--raised); }
-button:disabled { opacity: .34; cursor: default; }
-
+/* Inside the control, so that no ring needs room around it. */
 :focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--paper);
   outline-offset: -3px;
 }
 
@@ -96,8 +102,6 @@ svg {
   stroke-linejoin: round;
 }
 
-svg.caret { width: 12px; height: 12px; stroke-width: 2.5; }
-
 .dot {
   flex: none;
   width: 22px;
@@ -108,25 +112,17 @@ svg.caret { width: 12px; height: 12px; stroke-width: 2.5; }
   forced-color-adjust: none;
 }
 
-.signal {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #54cd8d;
-}
-
-/* ---- Dock ----------------------------------------------------------------- */
+/* ---- Toolbar -------------------------------------------------------------- */
 
 #dock {
   position: relative;
   display: flex;
   align-self: center;
   align-items: center;
-  margin-block: 8px 6px;
+  gap: 1px;
+  margin-block: 8px;
   padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 11px;
   background: var(--surface);
   user-select: none;
 }
@@ -149,67 +145,50 @@ svg.caret { width: 12px; height: 12px; stroke-width: 2.5; }
 #dock button { inline-size: 46px; }
 #dock .selector { inline-size: 64px; gap: 5px; }
 #dock #current-color { inline-size: 52px; }
+.caret { width: 12px; height: 12px; stroke-width: 2.5; }
 #current-color .dot {
-  width: 26px;
-  height: 26px;
-  outline: 2px solid var(--text);
+  width: 24px;
+  height: 24px;
+  outline: 2px solid var(--paper);
   outline-offset: 3px;
 }
 
 /* The selected tool is a light tile, so the ink can be any color. */
-#dock :is(.selector, #eraser)[aria-pressed="true"] {
-  background: var(--on);
-  color: var(--on-text);
+#dock :is(.selector, #text, #eraser)[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ground);
 }
-#dock :is(.selector, #eraser)[aria-pressed="true"]:focus-visible { outline-color: var(--on-text); }
+#dock :is(.selector, #text, #eraser)[aria-pressed="true"]:focus-visible { outline-color: var(--ground); }
+#dock .selector[aria-pressed="true"] .caret { stroke-width: 2; }
 
-#dock #visibility {
-  inline-size: 126px;
-  gap: 9px;
-  text-align: start;
+/* A button whose panel is open. */
+body:has(#color-panel:popover-open) #current-color,
+body:has(#text-panel:popover-open) #text:not([aria-pressed="true"]),
+body:has(#more-panel:popover-open) #more { background: var(--raised); }
+body:has(#brushes-panel:popover-open) #brushes .caret,
+body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) {
+  #dock .caret { transition: transform 180ms var(--settle); }
 }
-#visibility > span { display: grid; min-width: 67px; font-size: 13px; line-height: 1.12; }
-#visibility small { color: var(--muted); font-size: 12px; font-weight: 500; }
+
 /* Hiding changes what the person at the computer sees, so it stands out until turned off. */
-#dock #visibility[aria-pressed="false"] { background: #ffdfaa; color: #542a00; }
-#visibility[aria-pressed="false"] small { color: #754313; }
-#visibility[aria-pressed="false"]:focus-visible { outline-color: #542a00; }
+#dock #visibility.off { background: var(--warm); color: #322417; }
+#dock #visibility.off:focus-visible { outline-color: var(--ground); }
 
-#dock #copy { inline-size: 86px; }
-#dock #snapshot { inline-size: 142px; border: 1px solid #6c7076; background-color: #303438; }
-#copy svg, #snapshot svg { width: 19px; height: 19px; }
-#snapshot-count {
-  display: grid;
-  place-items: center;
-  min-width: 23px;
-  height: 23px;
-  padding: 0 3px;
-  border-radius: 6px;
-  background: #1a1d20;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-@media (hover: hover) and (pointer: fine) {
-  #dock #snapshot:hover { background-color: #41464b; }
-}
+#copy svg { width: 21px; height: 21px; }
+#dock #snapshot { inline-size: 70px; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+#snapshot-count:empty { display: none; }
 
 #dock #zoom {
   flex-direction: column;
   gap: 1px;
   background: var(--raised);
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 #zoom svg { width: 10px; height: 10px; stroke-width: 2.5; }
 
-#more { position: relative; }
 #more svg { stroke-width: 3; }
-#more .signal {
-  position: absolute;
-  top: 6px;
-  right: 5px;
-  box-shadow: 0 0 0 2px var(--surface);
-}
 
 /* ---- Collapsed ------------------------------------------------------------ */
 
@@ -218,14 +197,14 @@ svg.caret { width: 12px; height: 12px; stroke-width: 2.5; }
 #dock.collapsed {
   flex-direction: row;
   gap: 2px;
+  margin-block: 10px;
   padding: 4px;
-  border-radius: 16px;
 }
 .collapsed :is(.row, .cluster) { display: contents; }
 .collapsed .sep, .collapsed button:not(#expand, #undo, #visibility, #zoom) { display: none !important; }
 .collapsed #expand { display: flex !important; }
 #dock.collapsed #expand { inline-size: auto; gap: 12px; padding-inline: 14px; }
-#expand .dot { width: 20px; height: 20px; outline: 2px solid var(--text); outline-offset: 2px; }
+#expand .dot { width: 20px; height: 20px; outline: 2px solid var(--paper); outline-offset: 2px; }
 /* One order for either hand, so the dividers of undo stay between its neighbors. */
 .collapsed #undo { order: 1; position: relative; margin-inline: 14px; }
 .collapsed #visibility { order: 2; }
@@ -239,7 +218,7 @@ svg.caret { width: 12px; height: 12px; stroke-width: 2.5; }
 }
 .collapsed #undo::before { left: -9px; }
 .collapsed #undo::after { right: -9px; }
-/* Beside the pill, so zooming never moves what is in it. */
+/* Beside the toolbar, so zooming never moves what is in it. */
 #dock.collapsed #zoom {
   position: absolute;
   top: 4px;
@@ -248,19 +227,10 @@ svg.caret { width: 12px; height: 12px; stroke-width: 2.5; }
 
 /* ---- Narrower screens ----------------------------------------------------- */
 
-@media (981px <= width <= 1230px) and (orientation: landscape) {
-  .cluster { gap: 0; }
-  .sep { margin-inline: 6px; }
+/* The single row is compact where it would barely fit. */
+@media (980px < width <= 1150px) and (orientation: landscape) {
   #dock button { inline-size: 44px; }
-  #dock .selector { inline-size: 54px; gap: 2px; }
-  #dock #current-color { inline-size: 48px; }
-  #dock #visibility { inline-size: 116px; gap: 6px; }
-  #dock #copy { inline-size: 76px; gap: 5px; }
-  #dock #snapshot { inline-size: 132px; gap: 5px; }
-}
-
-@media (981px <= width <= 1100px) and (orientation: landscape) {
-  .sep { margin-inline: 2px; }
+  .sep { margin-inline: 4px; }
   #dock .quick:nth-of-type(4) { display: none; }
 }
 
@@ -274,7 +244,12 @@ svg.caret { width: 12px; height: 12px; stroke-width: 2.5; }
   .cluster { gap: 3px; }
   .sep { margin-inline: 9px; }
   .sep.between { width: auto; height: 1px; margin: 5px 0; }
-  #dock .selector { inline-size: 65px; }
+}
+
+@media (width < 700px) {
+  .sep { margin-inline: 3px; }
+  #dock .selector { inline-size: 50px; }
+  #dock .quick:nth-of-type(4) { display: none; }
 }
 
 /* Phones and split screen: what doesn't fit wraps. */
@@ -283,91 +258,92 @@ svg.caret { width: 12px; height: 12px; stroke-width: 2.5; }
   .row { flex-wrap: wrap; justify-content: center; }
   .cluster { gap: 0; }
   .sep { margin-inline: 2px; }
-  #dock .selector { inline-size: 48px; }
-  #dock .quick:nth-of-type(4) { display: none; }
-  #dock #visibility { inline-size: 110px; }
-  #dock #copy { inline-size: 74px; gap: 5px; }
-  #dock #snapshot { inline-size: 130px; gap: 5px; }
 }
 
 @media (width < 460px) {
   #dock.collapsed #zoom { order: 3; position: static; }
 }
 
-/* ---- Panels and notices --------------------------------------------------- */
+/* ---- Panels --------------------------------------------------------------- */
 
 .panel, #notice span {
-  border: 1px solid var(--line);
-  border-radius: 18px;
+  border: 0;
+  border-radius: 11px;
   background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 12px 32px #0003, 0 2px 6px #0002;
+  color: var(--paper);
+  box-shadow: 0 7px 22px #0003, 0 1px 5px #0002, 0 0 0 1px #ffffff18;
 }
 
-/* Under its button, kept within the dock and then within the window. */
+/* Under its button. `toolbar.js` says where, and where it grows from. */
 .panel {
-  --width: min(var(--panel-width), 100vw - 16px);
+  --panel-width: 348px;
   position: fixed;
   inset: auto;
   top: var(--top);
-  left: clamp(8px, clamp(var(--from), var(--anchor) - var(--width) / 2, var(--to) - var(--width)), 100vw - var(--width) - 8px);
-  width: var(--width);
+  left: var(--left);
+  width: min(var(--panel-width), 100vw - 16px);
   max-height: calc(100dvh - var(--top) - 8px - env(safe-area-inset-bottom));
   margin: 0;
-  padding: 12px 16px 16px;
+  padding: 14px;
   overflow: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
+  transform-origin: var(--pivot) -10px;
   user-select: none;
 }
 #brushes-panel { --panel-width: 386px; }
 #shapes-panel { --panel-width: 368px; }
-#color-panel { --panel-width: 348px; }
+#color-panel { --panel-width: 862px; }
+#text-panel { --panel-width: 348px; }
 #more-panel { --panel-width: 312px; padding-bottom: 10px; }
 
+/* A panel on its way out is only a picture: the pen or finger reaches what is under it. */
+.panel:not(:popover-open) { pointer-events: none; }
+
+/* In from its button and out the same way. A change of mind reverses from wherever it is. */
 @media (prefers-reduced-motion: no-preference) {
-  .panel:popover-open, #notice span { animation: appear 140ms ease-out; }
-}
-@keyframes appear {
-  from { opacity: 0; translate: 0 4px; }
+  .panel {
+    opacity: 0;
+    transform: scale(.96) translateY(-8px);
+    transition: transform 125ms var(--settle), opacity 110ms var(--settle),
+      overlay 125ms allow-discrete, display 125ms allow-discrete;
+  }
+  .panel:popover-open {
+    opacity: 1;
+    transform: none;
+    transition-duration: 220ms, 140ms, 0s, 0s;
+  }
+  @starting-style {
+    .panel:popover-open { opacity: 0; transform: scale(.94) translateY(-8px); }
+  }
 }
 
-.panel header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 8px 4px;
-}
-h2 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.25px; }
-header .dot { width: 16px; height: 16px; }
-header .close { margin: 0 -6px 0 auto; color: var(--muted); }
-h3, .panel p, #shape-name { color: var(--muted); font-size: 13px; }
-h3 { margin: 12px 3px 6px; font-weight: 550; }
-.panel p { margin: 8px 4px 0; line-height: 1.4; }
 hr { margin: 14px 0 10px; border: 0; border-top: 1px solid var(--line); }
 
+/* The choice within a panel: a raised field and a keyline, inside the button's own box. */
 .choices { display: grid; gap: 6px; }
-.choices button { border: 1px solid var(--line); }
 .choices button[aria-pressed="true"] {
-  background: #393d41;
-  border-color: var(--on);
-  box-shadow: inset 0 0 0 .5px var(--on);
-}
-@media (hover: hover) and (pointer: fine) {
-  .choices button:enabled:hover, #sample:enabled:hover, .wide#constrain:enabled:hover { background-color: #42474d; }
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1.6px var(--paper);
 }
 
-#brush-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-#brush-list button { justify-content: start; gap: 8px; height: 64px; padding-inline: 12px; text-align: start; }
-#brush-list button > svg { width: 26px; height: 26px; }
+#brush-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+#brush-list button {
+  justify-content: start;
+  height: 64px;
+  padding-inline: 12px;
+  font-weight: 495;
+  text-align: start;
+}
+#brush-list button > svg { width: 24px; height: 24px; }
 #brush-list button > span { display: grid; flex: 1; min-width: 0; gap: 2px; }
-.preview { width: 100%; height: 26px; color: var(--ink); stroke: none; }
-/* A thin light rim, so that dark ink shows on the dark panel. */
-.preview, .fill i { filter: drop-shadow(0 0 .6px #fff9) drop-shadow(0 0 .6px #fff9); }
+.preview { width: 100%; max-width: 107px; height: 26px; color: var(--ink); stroke: none; }
+/* A thin light rim, so that dark ink shows on the dark panel. Lighter ink goes without, as the rim
+   would wash out what is see-through. */
+.dim-ink :is(.preview, .fill i) { filter: drop-shadow(0 0 .6px #fff9) drop-shadow(0 0 .6px #fff9); }
 
-#shape-list { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-#shape-list button { height: 52px; border-color: transparent; background-color: var(--raised); }
-#shape-list button[aria-pressed="true"] { border-color: var(--on); background-color: #393d41; }
+#shape-list { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+#shape-list button { height: 48px; }
 #shape-list svg { width: 25px; height: 25px; }
 
 .fill { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -377,18 +353,52 @@ hr { margin: 14px 0 10px; border: 0; border-top: 1px solid var(--line); }
 .fill [data-fill="solid"] i { background: var(--ink); }
 
 .wide { width: 100%; justify-content: start; gap: 12px; min-block-size: 48px; padding-inline: 12px; }
-#constrain { justify-content: space-between; margin-top: 8px; background: var(--raised); }
-#constrain-state { min-width: 36px; color: var(--muted); font-weight: 500; text-align: center; }
-#constrain[aria-pressed="true"] #constrain-state {
-  padding: 3px 8px;
-  border-radius: 8px;
-  background: var(--on);
-  color: var(--on-text);
+.wide svg { width: 20px; height: 20px; }
+
+/* The whole row is the switch. */
+#constrain { width: 100%; justify-content: space-between; gap: 12px; min-block-size: 56px; padding-inline: 3px; font-weight: 500; }
+#constrain:enabled:active { transform: none; }
+.track {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  border-radius: 6px;
+  background: #858a91;
+  isolation: isolate;
+}
+.track::before, .track::after { content: ""; position: absolute; }
+.track::before {
+  inset: 0;
+  border-radius: inherit;
+  background: var(--paper);
+  opacity: 0;
+}
+.track::after {
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--ground);
+  transform: translateX(var(--offset, 0px)) scaleX(var(--press, 1));
+}
+[aria-checked="true"] .track::before { opacity: 1; }
+[aria-checked="true"] .track::after { transform: translateX(calc(18px - var(--offset, 0px))) scaleX(var(--press, 1)); }
+@media (prefers-reduced-motion: no-preference) {
+  /* Pressed, the thumb widens towards where it is going. */
+  [role="switch"]:active { --press: 1.32; --offset: 2.55px; }
+  .track::before { transition: opacity 160ms var(--settle); }
+  .track::after { transition: transform 220ms var(--settle); }
+  [role="switch"]:active .track::after { transition-duration: 80ms; }
 }
 
-.meter { display: flex; align-items: center; gap: 12px; min-height: 48px; padding-inline: 2px; }
+#shapes-panel hr { margin-block: 10px; }
+#shapes-panel p { margin: 0 3px 4px; color: var(--muted); font-size: 13px; }
+
+.meter { display: flex; align-items: center; gap: 12px; min-height: 48px; padding-inline: 2px; font-weight: 490; }
 .meter span { width: 68px; }
-.meter output { width: 49px; font-size: 13px; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
+.meter output { width: 49px; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
 
 input {
   min-width: 0;
@@ -405,31 +415,96 @@ input[type="range"] {
   touch-action: none;
 }
 input[type="range"]::-webkit-slider-runnable-track {
-  height: 6px;
+  height: 4px;
   border-radius: 8px;
-  background: linear-gradient(to right, var(--on) var(--filled), var(--line) var(--filled));
+  background: linear-gradient(to right, var(--paper) var(--filled), var(--line) var(--filled));
 }
 input[type="range"]::-webkit-slider-thumb {
   appearance: none;
-  width: 20px;
+  width: 13px;
   height: 20px;
-  margin-top: -7px;
-  border: 3px solid var(--on);
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: 0 1px 5px #0003;
+  margin-top: -8px;
+  border: 2px solid var(--surface);
+  border-radius: 4px;
+  background: var(--paper);
 }
 
-.swatches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.swatches button { height: 46px; min-inline-size: 0; }
-.swatches .dot { width: 30px; height: 30px; }
-.swatches button[aria-pressed="true"] .dot { outline: 2px solid var(--text); outline-offset: 3px; }
+/* ---- Text ----------------------------------------------------------------- */
+
+/* It grows with its lines. Where it wraps them is not where the picture will: see `layOut`. */
+#note {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  /* Five whole lines and the padding. */
+  max-height: calc(5lh + 18px);
+  field-sizing: content;
+  resize: none;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ground);
+  color: var(--paper);
+  font: 500 16px/22px "MuseoModerno", system-ui, sans-serif;
+  caret-color: var(--paper);
+  user-select: text;
+}
+#note::placeholder { color: var(--muted); opacity: .7; }
+#note:focus-visible { outline-offset: 0; }
+#text-panel .meter { margin-block: 6px 2px; }
+#text-panel .meter output { width: 56px; }
+.actions { display: grid; grid-template-columns: 2fr 3fr; gap: 16px; }
+#note-place { background: var(--paper); color: var(--ground); }
+#note-place:focus-visible { outline-color: var(--ground); }
+
+/* ---- Color ---------------------------------------------------------------- */
+
+#color-panel input:focus-visible, #color-panel #area:focus-visible { outline-offset: 2px; }
+
+#spectrum { display: flex; gap: 14px; }
+
+/* Tones in touching cells, as large as the window allows up to 44. In a short window they shrink
+   rather than make the panel scroll, as a finger beside the grid counts as on it. */
+#palette {
+  position: relative;
+  flex: 1;
+  display: grid;
+  grid-template-rows: repeat(11, 1fr);
+  height: clamp(200px, calc(100dvh - var(--top) - 114px), 484px);
+  overflow: hidden;
+  border-radius: 6px;
+  cursor: crosshair;
+  touch-action: none;
+  outline-offset: 3px;
+  forced-color-adjust: none;
+}
+#palette:focus-visible { outline-offset: 3px; }
+#palette [role="row"] { display: grid; grid-template-columns: repeat(15, 1fr); }
+#cursor, #probe { position: absolute; top: 0; left: 0; pointer-events: none; }
+#cursor { width: calc(100% / 15); height: calc(100% / 11); }
+/* A light and a dark edge, to show on any tone. */
+#cursor::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 2.5px white, inset 0 0 0 4px #000b, 0 0 0 1px #0008;
+}
+#probe {
+  width: 66px;
+  height: 66px;
+  border: 4px solid white;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 2px 9px #0006, 0 0 0 1px #0004;
+}
+
+#mix { display: flex; flex-direction: column; gap: 8px; width: 160px; }
 
 #area {
   position: relative;
-  height: 130px;
-  margin: 8px 4px 0;
-  border-radius: 12px;
+  flex: 1;
+  border-radius: 6px;
   background:
     linear-gradient(transparent, black),
     linear-gradient(to right, white, transparent),
@@ -438,7 +513,6 @@ input[type="range"]::-webkit-slider-thumb {
   touch-action: none;
   forced-color-adjust: none;
 }
-#area:focus-visible { outline-offset: 2px; }
 #area i {
   position: absolute;
   left: calc(var(--x) * 100%);
@@ -452,7 +526,7 @@ input[type="range"]::-webkit-slider-thumb {
   translate: -50% -50%;
 }
 
-#hue { display: block; width: calc(100% - 8px); margin-inline: 4px; forced-color-adjust: none; }
+#hue { flex: none; width: 100%; forced-color-adjust: none; }
 #hue::-webkit-slider-runnable-track {
   height: 12px;
   background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
@@ -461,37 +535,64 @@ input[type="range"]::-webkit-slider-thumb {
   width: 22px;
   height: 22px;
   margin-top: -5px;
-  border-color: white;
+  border: 3px solid white;
+  border-radius: 50%;
   background: hsl(var(--hue) 100% 50%);
 }
 
-.entry { display: flex; gap: 8px; margin-top: 6px; }
+.entry { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+#current {
+  flex: none;
+  width: 58px;
+  height: 40px;
+  border-radius: 6px;
+  background: var(--ink);
+  box-shadow: inset 0 0 0 1px #ffffff18;
+  forced-color-adjust: none;
+}
 #hex {
-  flex: 1;
+  flex: none;
+  width: 117px;
   padding-inline: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--raised);
-  color: var(--text);
+  border: 0;
+  border-radius: 6px;
+  background: var(--ground);
+  color: var(--paper);
+  letter-spacing: .3px;
+  font-variant-numeric: tabular-nums;
   text-transform: uppercase;
   user-select: text;
 }
-#hex[aria-invalid="true"] { border-color: #f13e4e; }
-#sample { padding-inline: 16px; background: var(--raised); }
+#hex[aria-invalid="true"] { box-shadow: inset 0 0 0 2px var(--warm); }
+#recents { display: flex; flex: 1; justify-content: end; gap: 1px; min-width: 0; }
+#recents .dot { width: 25px; height: 25px; }
+#recents button[aria-pressed="true"] .dot { outline: 2px solid var(--paper); outline-offset: 3px; }
 #sample svg { width: 20px; height: 20px; }
 
-.logo { width: 26px; height: 26px; stroke: none; }
-.logo path:first-child { stroke: currentColor; stroke-width: 2; }
-.logo path:last-child { fill: #e5484d; }
-.panel .status { display: flex; align-items: center; gap: 12px; min-height: 36px; margin: 0; padding-inline: 14px; color: var(--text); font-size: 14px; }
-.status .signal { margin-inline: 2px 6px; box-shadow: 0 0 0 3px #54cd8d1f; }
-#latency { margin-inline-start: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+@media (width <= 890px) {
+  #color-panel { padding: 10px; }
+  #spectrum { gap: 10px; }
+  #mix { width: clamp(100px, 100vw - 722px, 160px); }
+}
+@media (width <= 720px) {
+  #mix { width: 96px; }
+  .entry { gap: 4px; }
+  #current { width: 36px; }
+  #recents .swatch:nth-child(n + 5) { display: none; }
+}
+
+/* ---- More ----------------------------------------------------------------- */
+
+.panel header { display: flex; align-items: center; justify-content: space-between; padding: 7px 8px; }
+#latency { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 #more-panel hr { margin-block: 8px; }
-#more-panel .wide svg { width: 20px; height: 20px; }
+
+/* ---- Notices and hints ---------------------------------------------------- */
 
 /* A box only while it says something. It lets everything through. */
 #notice {
   position: fixed;
+  z-index: 5;
   bottom: calc(env(safe-area-inset-bottom) + 18px);
   left: 50%;
   translate: -50% 0;
@@ -499,7 +600,39 @@ input[type="range"]::-webkit-slider-thumb {
   max-width: calc(100vw - 16px);
   pointer-events: none;
 }
-#notice span { display: block; padding: 13px 20px; font-weight: 600; text-align: center; }
+#notice span { display: block; padding: 10px 16px; border-radius: 7px; font-weight: 510; text-align: center; }
+
+#spoken { position: absolute; clip-path: inset(100%); }
+
+#tip {
+  position: fixed;
+  inset: auto;
+  max-width: min(330px, 90vw);
+  margin: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ground);
+  font-size: 13px;
+  font-weight: 530;
+  box-shadow: 0 2px 6px #0002;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #notice span { transition: opacity 140ms var(--settle), transform 140ms var(--settle); }
+  #tip { transition: opacity 90ms var(--settle); }
+  @starting-style {
+    #notice span { opacity: 0; transform: translateY(5px); }
+    #tip:popover-open { opacity: 0; }
+  }
+}
+
+/* A pen on the canvas: what lies over it goes at once, also what was on its way in or out, and
+   nothing moves. */
+.contact :is(.panel, #notice, #tip) { display: none !important; }
+.contact :is(.panel, #notice span, #tip, #dock *) { transition: none !important; }
 
 /* ---- The screen ----------------------------------------------------------- */
 
@@ -529,26 +662,39 @@ canvas {
   line-height: 1.5;
   text-align: center;
   text-wrap: balance;
+  /* Over the middle of the picture, which a parked dock leaves above the middle of the stage. */
+  translate: 0 calc(-1 * var(--lift, 0px));
+  pointer-events: none;
 }
-#message strong { display: block; font-size: 22px; font-weight: 600; line-height: 1.3; }
-#message span { display: block; margin-top: 8px; color: var(--muted); }
+#message svg { display: block; width: 42px; height: 42px; margin: 0 auto 15px; stroke-width: 1.5; }
+#message strong { display: block; font-size: 19px; font-weight: 600; line-height: 1.3; }
+#message span { display: block; margin-top: 8px; color: var(--muted); font-size: 15px; }
 
 body[data-state="ready"] #message,
 body:not([data-state="ready"]) #dock { visibility: hidden; }
-body:not([data-state="ready"]) canvas { opacity: .25; }
+body:not([data-state="ready"]) canvas { opacity: .13; }
+/* Connected, with nothing shared: no device to show as lost, and no old picture. */
+body[data-state="idle"] #message svg { display: none; }
 body[data-state="idle"] canvas { visibility: hidden; }
 
 @media (forced-colors: active) {
-  #dock :is(.selector, #eraser)[aria-pressed="true"],
-  #dock #visibility[aria-pressed="false"],
-  .choices button[aria-pressed="true"],
-  #shape-list button[aria-pressed="true"],
-  #constrain[aria-pressed="true"] {
+  #dock :is(.selector, #text, #eraser)[aria-pressed="true"],
+  #dock #visibility.off,
+  #note-place,
+  .choices button[aria-pressed="true"] {
     background: Highlight;
     color: HighlightText;
     forced-color-adjust: none;
   }
-  #visibility[aria-pressed="false"] small { color: HighlightText; }
+  /* Shadows are dropped, so what floats and what is marked by one needs a line. */
+  #dock, .panel, #notice span, #tip, #hex, #note { border: 1px solid CanvasText; }
+  /* An outline, as a thicker border would move the text. */
+  #hex[aria-invalid="true"] { outline: 2px dashed CanvasText; outline-offset: 2px; }
+  .track { background: Canvas; outline: 1px solid CanvasText; forced-color-adjust: none; }
+  .track::before { background: Highlight; }
+  .track::after { background: CanvasText; }
+  [aria-checked="true"] .track::after { background: HighlightText; }
+  #cursor { forced-color-adjust: none; }
   /* The system drops gradients, and a track is nothing but one. */
   input[type="range"]::-webkit-slider-runnable-track {
     background: linear-gradient(to right, Highlight var(--filled), CanvasText var(--filled));
@@ -557,5 +703,5 @@ body[data-state="idle"] canvas { visibility: hidden; }
   /* The thumb inherits that opt out from the track. */
   input[type="range"]::-webkit-slider-thumb { border-color: CanvasText; background: Canvas; }
   /* The rings that mark the ink keep the color of the dot, so they name a system color. */
-  #current-color .dot, .swatches button[aria-pressed="true"] .dot, #expand .dot { outline-color: CanvasText; }
+  #current-color .dot, #recents button[aria-pressed="true"] .dot, #expand .dot { outline-color: CanvasText; }
 }

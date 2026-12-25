@@ -212,6 +212,17 @@ fn shared_drawing() {
     let strokes = computer.join().1;
     assert_eq!([&strokes[2]["number"], &strokes[3]["number"]], [1, 2]);
 
+    // A text is one command, kept like any other stroke, and one over the limits reaches nobody.
+    let written = |words: &str| {
+        json!({ "type": "text", "id": 6, "color": 255, "size": 28.0, "at": [0.5, 0.5], "text": words })
+    };
+    author.send(written(&"x".repeat(501)));
+    change(&mut author, &mut viewer, written("¿Más espacio\naquí?"));
+    let text = json!({ "id": 6, "tool": "text", "color": 255, "width": 28.0, "opacity": 1.0, "fill": "outline",
+        "points": [[0.5, 0.5, 0.5]], "text": "¿Más espacio\naquí?" });
+    let strokes = computer.join().1;
+    assert_eq!((strokes.as_array().unwrap().len(), &strokes[4]), (5, &text));
+
     // Hiding the drawing on the computer is shared too, with tablets that join later as well.
     change(&mut author, &mut viewer, json!({ "type": "visibility", "visible": false }));
     assert_eq!(computer.connect("ink", TOKEN).receive()["visible"], false);

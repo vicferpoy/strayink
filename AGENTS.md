@@ -1,7 +1,7 @@
-# Inkpane
+# Strayink
 
 Draw with a tablet's stylus on top of a computer screen. See [README.md](README.md) for what it does
-and how to run it. "Inkpane" is a provisional name.
+and how to run it.
 
 [DESIGN.md](DESIGN.md) is how the interface looks, reads and moves. A change to the interface follows
 it, or updates it. It also describes parts that are not built yet.
@@ -43,7 +43,9 @@ it, or updates it. It also describes parts that are not built yet.
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
 | `web/ink.js` | What each stroke looks like on the tablet, and what the eraser touches |
+| `web/png.js` | The worker that makes the PNG of the drawing for Copy and Snapshot |
 | `web/toolbar.js` | The toolbar and its panels: the choice of tool, color and style, remembered in the browser |
+| `web/text.js` | The panel where a text is written before it is placed |
 | `assets/logo/` | The logo and app icons. `build.rs` puts the Windows one in the `.exe` |
 | `assets/fonts/` | The font of the interface, embedded in the binary too |
 
@@ -67,6 +69,16 @@ Rules that are easy to break:
   whole when it joins. Sharing something else (`Share`) drops the drawing and that history.
 - **`src/paint.rs` and `web/ink.js` draw the same thing**, with the same names in the same order, and
   repeat the sizes, which are in points of the computer's screen. Change them together.
+- **A text is one stroke, made by one command** (`Command::Text`), placed by the left end and the middle
+  of its first line. The page that places it breaks its long lines, once, so that it stays on the shared
+  screen (`layOut` in `web/ink.js`), and sends the breaks as part of the text. Nobody else decides a
+  break: each side draws the lines one at a time, from the same font. What the computer accepts
+  (`is_text` and `TEXT_SIZES` in `src/ink.rs`) is repeated in `web/text.js` and `web/index.html`, and
+  has to hold whatever `layOut` returns: the tablet draws a text before the computer has seen it.
+  Characters the font lacks come from each system, so their width can differ a little.
+- **A placed note is kept until the computer has been heard from after it** (`unheard` in
+  `web/app.js`): a dead connection takes what is sent, and the next `ready` replaces the drawing. A note
+  missing there goes back into the field.
 - **A see-through layer never darkens where it overlaps itself.** The overlay fades a whole element,
   the one around the canvas and as small as the stroke; the tablet fills one path, or a canvas of its
   own.
@@ -78,8 +90,10 @@ Rules that are easy to break:
 - **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
   canvas: trace through it, and send positions relative to the screen. Fingers only move the view.
 - **Nothing may stay over the canvas,** or it loses its low latency. The toolbar takes its own space,
-  also in portrait, where `park` in `web/app.js` moves it down to the picture. Its panels and notices
-  lie over the canvas only for a moment, and a pen that touches the screen closes them and draws.
+  also in portrait, where `park` in `web/app.js` moves it down to the picture. Its panels, notices and
+  hints lie over the canvas only for a moment. A pen that touches the screen removes them at once and
+  draws (`toolbar.contact()`): no animation may delay it, one that is leaving takes no input, and only
+  `transform` and `opacity` move.
 - **`web/toolbar.js` never touches the canvas or the socket.** It asks `web/app.js` for things through
   the actions it is created with, and `web/app.js` reads and updates it through what `createToolbar`
   returns.
@@ -103,7 +117,8 @@ Rules that are easy to break:
   out.
 - **Screenshots never capture the screen again.** The tablet paints the strokes on a transparent canvas
   of the picture's size and sends one binary message on `/ink`: byte 0 is the action (0 is copy, 1 is
-  snapshot), the rest is a PNG. `Picture::with_drawing` puts it over the latest picture.
+  snapshot), the rest is a PNG. `Picture::with_drawing` puts it over the latest picture. The PNG is made
+  in a worker: on the page's own thread the browser encodes in idle time, and a busy page waits seconds.
 - **Copy and Snapshot never change the drawing.** People take several while they draw, and clear it
   themselves.
 - **The clothesline is a piece that another view embeds**, and the bar is the one that does.
@@ -147,7 +162,7 @@ most of it.
 From WSL, use the Windows toolchain with a target folder on the Windows drive:
 
 ```sh
-export CARGO_TARGET_DIR="$(cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')\\inkpane\\target"
+export CARGO_TARGET_DIR="$(cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r')\\strayink\\target"
 export WSLENV=CARGO_TARGET_DIR
 cargo.exe build --release
 CARGO=cargo.exe scripts/test-changed.sh
@@ -155,7 +170,7 @@ CARGO=cargo.exe scripts/test-changed.sh
 
 - Close the app before building, because Windows locks the running `.exe`.
 - Keep that target folder: the Windows firewall rule that lets the tablet connect is tied to the path of
-  `release\inkpane.exe`.
+  `release\strayink.exe`.
 - The app always uses port 7420, so only one copy can run. Worktrees share the target folder too, so
   build again before running: the `.exe` may come from another one.
 
@@ -176,10 +191,11 @@ Don't add tests by default. Most changes need none.
 `src/flows.rs` protects these flows by connecting WebSocket clients to the real server:
 
 1. **Pairing** (`pairing`): a valid token connects, an invalid one is rejected with close code 4401.
-2. **Shared drawing** (`shared_drawing`): a stroke, erase, undo, redo, clear or visibility change
-   reaches the other tablets, and a tablet that joins or reconnects gets the current drawing and its
-   history. A new shared size, or that nothing is shared, reaches them too, and undo after sharing
-   something else brings nothing back.
+2. **Shared drawing** (`shared_drawing`): a stroke, text, erase, undo, redo, clear or visibility
+   change reaches the other tablets, and a tablet that joins or reconnects gets the current drawing and
+   its history. A text over the limits reaches nobody. A new shared size, or that nothing is shared,
+   reaches them too, and undo after sharing something else brings nothing back. A tablet that leaves
+   ends only the stroke it was drawing.
 3. **Live screen** (`live_screen`): the first picture arrives whole, then only changes, each one after the
    previous acknowledgment. The pictures are simulated, so recording the real screen is not covered.
 4. **Snapshots** (`snapshots`): a snapshot is stored with the drawing over the picture, answered and
@@ -221,8 +237,8 @@ CI has two independent workflows, and each one starts only when its files change
 
 - **Windows:** works. The first version was tried on the real tablet over Wi-Fi, with round trips below
   100 ms. The current one adds the live screen, shapes and the shared drawing. It passed checks with
-  simulated tablets and was run once by the owner, without detailed feedback yet. The toolbar, the new
-  brushes and shapes, the eraser and redo have only been checked headless.
+  simulated tablets and was run once by the owner, without detailed feedback yet. The toolbar and its
+  look, the new brushes and shapes, the eraser and redo have only been checked headless.
 - **Choosing what to share:** on a Windows desktop with two displays (125% and 100%), the overlay and
   the recorded picture matched the chosen area, and a shared window was followed as it moved, changed
   size and was minimized. The region selector covered both displays and worked with the keyboard.
@@ -238,6 +254,10 @@ CI has two independent workflows, and each one starts only when its files change
   folded at the display's 143 Hz, drew no frame at rest, took the pointer only where it shows, left the
   focus where it was, was left out of captures and was dragged by its grip.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
+- **Text:** compared between headless Rune and headless Chrome, and the panel tried in headless Chrome
+  with a simulated pen and keyboard. Not tried on the real overlay or tablet: the keyboard coming up,
+  dictation, handwriting in the field, a pen tap on the picture with nothing written, and how wrapped
+  lines come out with the tablet's fonts for other scripts and emoji.
 - **Snapshots:** on the same desktop, with 30 made-up snapshots and a simulated tablet, scripted
   clicks and keys let the line out, opened a photo, walked and closed it, and the keyboard went back
   to the app below once the line closed. Dropping and scrolling the line and opening a photo drew
@@ -256,6 +276,7 @@ CI has two independent workflows, and each one starts only when its files change
 
 Possible next steps, none of them started:
 
-1. Feedback from the real tablet: pen delay while the screen moves, and sharpness of small text.
+1. Feedback from the real tablet: pen delay while the screen moves, sharpness of small text, and
+   writing a text with the keyboard, dictation and handwriting.
 2. A switch to show the drawing in screen sharing on Windows.
 3. The first run on the Mac.

@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#111315">
-<title>Inkpane</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
+<meta name="theme-color" content="#151619">
+<title>Strayink</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/museo-moderno.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
@@ -14,13 +14,14 @@
 
 <!-- The dock sits above the canvas, never on it: the palm rests below, and nothing may cover a
      desynchronized canvas without giving up its low latency. -->
-<div id="dock" role="group" aria-label="Drawing controls">
-  <button type="button" id="expand"><svg data-icon="pen"></svg><span class="dot"></span><svg data-icon="down" class="caret"></svg></button>
+<div id="dock" role="group" aria-label="Toolbar">
+  <button type="button" id="expand" data-tip="Expand toolbar"><svg data-icon="pen"></svg><span class="dot"></span><svg data-icon="down" class="caret"></svg></button>
   <div class="row">
     <div class="cluster">
       <button type="button" id="brushes" class="selector" popovertarget="brushes-panel"><svg data-icon="pen"></svg><svg data-icon="down" class="caret"></svg></button>
       <button type="button" id="shapes" class="selector" popovertarget="shapes-panel"><svg data-icon="arrow"></svg><svg data-icon="down" class="caret"></svg></button>
-      <button type="button" id="eraser" aria-label="Stroke eraser" title="Stroke eraser"><svg data-icon="eraser"></svg></button>
+      <button type="button" id="text" popovertarget="text-panel" aria-label="Text" data-tip="Text"><svg data-icon="text"></svg></button>
+      <button type="button" id="eraser" aria-label="Eraser" data-tip="Eraser"><svg data-icon="eraser"></svg></button>
     </div>
     <span class="sep"></span>
     <div class="cluster">
@@ -31,98 +32,99 @@
     </div>
     <span class="sep"></span>
     <div class="cluster">
-      <button type="button" id="undo" aria-label="Undo" title="Undo"><svg data-icon="undo"></svg></button>
-      <button type="button" id="redo" aria-label="Redo" title="Redo"><svg data-icon="redo"></svg></button>
-      <button type="button" id="clear" aria-label="Clear drawing" title="Clear drawing"><svg data-icon="clear"></svg></button>
+      <button type="button" id="undo" aria-label="Undo" data-tip="Undo"><svg data-icon="undo"></svg></button>
+      <button type="button" id="redo" aria-label="Redo" data-tip="Redo"><svg data-icon="redo"></svg></button>
+      <button type="button" id="clear" aria-label="Clear ink" data-tip="Clear ink"><svg data-icon="clear"></svg></button>
     </div>
   </div>
   <span class="sep between"></span>
   <div class="row">
     <div class="cluster">
-      <button type="button" id="visibility"><svg data-icon="visibility"></svg><span><small>Computer</small><span id="ink-state"></span></span></button>
-      <button type="button" id="copy" aria-label="Copy screenshot to computer clipboard" title="Copy screenshot to computer clipboard"><svg data-icon="copy"></svg>Copy</button>
-      <button type="button" id="snapshot"><svg data-icon="camera"></svg>Snapshot<span id="snapshot-count"></span></button>
+      <button type="button" id="visibility"><svg data-icon="visibility"></svg></button>
+      <button type="button" id="copy" aria-label="Copy to computer clipboard" data-tip="Copy to computer"><svg data-icon="copy"></svg></button>
+      <button type="button" id="snapshot"><svg data-icon="camera"></svg><span id="snapshot-count"></span></button>
     </div>
     <span class="sep"></span>
     <div class="cluster">
       <button type="button" id="fullscreen"><svg data-icon="full"></svg></button>
-      <button type="button" id="zoom" aria-label="Reset zoom to 100%" title="Reset zoom to 100%" hidden><span id="zoom-level"></span><svg data-icon="close"></svg></button>
-      <button type="button" id="more" popovertarget="more-panel" aria-label="More · Connected" title="More · Connected"><svg data-icon="more"></svg><span class="signal"></span></button>
-      <button type="button" id="collapse" aria-label="Collapse toolbar" title="Collapse toolbar"><svg data-icon="up"></svg></button>
+      <button type="button" id="zoom" data-tip="Reset zoom" hidden><span id="zoom-level"></span><svg data-icon="close"></svg></button>
+      <button type="button" id="more" popovertarget="more-panel" aria-label="More" data-tip="More"><svg data-icon="more"></svg></button>
+      <button type="button" id="collapse" aria-label="Collapse toolbar" data-tip="Collapse toolbar"><svg data-icon="up"></svg></button>
     </div>
   </div>
 </div>
 
 <main>
-  <canvas id="canvas" aria-label="Your computer's screen, to draw on"></canvas>
-  <div id="message" role="status"></div>
+  <canvas id="canvas" aria-label="Shared screen"></canvas>
+  <div id="message" role="status">
+    <!-- A device's frame, broken while there is no connection to it. -->
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12V7Q2 4 5 4H13M22 12V17Q22 20 19 20H11M17 4H19Q22 4 22 7V8M7 20H5Q2 20 2 17V16"/></svg>
+    <strong></strong>
+    <span></span>
+  </div>
 </main>
 
 <div id="brushes-panel" class="panel" popover role="dialog" aria-label="Brushes">
-  <header>
-    <h2>Brushes</h2><span class="dot"></span>
-    <button type="button" class="close" popovertarget="brushes-panel" popovertargetaction="hide" aria-label="Close"><svg data-icon="close"></svg></button>
-  </header>
   <div id="brush-list" class="choices" role="group" aria-label="Brush"></div>
   <hr>
-  <label class="meter"><span>Thickness</span><input type="range" id="brush-width" min="1" aria-label="Thickness"><output></output></label>
+  <label class="meter"><span>Size</span><input type="range" id="brush-width" min="1" aria-label="Size"><output></output></label>
   <label class="meter"><span>Opacity</span><input type="range" id="brush-opacity" min="1" max="100" aria-label="Opacity"><output></output></label>
 </div>
 
 <div id="shapes-panel" class="panel" popover role="dialog" aria-label="Shapes">
-  <header>
-    <h2>Shapes</h2><span id="shape-name"></span>
-    <button type="button" class="close" popovertarget="shapes-panel" popovertargetaction="hide" aria-label="Close"><svg data-icon="close"></svg></button>
-  </header>
   <div id="shape-list" class="choices" role="group" aria-label="Shape"></div>
   <hr>
-  <h3 id="fill-title">Fill for closed shapes</h3>
-  <div class="choices fill" role="group" aria-labelledby="fill-title">
+  <div class="choices fill" role="group" aria-label="Fill">
     <button type="button" data-fill="outline"><i></i>Outline</button>
     <button type="button" data-fill="tint"><i></i>Tint</button>
     <button type="button" data-fill="solid"><i></i>Solid</button>
   </div>
-  <label class="meter"><span>Thickness</span><input type="range" id="shape-width" min="1" max="20" aria-label="Thickness"><output></output></label>
-  <button type="button" id="constrain" class="wide">Constrain shapes<span id="constrain-state"></span></button>
-  <p>Hold at the end for a square, circle or 45° angle. Turn on to snap every time.</p>
+  <label class="meter"><span>Size</span><input type="range" id="shape-width" min="1" max="20" aria-label="Size"><output></output></label>
+  <button type="button" id="constrain" role="switch">Snap to square, circle or 45°<span class="track"></span></button>
+  <p>Or hold still at the end.</p>
 </div>
 
-<div id="color-panel" class="panel" popover role="dialog" aria-label="Ink color">
-  <header>
-    <h2>Ink color</h2><span class="dot"></span>
-    <button type="button" class="close" popovertarget="color-panel" popovertargetaction="hide" aria-label="Close"><svg data-icon="close"></svg></button>
-  </header>
-  <div id="palette" class="swatches" role="group" aria-label="Colors"></div>
-  <section id="recent">
-    <h3>Recent</h3>
-    <div id="recents" class="swatches" role="group" aria-label="Recent colors"></div>
-  </section>
-  <hr>
-  <h3>Custom</h3>
-  <div id="area" role="slider" tabindex="0" aria-label="Saturation and brightness" aria-valuemin="0" aria-valuemax="100"><i></i></div>
-  <input type="range" id="hue" min="0" max="359" aria-label="Hue"><output hidden></output>
+<!-- A plain field: the keyboard, dictation and pen handwriting of the device work in it on their own. -->
+<div id="text-panel" class="panel" popover role="dialog" aria-label="Text">
+  <textarea id="note" rows="1" placeholder="Type a note" aria-label="Note" autocapitalize="sentences" autofocus></textarea>
+  <label class="meter"><span>Size</span><input type="range" id="text-size" min="12" max="96" aria-label="Size"><output></output></label>
+  <div class="actions">
+    <button type="button" id="note-cancel">Cancel</button>
+    <button type="button" id="note-place">Place text</button>
+  </div>
+</div>
+
+<div id="color-panel" class="panel" popover role="dialog" aria-label="Color">
+  <div id="spectrum">
+    <div id="palette" role="grid" tabindex="0" aria-label="Colors"><span id="cursor" aria-hidden="true"></span><span id="probe" aria-hidden="true" hidden></span></div>
+    <div id="mix">
+      <div id="area" role="slider" tabindex="0" aria-label="Saturation and brightness" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+      <input type="range" id="hue" min="0" max="359" aria-label="Hue"><output hidden></output>
+    </div>
+  </div>
   <div class="entry">
+    <span id="current" aria-hidden="true"></span>
     <input type="text" id="hex" aria-label="Hex color" maxlength="7" spellcheck="false" autocapitalize="characters" autocomplete="off" enterkeyhint="done">
-    <button type="button" id="sample" aria-label="Sample shared screen"><svg data-icon="drop"></svg>Sample</button>
+    <div id="recents" role="group" aria-label="Recent colors"></div>
+    <button type="button" id="sample" aria-label="Sample color from screen" data-tip="Sample from screen"><svg data-icon="drop"></svg></button>
   </div>
 </div>
 
 <div id="more-panel" class="panel" popover role="dialog" aria-label="More">
   <header>
-    <svg class="logo" viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M2 5V4Q2 2 4 2H7 M14 11V12Q14 14 12 14H9"/>
-      <path d="M1 9.5C3 6.75 7 4 10.25 4C12.25 4 12.75 5.7 11.25 7L7.5 10.25Q12.25 8.5 15.5 5C14 8.5 9.25 12 6.25 12C4.25 12 3.85 10.3 5.25 9L8.75 5.75Q5 7 2.5 10.75C1.7 11.95 0 10.875 1 9.5Z"/>
-    </svg>
-    <h2>Inkpane</h2>
-    <button type="button" class="close" popovertarget="more-panel" popovertargetaction="hide" aria-label="Close"><svg data-icon="close"></svg></button>
+    <img src="/lockup.svg" width="116" height="24" alt="Strayink">
+    <span id="latency" role="img" data-tip="Round-trip latency"></span>
   </header>
-  <p class="status"><span class="signal"></span>Connected<span id="latency" title="Round trip to the computer"></span></p>
   <hr>
   <button type="button" id="swap" class="wide"><svg data-icon="flip"></svg><span></span></button>
   <button type="button" id="fullscreen-row" class="wide"><svg data-icon="full"></svg><span></span></button>
 </div>
 
 <div id="notice" role="status"></div>
+<!-- What is only said to screen readers. -->
+<div id="spoken" role="status"></div>
+<!-- The hint of what the mouse or the hovering pen rests on. Screen readers have the names. -->
+<div id="tip" popover="manual" aria-hidden="true"></div>
 
 </body>
 </html>

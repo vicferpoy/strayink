@@ -1,7 +1,7 @@
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo/lockup-on-dark.svg">
-    <img src="assets/logo/lockup-on-light.svg" alt="Inkpane" width="283" height="72">
+    <img src="assets/logo/lockup-on-light.svg" alt="Strayink" width="270" height="56">
   </picture>
 </h1>
 
@@ -15,9 +15,12 @@ computer's screen live to draw on.
 - Eight brushes with their own thickness and opacity, from a pressure-sensitive pen to a
   highlighter, fifteen shapes with outline, tint or solid fills, and a stroke eraser. Fingers never
   draw, so the palm can rest.
+- Write a note with the tablet's keyboard, dictation or pen handwriting, in a size from 12 to 96
+  points, then tap where it goes. Long lines wrap to stay on the shared screen. It is one more stroke:
+  erased, undone and copied like the others.
 - Hold the pen still before lifting it to make a rectangle or ellipse as wide as it is tall, or to
   turn a line or arrow to the nearest 45°. A switch in the shapes panel does it without waiting.
-- Twelve colors, the latest ones used, any other one, or one picked from the shared screen.
+- A grid of 165 tones, the latest colors used, any other one, or one picked from the shared screen.
 - The toolbar folds away, and its drawing tools can move to the other side for the left hand. With a
   keyboard: `Ctrl+Z` undoes, `Ctrl+Shift+Z` redoes and `0` shows the whole screen.
 - Pinch with two fingers to zoom in up to 800% and draw on small details. Tap the percentage to

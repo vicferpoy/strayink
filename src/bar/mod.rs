@@ -520,7 +520,7 @@ pub fn install<S>(
         exclude_from_capture: screen::HIDE_OVERLAY,
         ..Default::default()
     };
-    let mut spec = OverlaySpec::new("Inkpane bar", (1280.0, 720.0), view::view).options(options);
+    let mut spec = OverlaySpec::new("Strayink bar", (1280.0, 720.0), view::view).options(options);
     spec.poll = Some(Bar::tick);
     let handle = actions.bar.clone();
     let run = {

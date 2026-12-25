@@ -1,5 +1,6 @@
-import { appendable, bounds, changed, draws, hits, isBrush, paint, reaches } from "./ink.js";
+import { appendable, bounds, changed, draws, forget, hits, isBrush, layOut, paint, reaches, textFont } from "./ink.js";
 import { createToolbar } from "./toolbar.js";
+import { tooLong } from "./text.js";
 
 const PING_INTERVAL_MS = 250;
 const PING_HISTORY = 20;
@@ -203,6 +204,7 @@ function redraw(box = null) {
  */
 function park() {
   dock.style.marginTop = "";
+  stage.style.removeProperty("--lift");
   lift = 0;
   if (!portrait.matches) return;
   const style = getComputedStyle(dock);
@@ -213,7 +215,9 @@ function park() {
   const picture = Math.min((stage.clientWidth * screen[1]) / screen[0], height - reserved);
   const margin = Math.max((height + reserved - picture) / 2 - PARK_GAP - dock.offsetHeight, top);
   dock.style.marginTop = `${margin}px`;
-  lift = ((margin - top) / 2) * devicePixelRatio;
+  const shift = (margin - top) / 2;
+  stage.style.setProperty("--lift", `${shift}px`);
+  lift = shift * devicePixelRatio;
 }
 
 function fit() {
@@ -330,6 +334,14 @@ function apply(command) {
     case "end":
       finishCurrent();
       break;
+    case "text": {
+      // A finished stroke of one point. It leaves the one in progress alone.
+      const { id, color, size, at, text } = command;
+      const points = [[...at, 0.5]];
+      add({ id, tool: "text", color, width: size, opacity: 1, fill: "outline", points, text });
+      present();
+      break;
+    }
     case "cancel":
       current = null;
       present();
@@ -366,6 +378,8 @@ function apply(command) {
       // `null` while nothing is shared: the view keeps the size it had.
       if (command.screen) {
         screen = command.screen;
+        // The eraser's boxes are in points of the screen.
+        forget();
         fit();
       }
       break;
@@ -435,20 +449,37 @@ function finishCurrent() {
   if (!stroke) return;
   if (draws(stroke)) {
     if (stroke.tool === "number") stroke.number = nextNumber();
-    strokes.push(stroke);
-    undo.push({ remove: [strokes.length - 1] });
-    redo = [];
-    // A layer left behind by a gesture is traced again where the view is now.
-    if (traced !== area) redraw();
-    else onScreen(finished, () => paint(finished, stroke, target()));
+    add(stroke);
   }
   present();
+}
+
+/** Puts a finished stroke on top, as a step of the history. */
+function add(stroke) {
+  strokes.push(stroke);
+  undo.push({ remove: [strokes.length - 1] });
+  redo = [];
+  // A layer left behind by a gesture is traced again where the view is now.
+  if (traced !== area) redraw();
+  else onScreen(finished, () => paint(finished, stroke, target()));
 }
 
 /** Changes the drawing here and on the computer. */
 function issue(command) {
   apply(command);
   send(command);
+}
+
+const encoder = new Worker("png.js");
+
+/** The PNG of what `canvas` holds, which leaves it empty. */
+function toPng(canvas) {
+  const picture = canvas.transferToImageBitmap();
+  const { port1, port2 } = new MessageChannel();
+  encoder.postMessage(picture, [picture, port2]);
+  return new Promise((resolve, reject) => {
+    port1.onmessage = ({ data }) => (data ? resolve(data) : reject(new Error("could not make the PNG")));
+  });
 }
 
 /** Sends the computer the drawing as a picture of the screen's size, to put on top of the screen. */
@@ -458,7 +489,7 @@ async function sendDrawing(action) {
   const drawing = new OffscreenCanvas(width, height).getContext("2d");
   const whole = { left: 0, top: 0, width, height, screen };
   for (const stroke of current ? [...shown(), current] : shown()) paint(drawing, stroke, whole);
-  const png = await drawing.canvas.convertToBlob();
+  const png = await toPng(drawing.canvas);
   // A later connection would take the answer for that of a later snapshot.
   if (socket === connection) socket?.send(new Blob([Uint8Array.of(action), png]));
 }
@@ -485,6 +516,15 @@ function snapshotTaken(saved) {
 
 /** Takes the colour of the next point of the screen the pen touches, if it is wanted. */
 let sampler = null;
+/** Whether the pen came down to write a text, which the panel asks for once it lifts. */
+let writing = false;
+/** Whether the font of texts has loaded, to measure them with. */
+let lettered = false;
+/**
+ * The notes placed that the computer isn't known to have, as they were written. A dead connection
+ * takes what is sent without a word, and is only noticed seconds later.
+ */
+let unheard = [];
 
 const clamp = (value) => Math.min(Math.max(value, 0), 1);
 // Fingers never draw, so a resting palm is harmless.
@@ -581,23 +621,49 @@ function snap() {
   if (!pen || current?.id !== pen.id) return;
   pen.snapped = true;
   reshape();
-  toolbar.notify("Constrained", 700);
 }
 
 canvas.addEventListener("pointerdown", (event) => {
   if (!isPen(event) || !socket) return;
   dropTouches();
-  toolbar.dismiss();
+  // Read before the toolbar changes anything, or reading would wait for the styles to be worked out.
+  const sample = isOnScreen(event) ? toSample(event) : null;
+  const closed = toolbar.contact();
+  writing = false;
   // A second pen is ignored.
-  if (pen || !isOnScreen(event)) return;
-  const sample = toSample(event);
+  if (pen || !sample) return;
   if (sampler) {
     sampler(colorAt(sample));
     sampler = null;
     return;
   }
-  canvas.setPointerCapture(event.pointerId);
   const style = toolbar.style();
+  if (style.tool === "text") {
+    const { color, size, text } = style;
+    // Without a text there is nothing to place. A tap that only closed a panel asks for none.
+    if (!text) {
+      writing = !closed;
+      return;
+    }
+    // The pen that closes the note's panel places nothing: a stroke of handwriting can start just outside
+    // the field. Nor can a note be measured before its font has loaded.
+    if (closed === "note" || !lettered) return;
+    if (tooLong(text)) {
+      toolbar.notify("Too long. 500 characters at most.");
+      return;
+    }
+    const note = layOut(text, size, sample.slice(0, 2), screen);
+    if (!note) {
+      toolbar.notify("Doesn't fit here.");
+      return;
+    }
+    const id = Math.floor(Math.random() * 2 ** 53);
+    issue({ type: "text", id, color, size, ...note });
+    unheard.push({ id, text, placed: performance.now() });
+    toolbar.placed();
+    return;
+  }
+  canvas.setPointerCapture(event.pointerId);
   if (style.tool === "eraser") {
     pen = { pointer: event.pointerId, erased: new Set(), at: sample, contact: [event.clientX, event.clientY], swept: false };
     // A tap takes only the stroke in front of those under it.
@@ -609,6 +675,12 @@ canvas.addEventListener("pointerdown", (event) => {
   send({ type: "hover", at: null });
   issue({ type: "begin", id, ...style });
   issue({ type: "points", points: [sample] });
+});
+
+// Only a click, after the pen lifts, may bring up the keyboard.
+canvas.addEventListener("click", (event) => {
+  if (writing && isPen(event)) toolbar.write();
+  writing = false;
 });
 
 // `pointerrawupdate` skips the wait for the next frame, but only exists in secure contexts.
@@ -800,9 +872,8 @@ function send(message) {
 
 function setState(state, title = "", detail = "") {
   document.body.dataset.state = state;
-  const heading = Object.assign(document.createElement("strong"), { textContent: title });
-  const text = Object.assign(document.createElement("span"), { textContent: detail });
-  byId("message").replaceChildren(...(title ? [heading, text] : []));
+  byId("message").querySelector("strong").textContent = title;
+  byId("message").querySelector("span").textContent = detail;
   refresh();
 }
 
@@ -850,9 +921,9 @@ function connect() {
     socket = null;
     latency = null;
     if (code === INVALID_TOKEN) {
-      setState("expired", "This code has expired", "Scan the one Inkpane shows on your computer now.");
+      setState("expired", "QR code expired", "Scan the new QR code in Strayink.");
     } else {
-      setState("connecting", "Reconnecting…", "Check that Inkpane is open on your computer.");
+      setState("connecting", "Reconnecting…", "Check that Strayink is open on your computer.");
       setTimeout(connect, RETRY_MS);
     }
     // After the state changed, which takes the notices away. The computer may have kept it.
@@ -878,6 +949,10 @@ function connect() {
         ({ strokes, undo, redo } = message);
         current = null;
         dropPen();
+        // A note that never reached the computer goes back to the field.
+        const lost = unheard.filter(({ id }) => !strokes.some((stroke) => stroke.id === id));
+        unheard = [];
+        toolbar.restore(lost.map(({ text }) => text).join("\n"));
         snapshots = message.snapshots;
         apply({ type: "visibility", visible: message.visible });
         share({ type: "screen", screen: message.screen });
@@ -887,6 +962,8 @@ function connect() {
         break;
       }
       case "pong": {
+        // The computer takes messages in order, so it has what was sent before the ping it answers.
+        unheard = unheard.filter(({ placed }) => placed >= message.sent);
         roundTrips.push(performance.now() - message.sent);
         if (roundTrips.length > PING_HISTORY) roundTrips.shift();
         const median = roundTrips.toSorted((a, b) => a - b)[Math.floor(roundTrips.length / 2)];
@@ -895,7 +972,7 @@ function connect() {
         break;
       }
       case "copied":
-        toolbar.notify(message.ok ? "Copied to computer" : "Couldn't copy");
+        toolbar.notify(message.ok ? "Copied to computer" : "Couldn't copy. Try again.");
         break;
       case "snapshot":
         snapshots = message.count;
@@ -915,7 +992,7 @@ function connect() {
           liftPen();
         } else {
           dropPen();
-          // A notice may offer to undo what is dropped here.
+          // What a panel or a notice was about is gone.
           toolbar.dismiss();
         }
         dropTouches();
@@ -952,10 +1029,16 @@ async function keepAwake() {
   if (document.visibilityState === "visible") await navigator.wakeLock?.request("screen");
 }
 
+// A canvas doesn't wait for a font as the page does: texts traced before it arrived are traced again.
+document.fonts.load(textFont(16)).finally(() => {
+  lettered = true;
+  forget();
+  redraw();
+});
 new ResizeObserver(fit).observe(stage);
 // Opening a new pairing code in the same tab only changes the hash.
 addEventListener("hashchange", () => location.reload());
 document.addEventListener("visibilitychange", keepAwake);
 keepAwake();
-setState("connecting", "Connecting…", "Looking for your computer.");
+setState("connecting", "Connecting…");
 connect();

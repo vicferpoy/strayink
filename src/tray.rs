@@ -13,7 +13,9 @@ use crate::{INSTANCE, NAME};
 /// the logo has a compact drawing.
 const SIZES: &[u32] = if cfg!(target_os = "macos") { &[22, 44] } else { &[16, 20, 24, 32, 40, 48] };
 const COMPACT: &[u8] = include_bytes!("../assets/logo/mark-small.svg");
+const COMPACT_ON_DARK: &[u8] = include_bytes!("../assets/logo/mark-small-on-dark.svg");
 const MARK: &[u8] = include_bytes!("../assets/logo/mark.svg");
+const MARK_ON_DARK: &[u8] = include_bytes!("../assets/logo/mark-on-dark.svg");
 
 /// Adds the icon. Its menu starts empty: set it with [`menu`].
 pub fn new(actions: Actions) -> Result<Tray, TrayError> {
@@ -65,13 +67,23 @@ pub fn menu(bar: Option<BarMode>) -> Vec<TrayItem> {
 
 /// The mark in the colors that read on this taskbar. The menu bar of macOS colors it itself.
 pub fn icon() -> TrayIcon {
-    let frame = if taskbar_dark() == Some(false) { [0x17, 0x18, 0x1a, 255] } else { [0xf3, 0xf5, 0xf7, 255] };
-    let options = SvgOptions { current_color: frame, ..SvgOptions::default() };
+    let light = taskbar_dark() == Some(false);
     let render = |size: u32| {
-        let drawing = if size <= 24 { COMPACT } else { MARK };
+        let drawing = match (size <= 24, light) {
+            (true, true) => COMPACT,
+            (true, false) => COMPACT_ON_DARK,
+            (false, true) => MARK,
+            (false, false) => MARK_ON_DARK,
+        };
         let (width, height, _, pixels) =
-            render_svg_rgba(drawing, size, &options).expect("the logo's drawings are valid");
-        (width, height, pixels)
+            render_svg_rgba(drawing, size, &SvgOptions::default()).expect("the logo's drawings are valid");
+        // The drawings aren't square and a tray icon is: center it.
+        let mut square = vec![0; (size * size * 4) as usize];
+        for (row, line) in pixels.chunks_exact((width * 4) as usize).enumerate() {
+            let at = (((size - height) / 2 + row as u32) * size + (size - width) / 2) as usize * 4;
+            square[at..at + line.len()].copy_from_slice(line);
+        }
+        (size, size, square)
     };
     let (width, height, pixels) = render(SIZES[0]);
     let icon = SIZES[1..].iter().fold(TrayIcon::rgba(width, height, pixels), |icon, &size| {

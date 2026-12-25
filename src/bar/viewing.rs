@@ -21,7 +21,7 @@ pub fn install<S>(app: &mut App<S>, bar: Handle) -> OverlayHandle<Viewer> {
         exclude_from_capture: screen::HIDE_OVERLAY,
         ..Default::default()
     };
-    let mut spec = OverlaySpec::new("Inkpane viewer", (1280.0, 720.0), viewer::view)
+    let mut spec = OverlaySpec::new("Strayink viewer", (1280.0, 720.0), viewer::view)
         .options(options)
         .on_key(|viewer: &mut Viewer, event: &KeyEvent, tx: &mut Tx| viewer.key(event, tx));
     spec.poll = Some(Viewer::tick);

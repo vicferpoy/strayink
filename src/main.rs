@@ -34,9 +34,9 @@ use sharing::Sharing;
 use snapshots::Snapshots;
 
 /// The app's name, which is about to change.
-pub const NAME: &str = "Inkpane";
+pub const NAME: &str = "Strayink";
 /// Names the one running copy to the system.
-pub const INSTANCE: &str = "app.inkpane";
+pub const INSTANCE: &str = "app.strayink";
 
 fn overlay_view(layers: &Layers, _: &mut Cx<Layers>) -> El {
     layers.view()
@@ -86,7 +86,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             exclude_from_capture: screen::HIDE_OVERLAY,
             ..Default::default()
         };
-        let spec = OverlaySpec::new("Inkpane overlay", size, overlay_view).options(options);
+        let spec = OverlaySpec::new("Strayink overlay", size, overlay_view).options(options);
         let overlay = app.overlay(spec, layers.clone());
         layers.on_rebuild({
             let overlay = overlay.clone();
