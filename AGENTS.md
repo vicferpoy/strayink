@@ -270,20 +270,23 @@ CI has two independent workflows, and each one starts only when its files change
   with a simulated pen and keyboard. Not tried on the real overlay or tablet: the keyboard coming up,
   dictation, handwriting in the field, a pen tap on the picture with nothing written, and how wrapped
   lines come out with the tablet's fonts for other scripts and emoji.
-- **Snapshots:** on the same desktop, with 30 made-up snapshots and a simulated tablet, scripted
-  clicks and keys let the line out, opened a photo, walked and closed it, and the keyboard went back
-  to the app below once the line closed. Dropping and scrolling the line and opening a photo drew
-  mostly at 143 Hz, about 1 ms of CPU a frame and under 2.5 ms for 95 in 100, and nothing was drawn at
-  rest. With no device connected, so nothing recorded, rest took under 1% of a core, also with the
-  line or a photo out. With one connected it was 25% to 50%, nearly all outside the UI thread, and
-  none once sharing stopped. A photo flew back to where its print was, also after deleting and
-  undoing. 40 snapshots of 4K with little detail took about 140 MB. With the line still in a window
-  of its own, a print dragged into an Explorer folder arrived as a PNG file
-  once; later scripted tries left the folder empty, with the build that had worked too, so try it by
-  hand. A print dragged onto a page in Edge made the browser write a copy into `%TEMP%`, still there
-  after Edge was stopped, and the page never got the drop. The toolbar button was
-  checked with headless Chrome and a simulated computer. Not tried with the real tablet. Copying and
-  saving a print have not been tried on a real desktop.
+- **Snapshots:** on the same desktop, with 30 made-up snapshots and a simulated tablet, scripted clicks
+  and keys let the line out, opened a photo, walked and closed it, and the keyboard went back to the
+  app below once the line closed. Dropping and scrolling the line and opening a photo drew mostly at
+  143 Hz, about 1 ms of CPU a frame and under 2.5 ms for 95 in 100, and nothing was drawn at rest. With
+  no device connected, so nothing recorded, rest took under 1% of a core, also with the line or a photo
+  out. With one connected it was 25% to 50%, nearly all outside the UI thread, and none once sharing
+  stopped. That is the recorder's cost: on a display where nothing else changed, the app took under 1%
+  of a core at rest, and while the bar kept folding its frames woke the recorder up to its cap, about
+  30% of a core with nothing to send, though captures leave the bar out. A photo flew back to where its
+  print was, also after deleting and undoing. 40 snapshots of 4K with little detail took about 140 MB.
+  With the line still in a window of its own, a print dragged into an Explorer folder arrived as a PNG
+  file once; later scripted tries left the folder empty, with the build that had worked too, so try it
+  by hand. A print dragged onto a page in Edge made the browser write a copy into `%TEMP%`, still there
+  after Edge was stopped, and the page never got the drop. The toolbar button was checked with headless
+  Chrome and a simulated computer. Not tried with the real tablet, and dragging a picture out of the
+  viewer, which now closes it, has not been tried on a real desktop. Copying and saving a print have
+  not been tried on a real desktop.
 - **USB:** never tried.
 
 Possible next steps, none of them started:
