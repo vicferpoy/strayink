@@ -11,6 +11,7 @@ filters=()
 while read -r file; do
   case $file in
     src/ink.rs) filters+=(flows::shared_drawing) ;;
+    src/source.rs) filters+=(source::) ;;
     src/screen.rs) filters+=(screen:: flows::live_screen) ;;
     src/server.rs | src/flows.rs) filters+=(flows::) ;;
     Cargo.toml | Cargo.lock | build.rs | rust-toolchain.toml | scripts/test-changed.sh | .github/workflows/test.yml)

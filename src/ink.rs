@@ -57,6 +57,8 @@ pub struct Layers {
     /// The stroke being drawn, kept apart so a new sample never rebuilds the finished ones.
     pub current: LiveShape,
     pub cursor: LiveShape,
+    /// Which start of sharing the outline is shown for, if it is shown.
+    pub outline: Option<u64>,
 }
 
 pub struct Ink {
