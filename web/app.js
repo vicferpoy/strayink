@@ -313,7 +313,8 @@ function issue(command) {
 async function sendDrawing(action) {
   const { width, height } = background.canvas;
   const drawing = new OffscreenCanvas(width, height).getContext("2d");
-  for (const stroke of current ? [...strokes, current] : strokes) trace(drawing, stroke);
+  const target = { left: 0, top: 0, width, height };
+  for (const stroke of current ? [...strokes, current] : strokes) trace(drawing, stroke, 0, target);
   const png = await drawing.canvas.convertToBlob();
   socket?.send(new Blob([Uint8Array.of(action), png]));
 }
@@ -376,6 +377,8 @@ canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 const touches = new Map();
 /** The distance, zoom and point of the screen the two fingers of a pinch started from. */
 let pinch = null;
+/** The view before the fingers moved it. */
+let untouched = view;
 let penTouching = false;
 let penSeen = -Infinity;
 
@@ -416,13 +419,16 @@ for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"])
     if (type === "pointerdown") penTouching = true;
     else if (type === "pointerup" || type === "pointercancel") penTouching = false;
     // A pen coming near while fingers move the view means they were the palm.
-    if (touches.size) dropTouches();
+    if (!touches.size) return;
+    if (moving) setView(untouched);
+    dropTouches();
   }, true);
 }
 
 // Whether a touch counts is decided as it lands, so a palm never turns into a finger later.
 canvas.addEventListener("pointerdown", (event) => {
   if (isPen(event) || !socket || penTouching || performance.now() - penSeen < PALM_GRACE_MS) return;
+  if (!moving) untouched = view;
   touches.set(event.pointerId, onCanvas(event));
   grip();
 });
