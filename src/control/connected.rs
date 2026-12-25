@@ -38,12 +38,11 @@ pub fn view(state: &State) -> El {
 /// Says that nobody at this computer sees the drawing. The tablet decides, so there is no button.
 pub fn hidden_notice() -> El {
     row()
-        .key("hidden")
         .gap(8.0)
         .items_center()
         .role("status")
         .child(style::dot(WARNING))
-        .child(text("The drawing is hidden on this computer.").font(style::BODY).color(Color::srgb(WARNING)))
+        .child(text("Drawing hidden on this computer.").font(style::BODY).color(Color::srgb(WARNING)))
 }
 
 /// What kind of source it is and its size in pixels.
