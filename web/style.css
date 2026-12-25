@@ -676,7 +676,8 @@ input[type="range"]::-webkit-slider-thumb {
   #brush-list button { padding-inline: 8px; }
   #shapes-panel { --panel-width: 460px; }
   #shape-list { grid-template-columns: repeat(8, minmax(0, 1fr)); }
-  #color-panel { --panel-width: 640px; }
+  /* The height of the grid below counts on this padding. */
+  #color-panel { --panel-width: 640px; padding: 10px; }
   #mix { width: 230px; }
   #palette { height: clamp(180px, 100dvh - 92px - env(safe-area-inset-top) - env(safe-area-inset-bottom), 264px); }
 }
