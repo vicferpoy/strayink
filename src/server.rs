@@ -234,6 +234,7 @@ pub async fn serve(listener: TcpListener, session: Session) -> std::io::Result<(
         .route("/style.css", page("text/css", include_bytes!("../web/style.css")))
         .route("/app.js", page("text/javascript", include_bytes!("../web/app.js")))
         .route("/ink.js", page("text/javascript", include_bytes!("../web/ink.js")))
+        .route("/png.js", page("text/javascript", include_bytes!("../web/png.js")))
         .route("/toolbar.js", page("text/javascript", include_bytes!("../web/toolbar.js")))
         .route("/text.js", page("text/javascript", include_bytes!("../web/text.js")))
         .route("/favicon.svg", page("image/svg+xml", include_bytes!("../assets/logo/app-icon-small.svg")))
