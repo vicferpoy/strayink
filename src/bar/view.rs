@@ -8,6 +8,7 @@ use super::{Bar, Kind, Window};
 use crate::NAME;
 use crate::actions::Action;
 use crate::control::style::{self, paint};
+use crate::snapshots::Clothesline;
 
 const RADIUS: f32 = 11.0;
 /// Behind the eye while the ink is hidden.
@@ -58,7 +59,7 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
 /// its top left corner and another inside it that follows the other two sides.
 fn drawer(bar: &Bar, cx: &mut Cx<Bar>) -> El {
     let live = &bar.live;
-    let (width, depth) = (bar.line.width, bar.line.depth());
+    let (width, depth) = (bar.line.width, Clothesline::DEEPEST);
     let held = el().absolute(0.0, 0.0).size(width, depth).live_offset(&live.drawer).child(bar.line.view(cx));
     let follows = el().absolute(0.0, 0.0).size(width, depth).clip_rounded(0.0).live_offset(&live.reveal).child(held);
     el().key("drawer")

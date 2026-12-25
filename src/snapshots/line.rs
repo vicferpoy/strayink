@@ -12,7 +12,7 @@ use super::{Kind, Snapshot};
 use crate::control::style::{self, paint};
 
 pub fn view<S: Embeds>(line: &Clothesline) -> El {
-    let (width, depth) = (line.width, line.depth());
+    let (width, depth) = (line.width, Clothesline::DEEPEST);
     // Under the prints: pulling the bare cord runs the row.
     let pull = line.scrolls().then(|| {
         el().key("pull")

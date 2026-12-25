@@ -40,6 +40,7 @@ it, or updates it. It also describes parts that are not built yet.
 | `src/bar/` | The bar over what is shared: its overlay, state and dragging (`mod.rs`), what it looks like (`view.rs`), where each part goes (`layout.rs`), its springs, with no UI in them (`motion.rs`), the window that holds the keys while the line is out (`keys.rs`) and the opening and closing of the photo viewer (`viewing.rs`) |
 | `src/snapshots/` | Snapshots from tablets (`store.rs`) and the clothesline that shows them: its state and actions (`clothesline.rs`), its view (`line.rs`, `art.rs`), the photo viewer's view and motion (`viewer.rs`), the physics of the cord, the prints and the row, with no UI in it (`rope.rs`), and its colors, sizes and springs (`theme.rs`) |
 | `src/control/` | Control window: choosing what to share, the shared source with its pairing code or controls, and the region selector. Its tokens and shared pieces are in `style.rs` |
+| `src/spring.rs` | The fixed steps and springs of what moves in the bar, with no UI in them |
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
 | `web/ink.js` | What each stroke looks like on the tablet, and what the eraser touches |
@@ -128,7 +129,10 @@ Rules that are easy to break:
   `Clothesline` holds its state; the view around it implements `Embeds` and gives it a `Host`.
 - **The line is moved like the bar is.** The bar's `Motion` gives it the same fixed steps, `rope.rs`
   says where everything is, and `Clothesline::publish` sets `Live` values once per frame. `rope.rs`
-  has no clock and no UI. Its step never grows: the cord is close to the fastest thing it can follow.
+  has no clock and no UI. The step never grows: the cord is close to the fastest thing it can follow.
+- **What is drawn is a blend of the last two steps** (`src/spring.rs`), or a display faster than the
+  steps repeats frames. Read positions to draw through what shows them (`Motion::unfolded`,
+  `Rope::pose`), and set the moment (`Clothesline::show_at`) before reading.
 - **The bar never takes the keyboard, not even for the line.** While the line is out a window of one
   point, in `bar/keys.rs`, has it, and losing it there is how a press elsewhere takes the line back.
   Windows activates the bar anyway on a press while that window has it, so the line goes back only
@@ -207,7 +211,8 @@ Don't add tests by default. Most changes need none.
    nothing left to record.
 
 `src/bar/motion.rs` and `src/snapshots/rope.rs` have unit tests: they come to rest exactly where
-they were heading, and stay bounded whatever is done to them.
+they were heading, stay bounded whatever is done to them, and show something new on every frame of a
+movement.
 
 The tablet page has no automated tests. Try it in Chrome.
 

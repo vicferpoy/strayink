@@ -213,9 +213,18 @@ impl Clothesline {
         self.rope.max() > 0.0
     }
 
-    /// How far down it reaches.
+    /// The furthest down it reaches, which is how much room its view takes.
+    pub const DEEPEST: f32 = theme::DEPTH_SCROLLING;
+
+    /// How far down it shows: a row that starts to run makes room for its scrollbar.
     pub fn depth(&self) -> f32 {
-        if self.scrolls() { theme::DEPTH_SCROLLING } else { theme::DEPTH }
+        theme::DEPTH + (Self::DEEPEST - theme::DEPTH) * self.rope.scrollbar()
+    }
+
+    /// Which moment between the last two steps is shown, from 0 to 1. Set it before reading where
+    /// things are.
+    pub fn show_at(&mut self, blend: f32) {
+        self.rope.show_at(blend);
     }
 
     /// Starts letting the line out, `width` wide, at its newest end.
@@ -309,8 +318,8 @@ impl Clothesline {
         // The title comes as the screws pass under it, and the rest as the line arrives.
         self.titles.set(smooth((theme::ROPE + ends + rail - 43.0) / 18.0));
         self.readout.set(smooth((portion - 0.875) / 0.125));
-        let points: Vec<[f32; 2]> =
-            (0..KNOTS).map(|i| [self.rope.knot_x(i), theme::ROPE + self.rope.knots()[i]]).collect();
+        let knots = self.rope.knots();
+        let points: Vec<[f32; 2]> = (0..KNOTS).map(|i| [self.rope.knot_x(i), theme::ROPE + knots[i]]).collect();
         self.wire.update(|shape| draw_wire(shape, points, [CORD_END, width - CORD_END], theme::ROPE + ends));
         let handle = self.handle_width();
         let at = if self.rope.max() > 0.0 { self.rope.scroll() / self.rope.max() } else { 0.0 };

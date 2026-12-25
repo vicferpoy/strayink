@@ -7,9 +7,9 @@
 
 use std::array::from_fn;
 
-/// The time one step covers. The stiffest mode of the cord is close to what this step can follow, so
-/// it never grows.
-pub const STEP: f32 = 1.0 / 120.0;
+use crate::spring::{self, Spring, mix};
+
+const STEP: f32 = spring::STEP as f32;
 pub const KNOTS: usize = 17;
 /// How far from its ends the cord is tied, inside the line.
 pub const CORD_END: f32 = 21.0;
@@ -58,9 +58,11 @@ pub struct Pose {
 struct Hung {
     print: Print,
     swing: f32,
+    /// Its swing a step ago.
+    swung: f32,
     speed: f32,
-    /// How far it still is from its new place along the row, and how fast it gets there.
-    shift: (f32, f32),
+    /// How far it still is from its new place along the row.
+    shift: Spring,
     lifted: bool,
 }
 
@@ -70,16 +72,22 @@ pub struct Rope {
     prints: Vec<Hung>,
     /// Whether the line is coming down or down, rather than going away.
     down: bool,
-    /// The height of both ends and its speed.
-    ends: (f32, f32),
+    /// The height of both ends.
+    ends: Spring,
     heights: [f32; KNOTS],
     speeds: [f32; KNOTS],
     /// How far the row has run, where it was asked to go and how far it can.
     scroll: f32,
     goal: f32,
     max: f32,
+    /// How much of the room for a scrollbar has been made, from 0 to 1.
+    bar: Spring,
     /// How far what holds the cord has moved since the last step.
     pushed: [f32; 2],
+    /// The heights and the row a step ago, and which moment between then and now is shown.
+    was_heights: [f32; KNOTS],
+    was_scroll: f32,
+    blend: f32,
 }
 
 impl Default for Rope {
@@ -88,13 +96,17 @@ impl Default for Rope {
             width: 1_000.0,
             prints: Vec::new(),
             down: false,
-            ends: (AWAY, 0.0),
+            ends: Spring::rest(AWAY),
             heights: [AWAY; KNOTS],
             speeds: [0.0; KNOTS],
             scroll: 0.0,
             goal: 0.0,
             max: 0.0,
+            bar: Spring::rest(0.0),
             pushed: [0.0; 2],
+            was_heights: [AWAY; KNOTS],
+            was_scroll: 0.0,
+            blend: 1.0,
         }
     }
 }
@@ -106,22 +118,24 @@ impl Rope {
         let old = std::mem::take(&mut self.prints);
         let newest = old.iter().map(|hung| hung.print.id).max();
         // How far the print before is from its place.
-        let mut beside = 0.0;
+        let mut beside = Spring::default();
         self.prints = prints
             .map(|print| {
                 let hung = match old.iter().find(|hung| hung.print.id == print.id) {
                     Some(&hung) => {
-                        let shift = (hung.shift.0 + hung.print.left - print.left, hung.shift.1);
+                        let mut shift = hung.shift;
+                        shift.shift(hung.print.left - print.left);
                         Hung { print, shift, ..hung }
                     }
                     None => {
                         // One that arrives at the end comes in beside its neighbor, not on top of
                         // it, while the row is still making room.
-                        let x = if newest.is_some_and(|newest| print.id > newest) { beside } else { 0.0 };
-                        Hung { print, swing: 0.0, speed: 0.0, shift: (x, 0.0), lifted: false }
+                        let arriving = newest.is_some_and(|newest| print.id > newest);
+                        let shift = if arriving { beside } else { Spring::default() };
+                        Hung { print, swing: 0.0, swung: 0.0, speed: 0.0, shift, lifted: false }
                     }
                 };
-                beside = hung.shift.0;
+                beside = hung.shift;
                 hung
             })
             .collect();
@@ -134,8 +148,14 @@ impl Rope {
         self.down = down;
     }
 
+    /// Which moment between the last two steps is shown, from 0 to 1.
+    pub fn show_at(&mut self, blend: f32) {
+        self.blend = blend;
+    }
+
+    /// How far the row shows to have run.
     pub fn scroll(&self) -> f32 {
-        self.scroll
+        mix(self.was_scroll, self.scroll, self.blend)
     }
 
     pub fn goal(&self) -> f32 {
@@ -146,9 +166,18 @@ impl Rope {
         self.max
     }
 
-    /// How high the two ends of the cord are.
+    /// How high the two ends of the cord show.
     pub fn ends(&self) -> f32 {
-        self.ends.0
+        self.ends.shown(self.blend)
+    }
+
+    /// How much of the room for a scrollbar shows, from 0 to 1: it makes way once the row can run.
+    pub fn scrollbar(&self) -> f32 {
+        self.bar.shown(self.blend).clamp(0.0, 1.0)
+    }
+
+    fn scrollbar_goal(&self) -> f32 {
+        f32::from(u8::from(self.max > 0.0))
     }
 
     /// Runs the row to `to`, bit by bit.
@@ -159,14 +188,15 @@ impl Rope {
     /// Has the row at `to` without going there: nothing feels it. For a line that just came.
     pub fn jump(&mut self, to: f32) {
         self.goal = to.clamp(0.0, self.max);
-        self.scroll = self.goal;
+        (self.scroll, self.was_scroll) = (self.goal, self.goal);
+        self.bar = Spring::rest(self.scrollbar_goal());
     }
 
     /// Puts the row at `to` at once, as a hand or a trackpad does. The prints feel it.
     pub fn drag_to(&mut self, to: f32) {
         self.goal = to.clamp(0.0, self.max);
         self.pushed[0] += self.scroll - self.goal;
-        self.scroll = self.goal;
+        (self.scroll, self.was_scroll) = (self.goal, self.goal);
     }
 
     /// Tells it that what it hangs from moved.
@@ -190,9 +220,9 @@ impl Rope {
         }
     }
 
-    /// The height of the cord at each knot.
-    pub fn knots(&self) -> &[f32; KNOTS] {
-        &self.heights
+    /// The height of the cord at each knot, as shown.
+    pub fn knots(&self) -> [f32; KNOTS] {
+        from_fn(|i| mix(self.was_heights[i], self.heights[i], self.blend))
     }
 
     /// Where the knot `index` is across the line.
@@ -200,16 +230,18 @@ impl Rope {
         CORD_END + index as f32 * (self.width - 2.0 * CORD_END) / (KNOTS - 1) as f32
     }
 
-    /// Where the print `index` of the row is now.
+    /// Where the print `index` of the row shows.
     pub fn pose(&self, index: usize) -> Pose {
         let hung = &self.prints[index];
-        let (knot, along) = self.under(hung);
-        let drop = self.heights[knot] + (self.heights[knot + 1] - self.heights[knot]) * along;
-        Pose { left: self.left(hung), drop, swing: hung.swing }
+        let left = hung.print.left + hung.shift.shown(self.blend) - self.scroll();
+        let (knot, along) = self.under(left, hung.print.width);
+        let knots = self.knots();
+        let drop = mix(knots[knot], knots[knot + 1], along);
+        Pose { left, drop, swing: mix(hung.swung, hung.swing, self.blend) }
     }
 
     fn left(&self, hung: &Hung) -> f32 {
-        hung.print.left + hung.shift.0 - self.scroll
+        hung.print.left + hung.shift.at - self.scroll
     }
 
     /// Whether any of it shows on the line.
@@ -219,8 +251,8 @@ impl Rope {
     }
 
     /// The knot before a print's peg, and how far it is from there to the next one, from 0 to 1.
-    fn under(&self, hung: &Hung) -> (usize, f32) {
-        let center = self.left(hung) + hung.print.width / 2.0;
+    fn under(&self, left: f32, width: f32) -> (usize, f32) {
+        let center = left + width / 2.0;
         let span = (self.width - 2.0 * CORD_END).max(1.0);
         let at = ((center - CORD_END) / span * (KNOTS - 1) as f32).clamp(0.0, (KNOTS - 1) as f32 - 0.000_1);
         (at as usize, at.fract())
@@ -232,7 +264,7 @@ impl Rope {
         for hung in self.prints.iter().filter(|hung| self.in_sight(hung)) {
             let mass = hung.print.width * hung.print.height / 20_000.0;
             let weight = PRINT_WEIGHT * mass * if hung.lifted { 1.0 - LIFTED } else { 1.0 };
-            let (knot, along) = self.under(hung);
+            let (knot, along) = self.under(self.left(hung), hung.print.width);
             loads[knot] += weight * (1.0 - along);
             loads[knot + 1] += weight * along;
         }
@@ -241,12 +273,15 @@ impl Rope {
 
     /// One [`STEP`] of everything.
     pub fn step(&mut self) {
+        (self.was_heights, self.was_scroll) = (self.heights, self.scroll);
         let ends = if self.down { 0.0 } else { AWAY };
-        spring(&mut self.ends, ends, ENDS);
+        self.ends.step(ends, ENDS);
+        self.bar.step(self.scrollbar_goal(), REFLOW);
         let run = (self.goal - self.scroll) * (1.0 - (-STEP / SCROLL).exp());
         self.scroll += run;
         for hung in &mut self.prints {
-            spring(&mut hung.shift, 0.0, REFLOW);
+            hung.shift.step(0.0, REFLOW);
+            hung.swung = hung.swing;
         }
         // How fast what holds the cord moves along it and across it, as felt by what hangs.
         let along = ((self.pushed[0] - run) / STEP).clamp(-2_100.0, 2_100.0);
@@ -255,7 +290,7 @@ impl Rope {
 
         let loads = self.loads();
         let last = KNOTS - 1;
-        (self.heights[0], self.heights[last]) = (self.ends.0, self.ends.0);
+        (self.heights[0], self.heights[last]) = (self.ends.at, self.ends.at);
         (self.speeds[0], self.speeds[last]) = (0.0, 0.0);
         for (i, load) in loads.iter().enumerate().take(last).skip(1) {
             let pull = TENSION * (self.heights[i - 1] + self.heights[i + 1] - 2.0 * self.heights[i]);
@@ -269,10 +304,11 @@ impl Rope {
         for index in 0..self.prints.len() {
             let hung = self.prints[index];
             if !self.in_sight(&hung) {
-                (self.prints[index].swing, self.prints[index].speed) = (0.0, 0.0);
+                let hung = &mut self.prints[index];
+                (hung.swing, hung.swung, hung.speed) = (0.0, 0.0, 0.0);
                 continue;
             }
-            let (knot, at) = self.under(&hung);
+            let (knot, at) = self.under(self.left(&hung), hung.print.width);
             let cord = self.speeds[knot] + (self.speeds[knot + 1] - self.speeds[knot]) * at;
             let mass = hung.print.width * hung.print.height / 20_000.0;
             let pull = -GRAVITY * hung.swing.sin() / mass - AIR * hung.speed;
@@ -288,37 +324,34 @@ impl Rope {
         self.pushed = [0.0; 2];
         self.scroll = self.goal;
         for hung in &mut self.prints {
-            (hung.swing, hung.speed, hung.shift) = (0.0, 0.0, (0.0, 0.0));
+            (hung.swing, hung.swung, hung.speed, hung.shift) = (0.0, 0.0, 0.0, Spring::default());
         }
         self.speeds = [0.0; KNOTS];
+        self.bar = Spring::rest(self.scrollbar_goal());
         if !self.down {
-            self.ends = (AWAY, 0.0);
+            self.ends = Spring::rest(AWAY);
             self.heights = [AWAY; KNOTS];
-            return;
+        } else {
+            self.ends = Spring::rest(0.0);
+            // Where every knot's pull equals its load, with both ends at zero: the slope of the
+            // first span follows from the loads, and each knot takes its own load off the next one.
+            let loads = self.loads();
+            let mut slope: f32 = (1..KNOTS - 1).map(|i| loads[i] * (KNOTS - 1 - i) as f32).sum::<f32>()
+                / ((KNOTS - 1) as f32 * TENSION);
+            self.heights = from_fn(|_| 0.0);
+            for (i, load) in loads.iter().enumerate().take(KNOTS - 1).skip(1) {
+                self.heights[i] = self.heights[i - 1] + slope;
+                slope -= load / TENSION;
+            }
         }
-        self.ends = (0.0, 0.0);
-        // Where every knot's pull equals its load, with both ends at zero: the slope of the first
-        // span follows from the loads, and each knot takes its own load off the next one.
-        let loads = self.loads();
-        let mut slope: f32 = (1..KNOTS - 1).map(|i| loads[i] * (KNOTS - 1 - i) as f32).sum::<f32>()
-            / ((KNOTS - 1) as f32 * TENSION);
-        self.heights = from_fn(|_| 0.0);
-        for (i, load) in loads.iter().enumerate().take(KNOTS - 1).skip(1) {
-            self.heights[i] = self.heights[i - 1] + slope;
-            slope -= load / TENSION;
-        }
+        (self.was_heights, self.was_scroll) = (self.heights, self.scroll);
     }
-}
-
-/// One step of a damped spring, `(at, speed)`, toward `to`.
-fn spring(state: &mut (f32, f32), to: f32, (stiffness, damping): (f32, f32)) {
-    state.1 += STEP * (stiffness * (to - state.0) - damping * state.1);
-    state.0 += STEP * state.1;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spring::Steps;
 
     fn print(id: u64) -> Print {
         let rest = if id.is_multiple_of(2) { 0.03 } else { -0.03 };
@@ -341,7 +374,7 @@ mod tests {
         let mut rope = line();
         rope.run_to(2_000.0);
         run(&mut rope, 600);
-        let (knots, scroll) = (*rope.knots(), rope.scroll());
+        let (knots, scroll) = (rope.knots(), rope.scroll());
         rope.settle();
         assert!(knots.iter().zip(rope.knots()).all(|(stepped, still)| (stepped - still).abs() < 0.05));
         assert!((scroll - rope.scroll()).abs() < 0.05);
@@ -352,7 +385,23 @@ mod tests {
         assert!(rope.knots().iter().all(|height| height.is_finite()));
         rope.set_down(false);
         rope.settle();
-        assert_eq!(*rope.knots(), [AWAY; KNOTS]);
+        assert_eq!(rope.knots(), [AWAY; KNOTS]);
+    }
+
+    #[test]
+    fn it_scrolls_on_every_frame() {
+        for fps in [60.0, 120.0, 144.0] {
+            let mut rope = line();
+            rope.settle();
+            rope.run_to(600.0);
+            let (mut steps, mut last) = (Steps::default(), rope.scroll());
+            for frame in 0..(fps / 4.0) as usize {
+                steps.advance(1.0 / fps, || rope.step());
+                rope.show_at(steps.blend());
+                assert!(rope.scroll() > last, "{fps} fps, frame {frame}: {last} again");
+                last = rope.scroll();
+            }
+        }
     }
 
     #[test]
@@ -373,7 +422,7 @@ mod tests {
         }
         rope.set_down(true);
         run(&mut rope, 600);
-        let knots = *rope.knots();
+        let knots = rope.knots();
         rope.settle();
         assert!(knots.iter().zip(rope.knots()).all(|(stepped, still)| (stepped - still).abs() < 0.05));
     }

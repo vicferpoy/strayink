@@ -1,10 +1,9 @@
 //! How the bar unfolds, folds, arrives, leaves and lets the line of snapshots out: springs stepped
-//! in fixed slices of time, so that it runs the same on every display. Time goes in, positions come
-//! out, and it sleeps. What hangs in the line takes the same steps.
+//! in fixed slices of time. Time goes in, positions come out, and it sleeps. What hangs in the line
+//! takes the same steps.
 
-const STEP: f64 = 1.0 / 120.0;
-/// The most time one frame can add: after a stall the bar goes on from where it was.
-const LONGEST: f64 = 0.05;
+use crate::spring::{Spring, Steps};
+
 /// The fewest steps after the last input before it may be called still: with the line out, while
 /// the line goes away, and for the bar alone.
 const QUIET: (u32, u32, u32) = (130, 56, 54);
@@ -15,22 +14,9 @@ const PRESENCE: (f32, f32) = (576.0, 48.0);
 const OUT: (f32, f32) = (390.0, 32.0);
 const IN: (f32, f32) = (530.0, 43.0);
 
-#[derive(Clone, Copy, Default)]
-struct Spring {
-    at: f32,
-    velocity: f32,
-}
-
-impl Spring {
-    fn step(&mut self, to: f32, (stiffness, damping): (f32, f32)) {
-        let step = STEP as f32;
-        self.velocity += step * (stiffness * (to - self.at) - damping * self.velocity);
-        self.at += step * self.velocity;
-    }
-
-    fn near(&self, to: f32, distance: f32) -> bool {
-        (self.at - to).abs() < distance && self.velocity.abs() < distance * 30.0
-    }
+/// Whether a spring is within `distance` of `to`, and all but still.
+fn near(spring: &Spring, to: f32, distance: f32) -> bool {
+    (spring.at - to).abs() < distance && spring.velocity.abs() < distance * 30.0
 }
 
 #[derive(Default)]
@@ -42,8 +28,7 @@ pub struct Motion {
     fold: Spring,
     presence: Spring,
     drawer: Spring,
-    /// Time that didn't fill a step yet.
-    carry: f64,
+    steps: Steps,
     quiet: u32,
     moving: bool,
 }
@@ -89,25 +74,30 @@ impl Motion {
         }
     }
 
-    /// How unfolded it is, from 0 to 1.
+    /// Which moment between the last two steps is on the screen, for what takes them with it.
+    pub fn blend(&self) -> f32 {
+        self.steps.blend()
+    }
+
+    /// How unfolded it shows, from 0 to 1.
     pub fn unfolded(&self) -> f32 {
-        self.fold.at.clamp(0.0, 1.0)
+        self.fold.shown(self.blend()).clamp(0.0, 1.0)
     }
 
-    /// How far it has arrived, from 0 to 1.
+    /// How far it shows to have arrived, from 0 to 1.
     pub fn presence(&self) -> f32 {
-        self.presence.at.clamp(0.0, 1.0)
+        self.presence.shown(self.blend()).clamp(0.0, 1.0)
     }
 
-    /// How far out the line is, from 0 to 1.
+    /// How far out the line shows, from 0 to 1.
     pub fn drawer(&self) -> f32 {
-        self.drawer.at.clamp(0.0, 1.0)
+        self.drawer.shown(self.blend()).clamp(0.0, 1.0)
     }
 
     /// Something was done to what moves with it: it goes on until that is still too.
     pub fn wake(&mut self) {
         if !self.moving {
-            self.carry = 0.0;
+            self.steps = Steps::default();
         }
         (self.quiet, self.moving) = (0, true);
     }
@@ -115,7 +105,7 @@ impl Motion {
     /// Where the fold, the presence and the drawer are heading. A folding bar stays as wide as the
     /// line it is taking back.
     fn goals(&self) -> (f32, f32, f32) {
-        let fold = if self.open { 1.0 } else { self.drawer() };
+        let fold = if self.open { 1.0 } else { self.drawer.at.clamp(0.0, 1.0) };
         (fold, f32::from(u8::from(self.shown)), f32::from(u8::from(self.line)))
     }
 
@@ -125,25 +115,25 @@ impl Motion {
         if !self.moving {
             return false;
         }
-        self.carry += seconds.clamp(0.0, LONGEST);
-        while self.carry >= STEP {
-            self.carry -= STEP;
+        let mut steps = self.steps;
+        steps.advance(seconds, || {
             let (fold, presence, drawer) = self.goals();
             self.fold.step(fold, FOLD);
             self.presence.step(presence, PRESENCE);
             self.drawer.step(drawer, if self.line { OUT } else { IN });
             step();
             self.quiet = self.quiet.saturating_add(1);
-        }
+        });
+        self.steps = steps;
         let (fold, presence, drawer) = self.goals();
         let quiet = match (self.line, self.drawer.at == 0.0) {
             (true, _) => QUIET.0,
             (false, false) => QUIET.1,
             (false, true) => QUIET.2,
         };
-        let near = self.fold.near(fold, 0.125 / travel.max(1.0))
-            && self.presence.near(presence, 0.004)
-            && self.drawer.near(drawer, 0.000_4);
+        let near = near(&self.fold, fold, 0.125 / travel.max(1.0))
+            && near(&self.presence, presence, 0.004)
+            && near(&self.drawer, drawer, 0.000_4);
         if self.quiet >= quiet && near {
             self.settle();
         }
@@ -153,11 +143,11 @@ impl Motion {
     /// Lands where it was going, at rest.
     pub fn settle(&mut self) {
         let drawer = f32::from(u8::from(self.line));
-        self.drawer = Spring { at: drawer, velocity: 0.0 };
+        self.drawer = Spring::rest(drawer);
         let (fold, presence, _) = self.goals();
-        self.fold = Spring { at: fold, velocity: 0.0 };
-        self.presence = Spring { at: presence, velocity: 0.0 };
-        (self.carry, self.moving) = (0.0, false);
+        self.fold = Spring::rest(fold);
+        self.presence = Spring::rest(presence);
+        (self.steps, self.moving) = (Steps::default(), false);
     }
 }
 
@@ -181,6 +171,24 @@ mod tests {
             assert!((run(&mut motion, seconds) as f64) * seconds < 1.5);
             assert_eq!((motion.unfolded(), motion.presence()), (1.0, 1.0));
             assert!(!motion.moving());
+        }
+    }
+
+    #[test]
+    fn every_frame_shows_something_new() {
+        for fps in [60.0, 120.0, 144.0] {
+            let mut motion = Motion::default();
+            motion.set_shown(true);
+            motion.set_open(true);
+            let (mut seconds, mut last) = (1.0 / 120.0, 0.0);
+            for frame in 0.. {
+                motion.advance(seconds, TRAVEL, || {});
+                assert!(motion.unfolded() > last, "{fps} fps, frame {frame}: {last} again");
+                (seconds, last) = (1.0 / fps, motion.unfolded());
+                if last > 0.99 {
+                    break;
+                }
+            }
         }
     }
 

@@ -16,6 +16,7 @@ mod server;
 mod sharing;
 mod snapshots;
 mod source;
+mod spring;
 mod tray;
 
 use std::error::Error;

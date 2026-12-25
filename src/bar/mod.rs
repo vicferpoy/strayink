@@ -240,6 +240,7 @@ impl Bar {
 
     /// Moves the elements to where they are now. True if the view has to be built again.
     fn publish(&mut self) -> bool {
+        self.line.show_at(self.motion.blend());
         let place = self.place();
         let parts = layout::parts(self.room, place, self.tablets > 0);
         let presence = self.motion.presence();
@@ -249,7 +250,7 @@ impl Bar {
         live.body.set([0.0, 0.0, place.width, place.height + place.depth]);
         // One frame cuts the line at the left and the other at the right and the bottom, and what
         // they hold moves back by as much, so that it stays centered in the surface.
-        let (narrower, shorter) = (layout::open_width(self.room) - place.width, self.line.depth() - place.depth);
+        let (narrower, shorter) = (layout::open_width(self.room) - place.width, Clothesline::DEEPEST - place.depth);
         live.cut.set([0.0, place.height]);
         live.reveal.set([-narrower, -shorter]);
         live.drawer.set([narrower / 2.0, shorter]);
