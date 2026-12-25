@@ -835,6 +835,11 @@ let pinch = null;
 let untouched = view;
 let penTouching = false;
 let penSeen = -Infinity;
+/**
+ * The fingers that landed beside the picture and haven't moved since: when and where each did. A
+ * thumb that only holds the device is one of them.
+ */
+const beside = new Map();
 
 /** The distance between the first two fingers and the point halfway. */
 function span() {
@@ -859,6 +864,7 @@ function release() {
 
 function dropTouches() {
   touches.clear();
+  beside.clear();
   pinch = null;
   release();
 }
@@ -896,7 +902,10 @@ canvas.addEventListener("pointerdown", (event) => {
     // A mark worth keeping goes on, and this finger does nothing. Sampling has none to keep.
     if (!drawing.sampling && performance.now() - drawing.since > PINCH_MS && drawing.reach > PINCH_PX) return;
     liftPen(true);
-  } else if (!penDevice && !pen && !touches.size && isOnScreen(event)) {
+  } else if (!penDevice && !pen && isOnScreen(event)
+      && [...touches.keys()].every((id) => performance.now() - beside.get(id)?.since > PINCH_MS)) {
+    // Nothing else is down but what has rested beside the picture, and that takes no part.
+    dropTouches();
     // What lies over the canvas goes, as for the pen. But tapping outside is how a panel is closed,
     // and nobody means to draw with that.
     const sample = toSample(event);
@@ -907,11 +916,14 @@ canvas.addEventListener("pointerdown", (event) => {
   // The finger that was drawing is now the first of the pinch.
   if (drawing) touches.set(drawing.pointer, drawing.last);
   touches.set(event.pointerId, onCanvas(event));
+  if (!isOnScreen(event)) beside.set(event.pointerId, { since: performance.now(), x: event.clientX, y: event.clientY });
   grip();
 });
 canvas.addEventListener("pointermove", (event) => {
   if (!touches.has(event.pointerId)) return;
   touches.set(event.pointerId, onCanvas(event));
+  const rest = beside.get(event.pointerId);
+  if (rest && Math.hypot(event.clientX - rest.x, event.clientY - rest.y) > FINGER_SLOP_PX) beside.delete(event.pointerId);
   if (!pinch) return;
   const [distance, middle] = span();
   zoomAround(pinch.anchor, middle, (pinch.scale * distance) / pinch.distance);
@@ -919,6 +931,7 @@ canvas.addEventListener("pointermove", (event) => {
 for (const type of ["pointerup", "pointercancel"]) {
   canvas.addEventListener(type, (event) => {
     if (!touches.delete(event.pointerId)) return;
+    beside.delete(event.pointerId);
     grip();
     if (!pinch) release();
   });
