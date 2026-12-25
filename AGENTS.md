@@ -44,6 +44,7 @@ it, or updates it. It also describes parts that are not built yet.
 | `web/toolbar.js` | The toolbar and its panels: the choice of tool, color and style, remembered in the browser |
 | `web/text.js` | The panel where a text is written before it is placed |
 | `assets/logo/` | The logo and app icons. `build.rs` puts the Windows one in the `.exe` |
+| `assets/icons/` | The icons of the interface, one SVG each, for both sides. `src/icons.rs` lists them |
 | `assets/fonts/` | The font of the interface, embedded in the binary too |
 
 Rules that are easy to break:
