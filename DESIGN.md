@@ -130,7 +130,7 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 
 ## Tablet
 
-- Keep the toolbar in its own strip above the canvas. Safe insets outside. Single row in wide landscape, two in portrait or through 980 wide.
+- Keep the toolbar in its own strip above the canvas. Safe insets outside. Single row in wide landscape, two in portrait or through 980 wide. Through 1150 the single row is compact: 44 wide buttons, closer groups and one ink less.
 - Preserve tool, color, history, visibility, capture and view groups. Reverse group order for the other hand. Keep focus in visual order.
 - Fold to active tool and color, Undo and visibility. Keep zoom reset when zoomed. Never resize the picture for a panel.
 - Keep ink on every tablet when hidden on the computer. Cross the eye, use amber and briefly say “Ink hidden on computer”.

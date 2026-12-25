@@ -227,6 +227,13 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
 
 /* ---- Narrower screens ----------------------------------------------------- */
 
+/* The single row is compact where it would barely fit. */
+@media (980px < width <= 1150px) and (orientation: landscape) {
+  #dock button { inline-size: 44px; }
+  .sep { margin-inline: 4px; }
+  #dock .quick:nth-of-type(4) { display: none; }
+}
+
 @media (width <= 980px), (orientation: portrait) {
   #dock:not(.collapsed) {
     flex-direction: column;
