@@ -404,8 +404,11 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity()))
         .transition_motion(style::DETAILS_ARRIVE, style::fade(0.125));
-    col()
-        .w_full()
+    let root = col();
+    // With Reduce Motion, Rune drops movement but still fades what arrives. The design wants it there
+    // at once.
+    let root = if cx.is_reduced_motion() { root.instant_changes() } else { root };
+    root.w_full()
         .h_full()
         .fill(style::paint(style::GROUND))
         .on_escape(|state: &mut State, tx: &mut Tx| state.escape(tx))
