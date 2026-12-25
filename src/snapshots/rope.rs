@@ -104,13 +104,25 @@ impl Rope {
     /// slides to its new place and keeps swinging.
     pub fn hang(&mut self, width: f32, max: f32, prints: impl Iterator<Item = Print>) {
         let old = std::mem::take(&mut self.prints);
+        let newest = old.iter().map(|hung| hung.print.id).max();
+        // How far the print before is from its place.
+        let mut beside = 0.0;
         self.prints = prints
-            .map(|print| match old.iter().find(|hung| hung.print.id == print.id) {
-                Some(&hung) => {
-                    let shift = (hung.shift.0 + hung.print.left - print.left, hung.shift.1);
-                    Hung { print, shift, ..hung }
-                }
-                None => Hung { print, swing: 0.0, speed: 0.0, shift: (0.0, 0.0), lifted: false },
+            .map(|print| {
+                let hung = match old.iter().find(|hung| hung.print.id == print.id) {
+                    Some(&hung) => {
+                        let shift = (hung.shift.0 + hung.print.left - print.left, hung.shift.1);
+                        Hung { print, shift, ..hung }
+                    }
+                    None => {
+                        // One that arrives at the end comes in beside its neighbor, not on top of
+                        // it, while the row is still making room.
+                        let x = if newest.is_some_and(|newest| print.id > newest) { beside } else { 0.0 };
+                        Hung { print, swing: 0.0, speed: 0.0, shift: (x, 0.0), lifted: false }
+                    }
+                };
+                beside = hung.shift.0;
+                hung
             })
             .collect();
         (self.width, self.max) = (width, max);
