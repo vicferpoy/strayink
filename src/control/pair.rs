@@ -53,15 +53,17 @@ fn ways(state: &State, key: &str, other: &str) -> El {
     let done = (state.connected > 0).then(|| {
         style::button("done", "Done", "Done", None, Weight::Quiet)
             .help("Esc")
-            .on_press(|state: &mut State| state.pair(false))
+            .on_press(|state: &mut State, tx: &mut Tx| state.back(tx))
     });
     row()
         .key("ways")
         .mt(14.0)
         .justify_center()
-        .child(style::button(key, other, other, None, Weight::Quiet).on_press(|state: &mut State| {
+        .child(style::button(key, other, other, None, Weight::Quiet).on_press(|state: &mut State, tx: &mut Tx| {
             state.usb = !state.usb;
             state.copied = None;
+            // The same place on the other side.
+            tx.focus(if state.usb { "qr-code" } else { "usb" }, tx.by_keys());
         }))
         .children(done)
 }

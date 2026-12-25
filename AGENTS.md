@@ -96,6 +96,9 @@ Rules that are easy to break:
   capture, so Snipping Tool, OBS and video calls don't show the drawing either. On macOS the recorder
   leaves out this app's windows. The control window is excluded from captures too, as it has
   thumbnails of everything there is to share.
+- **Known limit: two snapshot pictures do show in captures.** The save dialog, and the picture under the
+  pointer while a print is dragged out, are windows of the system, and Rune offers no way to leave them
+  out.
 - **Screenshots never capture the screen again.** The tablet paints the strokes on a transparent canvas
   of the picture's size and sends one binary message on `/ink`: byte 0 is the action (0 is copy, 1 is
   snapshot), the rest is a PNG. `Picture::with_drawing` puts it over the latest picture.
@@ -223,12 +226,15 @@ CI has two independent workflows, and each one starts only when its files change
   with a simulated pen and keyboard. Not tried on the real overlay or tablet: the keyboard coming up,
   dictation, handwriting in the field, a pen tap on the picture with nothing written, and how wrapped
   lines come out with the tablet's fonts for other scripts and emoji.
-- **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it
-  reached other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace
-  with a 143 Hz display. A print dragged into an Explorer folder arrived as a PNG file. The toolbar
+- **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it reached
+  other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace with a
+  143 Hz display. After scrolling, the app used no frames and 0.4% of one core for a minute. 40
+  snapshots of 4K with little detail took about 140 MB. A print dragged into an Explorer folder
+  arrived as a PNG file once; later scripted tries left the folder empty, with the build that had
+  worked too, so try it by hand. A print dragged onto a page in Edge made the browser write a copy
+  into `%TEMP%`, still there after Edge was stopped, and the page never got the drop. The toolbar
   button and what it erases were checked with headless Chrome and a simulated computer. Not tried
-  with the real tablet. Copying, saving and dragging a print into a browser have not been tried on a
-  real desktop.
+  with the real tablet. Copying and saving a print have not been tried on a real desktop.
 - **USB:** never tried.
 
 Possible next steps, none of them started:

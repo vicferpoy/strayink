@@ -44,9 +44,9 @@ pub fn view<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline) -> El {
         .border(1.0, color(theme::EDGE))
         .role("group")
         .label("Snapshots")
-        .on_hover_change(|state: &mut S, over, _: &mut Tx| {
+        .on_hover_change(|state: &mut S, over, tx: &mut Tx| {
             if !over {
-                state.borrow_mut().thaw();
+                state.borrow_mut().thaw(tx);
             }
         })
         // On either axis, anywhere over the line.
@@ -65,13 +65,13 @@ fn header<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, width: f32) -
         let name = if line.removed == 1 { "Undo delete" } else { "Undo clear all" };
         art::button("undo", name, &art::UNDO, Look::Quiet, true)
             .transition(theme::grow(0.6))
-            .on_press(|state: &mut S, tx: &mut Tx| state.borrow_mut().undo(tx))
+            .on_press(|state: &mut S, tx: &mut Tx| state.borrow_mut().undo(tx.focus_visible(), tx))
     });
     let clear = (!line.shots.is_empty()).then(|| {
         art::button("clear", "Clear all snapshots", &art::TRASH, Look::Quiet, true)
             .on_press(|state: &mut S, tx: &mut Tx| {
                 let line: &mut Clothesline = state.borrow_mut();
-                line.clear();
+                line.clear(tx);
                 line.animate(tx);
             })
     });
@@ -207,6 +207,8 @@ fn paper<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, shot: &Arc<Sna
             line.focus(id, 0, focused && tx.focus_visible());
             if focused {
                 line.selected = id;
+            } else {
+                line.leave(tx);
             }
         })
         .on_press(move |state: &mut S, tx: &mut Tx| state.borrow_mut().open_viewer(id, tx))
@@ -237,7 +239,11 @@ fn quick<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, id: u64) -> El
         let (symbol, name) = line.face(id, action);
         art::button(&format!("{key}-{id}"), name, symbol, Look::Raised, true)
             .on_focus_change(move |state: &mut S, focused, tx: &mut Tx| {
-                state.borrow_mut().focus(id, part, focused && tx.focus_visible());
+                let line: &mut Clothesline = state.borrow_mut();
+                line.focus(id, part, focused && tx.focus_visible());
+                if !focused {
+                    line.leave(tx);
+                }
             })
             .on_press(move |state: &mut S, tx: &mut Tx| state.borrow_mut().run::<S>(action, id, tx))
     };

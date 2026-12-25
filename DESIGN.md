@@ -68,12 +68,14 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - A lost source stops sharing. Name it, announce the loss and offer the chooser again.
 - Region selection shades the outside. Drag, move or resize with eight handles. Show dimensions, Cancel and Share. Esc cancels, Enter confirms.
 - The chosen picture lands on the left. The QR code takes the right, with a four-module quiet zone.
-- “On the same network, scan with your tablet’s camera.” Over USB replaces the QR in place. Keep copy actions beside each value.
-- The tablet action has an interrupted frame when waiting. On connection its frame closes around a short pen stroke.
+- “On the same network, scan with your phone or tablet.” Over USB replaces the QR in place. Keep copy actions beside each value.
+- The action to connect a device has an interrupted frame when waiting. On connection its frame closes around a short pen stroke.
 - On first connection retire the window and leave the folded bar. Reopening keeps the picture and replaces setup with Ink on computer and Outline on screen.
 - The hidden ink switch moves left and its label becomes warm. The QR view instead needs the crossed eye and “Ink hidden on this computer”.
-- Group Clear ink and Add tablet on two equal 40 high buttons. Stop sharing owns the full row below.
-- Closing a window leaves the app running. Only Quit Inkpane ends the session and empties snapshots.
+- Group Clear ink and Add device on two equal 40 high buttons. Stop sharing owns the full row below.
+- Closing a window leaves the app running. Only Quit Inkpane ends the session and empties snapshots. Until the bar is built, closing the window quits.
+- A change of screen takes the focus along: to Change on a shared source, to the selected tab in the chooser. Never leave it to fall on Close.
+- A source without a picture shows the icon of its kind in its place.
 
 ## The bar
 
@@ -94,7 +96,7 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - Keep one continuous surface. Extend 259 underneath the tools, or 276 with a scrollbar. Lift by the deficit on a low screen and restore the preferred top when closing.
 - Let prints emerge directly from behind the tools. Move the entire rail from −148 to 0 with drawer depth, in addition to the rope motion. Never clip at the title row.
 - Fade the title as the end screws pass 43…61 below the tools. Fade captions and scrubber over the final 12.5% of drawer depth. Use smoothstep u²(3−2u) on clamped progress.
-- Keep the two end screws, hinged pegs, 3 paper rims, original proportions, 26 gaps and level time captions. Center short runs. Empty shows the bare rope and “Tap Snapshot on your tablet.”
+- Keep the two end screws, hinged pegs, 3 paper rims, original proportions, 26 gaps and level time captions. Center short runs. Empty shows the bare rope and “Tap Snapshot on your device.”
 - Oldest left, newest right. Open at the newest. Continuous bounded travel, no pages or wrap. Show a bottom scrollbar on overflow. Home and End jump, arrows move one.
 - Fine hover or keyboard focus straightens and enlarges to 107.5% in 150, exposing Copy and Save as…. Tap opens a fit viewer. Keep Delete there.
 - Confirm Clear all inline. Undo restores one deletion or the cleared set. Preserve the reader’s place when a snapshot arrives away from the end.
@@ -171,8 +173,9 @@ For elapsed t seconds, displacement d = x − target and b = v + ωd, use x′ =
 
 ## Voice and exclusions
 
-- English sentence case. Use ink, screen, window, region, pen, tablet, computer, toolbar and snapshot consistently.
-- Use verbs for actions. “Change”, “Add tablet”, “Clear ink”. Use short nouns for switches and tabs.
+- English sentence case. Use ink, screen, window, region, pen, computer, toolbar and snapshot consistently.
+- Any browser will do, a phone’s too. Say nothing about the device where the sentence works without it, “phone or tablet” where someone has to know what to pick up, and “device” elsewhere. Never “tablet” alone.
+- Use verbs for actions. “Change”, “Add device”, “Clear ink”. Use short nouns for switches and tabs.
 - Never repeat visible state in a heading, badge or hint. Give the action an accessible name and announce changes when needed.
 - Never use a status dot, pill, glowing edge or numbered instructions. Draw the state into the control and keep the one instruction that matters.
 - Never border every item. Separate groups with space and reserve marks for selection, focus and the shared boundary.

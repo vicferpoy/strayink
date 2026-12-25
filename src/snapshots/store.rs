@@ -62,10 +62,14 @@ impl Snapshots {
         let side = |pixels: u32| ((pixels as f32 / shrink).round() as u32).max(1);
         let preview = imageops::thumbnail(&image, side(width), side(height));
 
+        let mut png = png.into_inner();
+        // The encoder leaves room to spare, which would be kept as long as the snapshot.
+        png.shrink_to_fit();
+        let png = png.into();
+
         let mut inner = self.lock();
         let id = inner.taken;
         inner.taken += 1;
-        let png = png.into_inner().into();
         inner.kept.push(Arc::new(Snapshot { id, width, height, kind, time, png, preview }));
         let taken = inner.taken;
         drop(inner);
