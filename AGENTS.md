@@ -104,9 +104,8 @@ Rules that are easy to break:
 - **Screenshots never capture the screen again.** The tablet paints the strokes on a transparent canvas
   of the picture's size and sends one binary message on `/ink`: byte 0 is the action (0 is copy, 1 is
   snapshot), the rest is a PNG. `Picture::with_drawing` puts it over the latest picture.
-- **A snapshot takes nothing from the drawing until the computer has it.** On `saved:true` the tablet
-  sends one `erase` with the ids it painted, which is one step to undo. What is drawn meanwhile, and a
-  stroke another tablet hasn't finished, is in neither.
+- **Copy and Snapshot never change the drawing.** People take several while they draw, and clear it
+  themselves.
 - **The clothesline is a piece that another view embeds**, and the bar is the one that does.
   `Clothesline` holds its state; the view around it implements `Embeds` and gives it a `Host`.
 - **The line is moved like the bar is.** The bar's `Motion` gives it the same fixed steps, `rope.rs`
@@ -184,8 +183,7 @@ Don't add tests by default. Most changes need none.
 3. **Live screen** (`live_screen`): the first picture arrives whole, then only changes, each one after the
    previous acknowledgment. The pictures are simulated, so recording the real screen is not covered.
 4. **Snapshots** (`snapshots`): a snapshot is stored with the drawing over the picture, answered and
-   counted for the tablets that join, and a drawing of another size is refused. Erasing what was in it
-   reaches the other tablets, keeps what was drawn meanwhile, and one Undo brings it back.
+   counted for the tablets that join, and a drawing of another size is refused.
 5. **Stop sharing** (`stop_sharing`): tablets are told that nothing is shared, and the recorder has
    nothing left to record.
 
@@ -251,7 +249,7 @@ CI has two independent workflows, and each one starts only when its files change
   of its own, a print dragged into an Explorer folder arrived as a PNG file
   once; later scripted tries left the folder empty, with the build that had worked too, so try it by
   hand. A print dragged onto a page in Edge made the browser write a copy into `%TEMP%`, still there
-  after Edge was stopped, and the page never got the drop. The toolbar button and what it erases were
+  after Edge was stopped, and the page never got the drop. The toolbar button was
   checked with headless Chrome and a simulated computer. Not tried with the real tablet. Copying and
   saving a print have not been tried on a real desktop.
 - **USB:** never tried.

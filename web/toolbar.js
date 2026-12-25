@@ -326,7 +326,7 @@ export function createToolbar(actions) {
     byId("undo").disabled = !canUndo;
     byId("redo").disabled = !canRedo;
     byId("clear").disabled = empty;
-    label(byId("snapshot"), `Snapshot · Save and clear · ${snapshots} this session`);
+    label(byId("snapshot"), `Snapshot · ${snapshots} this session`);
     byId("snapshot-count").textContent = snapshots > 99 ? "99+" : snapshots;
 
     const visibility = byId("visibility");
