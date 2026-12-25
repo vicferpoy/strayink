@@ -27,7 +27,9 @@ it, or updates it. It also describes parts that are not built yet.
 
 | Path | What it holds |
 |---|---|
-| `src/main.rs` | Startup: pairing token, control window, overlay, server |
+| `src/main.rs` | Startup: one copy of the app, pairing token, control window, overlay, server |
+| `src/actions.rs` | What the person at the computer can do, each thing once |
+| `src/tray.rs` | The icon next to the clock, or in the menu bar, and its menu |
 | `src/failure.rs` | The message shown when the app can't start or has to close |
 | `src/ink.rs` | Drawing model (`Command`, `Stroke`, `Ink`) with its undo history |
 | `src/paint.rs` | What each stroke looks like, and how it is painted on the overlay |
@@ -36,8 +38,10 @@ it, or updates it. It also describes parts that are not built yet.
 | `src/source.rs` | Displays, windows and regions: listing them and where each one is |
 | `src/sharing.rs` | `Sharing`, what is shared now: places the overlay, follows a shared window |
 | `src/outline.rs` | The frame on the computer that shows what is shared |
-| `src/snapshots/` | Snapshots from tablets (`store.rs`) and the clothesline that shows them: its state and actions (`clothesline.rs`), views (`line.rs`, `viewer.rs`, `art.rs`), where the prints hang (`layout.rs`), how the row runs (`scroll.rs`), every color, size and spring (`theme.rs`), and the overlay around it (`overlay.rs`) |
+| `src/bar/` | The bar over what is shared: its overlay, state and dragging (`mod.rs`), what it looks like (`view.rs`), where each part goes (`layout.rs`), its springs, with no UI in them (`motion.rs`), the window that holds the keys while the line is out (`keys.rs`) and the opening and closing of the photo viewer (`viewing.rs`) |
+| `src/snapshots/` | Snapshots from tablets (`store.rs`) and the clothesline that shows them: its state and actions (`clothesline.rs`), its view (`line.rs`, `art.rs`), the photo viewer's view and motion (`viewer.rs`), the physics of the cord, the prints and the row, with no UI in it (`rope.rs`), and its colors, sizes and springs (`theme.rs`) |
 | `src/control/` | Control window: choosing what to share, the shared source with its pairing code or controls, and the region selector. Its tokens and shared pieces are in `style.rs` |
+| `src/spring.rs` | The fixed steps and springs of what moves in the bar, with no UI in them |
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
 | `web/ink.js` | What each stroke looks like on the tablet, and what the eraser touches |
@@ -52,6 +56,15 @@ Rules that are easy to break:
 
 - **The logo has two drawings.** At 24 px or less use the small one (`mark-small.svg`, and the tiles made
   from it), above that `mark.svg`. See [assets/logo](assets/logo/README.md) before changing an icon.
+- **Everything the computer's controls do is an `Action`** in `src/actions.rs`. The window, the bar and
+  the icon next to the clock only run them, and follow what is shared through its watches, so that a
+  change made in one shows in the others.
+- **The window hides only if the icon is there to bring it back** (`Tray::host_shown`), and without
+  it closing the window quits. Only Quit ends the app, and it always ends the process.
+- **The bar is built once and moved by `Live` values.** A movement sets them in `Bar::publish` and
+  asks for the next frame; only a change of what the bar shows builds the view again. Its motion runs
+  in fixed steps and stops asking once still. Only its surface takes clicks (`.hit()`), it never takes
+  the keyboard, and captures leave its overlay out.
 - **The page needs `/icons.js`**, which only the server has: it makes it from `assets/icons`. See
   [assets/icons](assets/icons/README.md) before serving `web/` some other way.
 - **A release build has no console,** so what is printed there is lost. Show a failure that the person
@@ -129,17 +142,27 @@ Rules that are easy to break:
   in a worker: on the page's own thread the browser encodes in idle time, and a busy page waits seconds.
 - **Copy and Snapshot never change the drawing.** People take several while they draw, and clear it
   themselves.
-- **The clothesline is a piece that another view embeds.** `Clothesline` holds its state and needs
-  only a `Host` to post changes and to close. Keep the viewer and what can be done with a snapshot
-  in it, and everything about where it shows in `overlay.rs`, which a bar on the computer will
-  replace. Open and close it with `LineOverlay::set_open` or `toggle`.
-- **The view is bound to where a print is** (`Print`, set in `Clothesline::load`), so that what moves
-  the prints can change without touching the view, and moving them doesn't build it again. Call `load`
-  after anything that changes which prints exist or where they are.
-- **The clothesline must not cost a click or a frame.** Its overlay is hidden while the line is away,
-  takes input only where the line is, and draws nothing once still.
+- **The clothesline is a piece that another view embeds**, and the bar is the one that does.
+  `Clothesline` holds its state; the view around it implements `Embeds` and gives it a `Host`.
+- **The line is moved like the bar is.** The bar's `Motion` gives it the same fixed steps, `rope.rs`
+  says where everything is, and `Clothesline::publish` sets `Live` values once per frame. `rope.rs`
+  has no clock and no UI. The step never grows: the cord is close to the fastest thing it can follow.
+- **What is drawn is a blend of the last two steps** (`src/spring.rs`), or a display faster than the
+  steps repeats frames. Read positions to draw through what shows them (`Motion::unfolded`,
+  `Rope::pose`), and set the moment (`Clothesline::show_at`) before reading.
+- **The bar never takes the keyboard, not even for the line.** While the line is out a window of one
+  point, in `bar/keys.rs`, has it, and losing it there is how a press elsewhere takes the line back.
+  Windows activates the bar anyway on a press while that window has it, so the line goes back only
+  when neither has the focus. The keys return to it on the first pointer move with no button held: a
+  change of focus during a press cancels the click or drag. When the line closes, the window that
+  was in front gets the keyboard back.
+- **The viewer is another window over the whole display**, with no snapshots of its own: the bar sends
+  it what to show and hears what is done in it. A picture leaves its print in order, so that it is
+  never missing or seen twice: the viewer draws over the print and is presented, the bar takes the
+  paper away and is presented, and only then does it move. Coming back is the same backwards.
+  `Clothesline::pose` repeats where `line.rs` puts a print; change them together.
 - **Overlay changes made from outside its window need `Tx::animated`**, or Rune applies them without
-  motion. `LineOverlay::update` does it.
+  motion. `follow` in `bar/mod.rs` and the clothesline's `Host` do it.
 - **Record only while a tablet is connected and something is shared.** With no tablet the app should
   use no CPU, except to follow a shared window, so that the outline stays on it.
 - **Over Wi-Fi the page is not a secure context**, so `pointerrawupdate` and the wake lock are missing
@@ -201,8 +224,12 @@ Don't add tests by default. Most changes need none.
    previous acknowledgment. The pictures are simulated, so recording the real screen is not covered.
 4. **Snapshots** (`snapshots`): a snapshot is stored with the drawing over the picture, answered and
    counted for the tablets that join, and a drawing of another size is refused.
+5. **Stop sharing** (`stop_sharing`): tablets are told that nothing is shared, and the recorder has
+   nothing left to record.
 
-`src/snapshots/scroll.rs` has a unit test: the row always comes to rest within its ends.
+`src/bar/motion.rs` and `src/snapshots/rope.rs` have unit tests: they come to rest exactly where
+they were heading, stay bounded whatever is done to them, and show something new on every frame of a
+movement.
 
 The tablet page has no automated tests. Try it in Chrome.
 
@@ -245,20 +272,34 @@ CI has two independent workflows, and each one starts only when its files change
   region selector have only been checked headless.
   An overlay that moves to a display with another scale can be one pixel too large, because Rune
   sizes it before it moves it.
+- **In the background:** on Windows the icon was added, the window hid when a simulated tablet
+  joined and on a close request, a second launch brought it back, a stopped app used no CPU and Quit
+  ended the process. The icon's menu has not been clicked.
+- **The bar:** on a Windows desktop at 125% it came in when a simulated tablet joined, unfolded and
+  folded at the display's 143 Hz, drew no frame at rest, took the pointer only where it shows, left the
+  focus where it was, was left out of captures and was dragged by its grip.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
 - **Text:** compared between headless Rune and headless Chrome, and the panel tried in headless Chrome
   with a simulated pen and keyboard. Not tried on the real overlay or tablet: the keyboard coming up,
   dictation, handwriting in the field, a pen tap on the picture with nothing written, and how wrapped
   lines come out with the tablet's fonts for other scripts and emoji.
-- **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it reached
-  other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace with a
-  143 Hz display. After scrolling, the app used no frames and 0.4% of one core for a minute. 40
-  snapshots of 4K with little detail took about 140 MB. A print dragged into an Explorer folder
-  arrived as a PNG file once; later scripted tries left the folder empty, with the build that had
-  worked too, so try it by hand. A print dragged onto a page in Edge made the browser write a copy
-  into `%TEMP%`, still there after Edge was stopped, and the page never got the drop. The toolbar
-  button was checked with headless Chrome and a simulated computer. Not tried
-  with the real tablet. Copying and saving a print have not been tried on a real desktop.
+- **Snapshots:** on the same desktop, with 30 made-up snapshots and a simulated tablet, scripted clicks
+  and keys let the line out, opened a photo, walked and closed it, and the keyboard went back to the
+  app below once the line closed. Dropping and scrolling the line and opening a photo drew mostly at
+  143 Hz, about 1 ms of CPU a frame and under 2.5 ms for 95 in 100, and nothing was drawn at rest. With
+  no device connected, so nothing recorded, rest took under 1% of a core, also with the line or a photo
+  out. With one connected it was 25% to 50%, nearly all outside the UI thread, and none once sharing
+  stopped. That is the recorder's cost: on a display where nothing else changed, the app took under 1%
+  of a core at rest. While the bar keeps folding, its frames wake the recorder up to its cap though
+  captures leave the bar out: 26% to 82% of a core with nothing to send, and about 10% with recording
+  switched off. A photo flew back to where its print was, also after deleting and undoing. 40 snapshots
+  of 4K with little detail took about 140 MB. With the line still in a window of its own, a print
+  dragged into an Explorer folder arrived as a PNG file once; later scripted tries left the folder
+  empty, with the build that had worked too, so try it by hand. A print dragged onto a page in Edge
+  made the browser write a copy into `%TEMP%`, still there after Edge was stopped, and the page never
+  got the drop. The toolbar button was checked with headless Chrome and a simulated computer. Not tried
+  with the real tablet, and dragging a picture out of the viewer, which now closes it, has not been
+  tried on a real desktop. Copying and saving a print have not been tried on a real desktop.
 - **USB:** never tried.
 - **Phones and drawing with a finger:** checked only in headless Chrome with simulated touch and pen,
   never on a real phone.

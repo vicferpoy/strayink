@@ -8,8 +8,11 @@ on:
       - src/screen.rs
       - src/server.rs
       - src/source.rs
+      - src/sharing.rs
+      - src/bar/motion.rs
+      - src/spring.rs
       - src/flows.rs
-      - src/snapshots/scroll.rs
+      - src/snapshots/rope.rs
       - src/snapshots/store.rs
       - Cargo.toml
       - Cargo.lock

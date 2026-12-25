@@ -37,11 +37,10 @@ pub fn report(error: &(dyn Error + 'static)) {
     let (message, advice) = if error.is::<PortTaken>() {
         (
             "Strayink couldn’t start",
-            "It may be open already: look for it on the taskbar. If it isn’t, another program is using \
-             the connection it needs: restart the computer, then open Strayink again.",
+            "Another program is using the connection it needs. Restart the computer, then open Strayink again.",
         )
     } else {
-        ("Strayink had to close", "Restart the computer, then open Strayink again.")
+        ("Strayink had to close", "Open Strayink again. If it keeps happening, restart the computer.")
     };
     let detail = format!("{advice}\n\nDetails: {error}");
     MessageDialog::error(message).title("Strayink").detail(detail).show();

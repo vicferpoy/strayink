@@ -31,7 +31,7 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - A floating surface may have one static shadow, black 20%, y 8, blur 24, plus 1 px light edge at 12%.
 - Keep the surface opaque on light and dark pictures. Only color fields interpolate colors.
 - MuseoModerno variable throughout app-owned UI. Keep the font license with both files. Leave native menus to the OS.
-- Use lockup-on-dark.svg, sized by its height: 28 in the window's header, 24 in More and above the snapshots. Never typeset the name beside the mark. Tabs 19/26 at 550 in both states, tracking −0.4.
+- Use lockup-on-dark.svg, sized by its height: 28 in the window's header, 24 in More. Never typeset the name beside the mark. Tabs 19/26 at 550 in both states, tracking −0.4.
 - Source 16/21 at 580, session source 18/24 at 575, scan line 17/26 at 530.
 - Controls 14/20 at 530, prose 14/21 at 480, secondary 13/19 at 460. Minimum 13. Inputs 16.
 - Reserve stable widths for changing numbers. Use tabular figures if present. Never stretch type.
@@ -74,14 +74,14 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - On first connection retire the window and leave the folded bar. Reopening keeps the picture and replaces setup with Ink on computer and Outline on screen.
 - The hidden ink switch moves left and its label becomes warm. The QR view instead needs the struck-out monitor and “Ink hidden on this computer”.
 - Group Clear ink and Add device on two equal 40 high buttons. Stop sharing owns the full row below.
-- Closing a window leaves the app running. Only Quit Strayink ends the session and empties snapshots. Until the bar is built, closing the window quits.
+- Closing a window leaves the app running. Only Quit Strayink ends the session and empties snapshots. Without an icon by the clock to bring it back, closing the window quits.
 - A change of screen takes the focus along: to Change on a shared source, to the selected tab in the chooser. Never leave it to fall on Close.
 - A source without a picture shows the icon of its kind in its place.
 
 ## The bar
 
 - Attach to the top center of the shared screen’s usable bounds. Stay clear of system menus and notches.
-- Folded, about 105 × 38. Mark opens Strayink, the monitor toggles computer ink, chevron expands.
+- Folded, about 108 × 38. Mark opens Strayink, the monitor toggles computer ink, chevron expands.
 - The monitor holds a short stroke, struck out when ink is hidden. If the last device leaves, replace the monitor with the broken rim and let it reopen pairing.
 - Expanded, 56 high. On each side reserve clamp(12, screen width / 32, 64). Keep the mark, monitor and chevron mounted through the fold.
 - Left group moves the bar and changes source. Center has matching Ink and Outline switches, Clear ink and snapshot count. Right has Stop sharing, a horizontal minimize stroke and Fold. Below 1071 wide drop the Stop label.
@@ -97,18 +97,19 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - Keep one continuous surface. Extend 259 underneath the tools, or 276 with a scrollbar. Lift by the deficit on a low screen and restore the preferred top when closing.
 - Let prints emerge directly from behind the tools. Move the entire rail from −148 to 0 with drawer depth, in addition to the rope motion. Never clip at the title row.
 - Fade the title as the end screws pass 43…61 below the tools. Fade captions and scrubber over the final 12.5% of drawer depth. Use smoothstep u²(3−2u) on clamped progress.
-- Keep the two end screws, hinged pegs, 3 paper rims, original proportions, 26 gaps and level time captions. Center short runs. Empty shows the bare rope and “Tap Snapshot on your device.”
+- Keep the two end screws, hinged pegs, 3 paper rims, original proportions, 26 gaps and level time captions, to the second: several snapshots are often taken in a minute. Center short runs. Empty shows the bare rope and “Tap Snapshot on your device.”
 - Oldest left, newest right. Open at the newest. Continuous bounded travel, no pages or wrap. Show a bottom scrollbar on overflow. Home and End jump, arrows move one.
 - Fine hover or keyboard focus straightens and enlarges to 107.5% in 150, exposing Copy and Save as…. Tap opens a fit viewer. Keep Delete there.
 - Confirm Clear all inline. Undo restores one deletion or the cleared set. Preserve the reader’s place when a snapshot arrives away from the end.
-- Escape returns from viewer, cancels confirmation, retracts line, then folds bar. Outside press retracts. Leaving with the pointer alone does nothing.
+- Escape returns from viewer, cancels confirmation, then retracts the line. Outside press retracts. Leaving with the pointer alone does nothing.
+- Shift+Delete asks to clear all, and again clears. Enter and Escape cancel, as the highlighted Cancel says. Undo lasts until the line closes.
 
 ### Mechanics
 
 Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after speed adjustment. Carry the remainder across frames.
 
 1. Step h = 1/120. For a spring (k,c), v += h(k(target − x) − cv), then x += hv. Retarget without resetting either state.
-2. Open fraction p uses (550,43) toward 1 or, when folding, current drawer depth divided by open depth. Clamp presentation to [0,1]. Interpolate width from 105, height from 38, and retained control centers. Rotate chevron by πp. Fade secondary controls over the final 28% of progress, 8% when open width <945.
+2. Open fraction p uses (550,43) toward 1 or, when folding, current drawer depth divided by open depth. Clamp presentation to [0,1]. Interpolate width from 108, height from 38, and retained control centers. Rotate chevron by πp. Fade secondary controls over the final 28% of progress, 8% when open width <945.
 3. Drawer depth uses (390,32) to open and (530,43) to close. End anchors use (490,28), moving from −60 to 0 relative to y = 61 in the drawer.
 4. Sample 17 equally spaced heights y[0…16] from x = 21 to width − 21. Start all at −60 with zero velocity. Set both ends to current anchor height. Index each peg by fractional horizontal position × 16, clamped.
 5. Every interior knot gets load 1850. Each visible photo adds 6200m split linearly between its adjacent knots. Mass m = displayed width × height / 20000. Hover takes 40% of its load.
@@ -130,6 +131,7 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 - Keep aiming for the moving peg. Restore the paper and focus in the same frame the traveling image disappears. Add .54 rad/s in the rest angle’s direction. No automatic hover enlargement on landing.
 - Escape or a background click reverses opening. Clicking the image or Enter reverses closing. Keep each property’s velocity. When deleting, show the next surviving ID or the preceding one at the end. With no survivor fade to 93% size and focus Undo.
 - Reduced motion sets final positions, focus, darkness and visible controls immediately. Never animate return to a deleted ID.
+- Dragging the picture out closes the viewer as the drag starts, with no flight back, so that it does not cover where the picture can be dropped.
 
 ## Tablet
 

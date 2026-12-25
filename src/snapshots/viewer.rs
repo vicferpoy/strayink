@@ -1,116 +1,599 @@
-//! One snapshot at a time over the whole area it is given, with what can be done with it.
+//! The photo viewer: one snapshot over the whole display, which grows out of its print and goes back
+//! into it. It holds no snapshots of its own: whoever opens it says what to show, and hears what the
+//! person does with it.
+//!
+//! It opens in two steps, so that the picture is never missing or seen twice: [`Viewer::show`] draws
+//! it exactly over its print, and [`Viewer::start`] lets it go once the print's own is gone. It comes
+//! back with [`Viewer::close`], and says [`Event::Landed`] when it is over its print again.
 
-use std::borrow::BorrowMut;
+use std::cell::Cell;
+use std::sync::Arc;
+use std::time::Duration;
 
-use rune::{El, SurfaceFit, Tx, el, row, text};
+use rune::{Cx, El, Icon, Key, KeyEvent, Phase, Pixels, Shadow, SurfaceFit, Tx, WheelEvent, el, row};
 
-use super::art::{self, Look};
-use super::clothesline::{Action, Clothesline};
+use super::clothesline::{Action, drag_item, save_dialog};
 use super::theme::{self, color};
+use super::{Snapshot, art};
+use crate::control::style::{self, paint};
 
-pub fn view<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, [width, height]: [f32; 2]) -> El {
-    let room = height - theme::ABOVE - theme::BELOW;
-    let picture = line.current().map(|shot| {
-        // Never enlarged: a small picture stays sharp.
-        let fit = ((width - 2.0 * theme::SIDES) / shot.width as f32).min(room / shot.height as f32).min(1.0);
-        let size = (shot.width as f32 * fit, shot.height as f32 * fit);
-        let id = shot.id;
-        // Its preview stands in until the picture is decoded.
-        let pixels = line.full.as_ref().filter(|(full, _)| *full == id).map(|(_, full)| full).or(line.prints.get(&id).map(|print| &print.picture));
-        let picture = el()
-            .key(format!("large-{id}"))
-            .size(size.0, size.1)
-            .transition(theme::grow(0.94))
-            .label(format!("Snapshot, {} by {} pixels", shot.width, shot.height))
-            .on_press(|_: &mut S| {})
-            .drag_out(move |state: &S| state.borrow().drag_item(id))
-            .drag_threshold(4.0);
-        match pixels {
-            Some(pixels) => picture.pixels_fit(pixels, SurfaceFit::Fill),
-            None => picture,
-        }
-    });
-    el().key("viewer")
-        .absolute(0.0, 0.0)
-        .size(width, height)
-        .fill(color(theme::BACKDROP))
-        .transition(theme::fade())
-        .hit()
-        .role("dialog")
-        .label("Snapshot viewer")
-        // Escape is the modal's: the line's keys never get it here.
-        .modal_tx(false, |state: &mut S, tx: &mut Tx| state.borrow_mut().escape_viewer(tx))
-        .on_press(|state: &mut S, tx: &mut Tx| state.borrow_mut().close_viewer(tx.focus_visible(), tx))
-        .child(
-            el().absolute(theme::SIDES, theme::ABOVE)
-                .size(width - 2.0 * theme::SIDES, room)
-                .center()
-                .children(picture),
-        )
-        .child(row().absolute(0.0, height - 69.0).w(width).justify_center().child(menu::<S>(line)))
+/// Where a print is: the middle and size of its paper as it shows, how it is turned, how much it is
+/// enlarged, and the middle and turn of the peg that holds it.
+#[derive(Clone, Copy)]
+pub struct Pose {
+    pub center: [f32; 2],
+    pub size: [f32; 2],
+    pub angle: f32,
+    pub scale: f32,
+    pub peg: [f32; 2],
+    pub peg_angle: f32,
 }
 
-fn menu<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline) -> El {
-    let index = line.shots.iter().position(|shot| shot.id == line.selected).unwrap_or(0);
-    let id = line.selected;
-    let item = |key: &str, name: &str, symbol, look: Look, enabled: bool| {
-        art::button(key, name, symbol, look, enabled).size(40.0, 36.0).radius(10.0)
-    };
-    let step = |key, name, symbol, enabled, delta| {
-        let button = item(key, name, symbol, Look::Quiet, enabled);
+/// A snapshot and where it is in the row.
+#[derive(Clone)]
+pub struct Plane {
+    pub index: usize,
+    pub shot: Arc<Snapshot>,
+    pub preview: Pixels,
+}
+
+/// What the viewer shows.
+#[derive(Clone)]
+pub struct Scene {
+    /// The place of the current print.
+    pub origin: Pose,
+    pub current: usize,
+    pub total: usize,
+    /// The current snapshot and the ones beside it.
+    pub planes: Vec<Plane>,
+    /// The current picture in full, once it is decoded.
+    pub full: Option<(u64, Pixels)>,
+    /// How many Undo would bring back.
+    pub removed: usize,
+    pub copy: (&'static Icon, &'static str),
+    pub save: (&'static Icon, &'static str),
+    /// Pixels per point of the display.
+    pub scale: f32,
+}
+
+impl Scene {
+    fn plane(&self, index: usize) -> Option<&Plane> {
+        self.planes.iter().find(|plane| plane.index == index)
+    }
+
+    fn id(&self) -> Option<u64> {
+        self.plane(self.current).map(|plane| plane.shot.id)
+    }
+}
+
+/// What the person did.
+pub enum Event {
+    /// Moves this many snapshots back or forward, without wrapping.
+    Step(isize),
+    Copy,
+    /// The system is asking where to save.
+    Saving,
+    /// Whether the file was written, unless the person thought better of it.
+    Saved(u64, Option<bool>),
+    Delete,
+    Undo,
+    /// Back to the line, `keys` if the keyboard was used.
+    Close { keys: bool },
+    /// It is over its print again.
+    Landed,
+    /// Its picture is being dragged somewhere else.
+    Dragged,
+    /// The person went elsewhere.
+    Left,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum State {
+    /// Over its print, still.
+    Held,
+    Open,
+    Closing,
+    /// Fading away, with no print to go back to.
+    Gone,
+    Landed,
+}
+
+/// A value on a critically damped spring, which keeps its speed when it is sent elsewhere. Exact for
+/// any step, so it takes the same time on every display.
+#[derive(Clone, Copy, Default)]
+struct Follow {
+    at: f32,
+    speed: f32,
+}
+
+impl Follow {
+    fn set(&mut self, at: f32) {
+        *self = Self { at, speed: 0.0 };
+    }
+
+    /// Moves on `seconds` towards `goal`. True while it has not come to rest there.
+    fn step(&mut self, goal: f32, omega: f32, seconds: f32) -> bool {
+        let away = self.at - goal;
+        let pull = self.speed + omega * away;
+        let decay = (-omega * seconds).exp();
+        self.at = goal + (away + pull * seconds) * decay;
+        self.speed = (self.speed - omega * pull * seconds) * decay;
+        let moving = (self.at - goal).abs() > 0.001 || self.speed.abs() > 0.02;
+        if !moving {
+            self.set(goal);
+        }
+        moving
+    }
+}
+
+pub struct Viewer {
+    tell: Arc<dyn Fn(Event) + Send + Sync>,
+    scene: Option<Scene>,
+    state: State,
+    /// From over the print to open.
+    flight: Follow,
+    /// How far the menu has come in.
+    menu: Follow,
+    /// The row index in the middle.
+    slide: Follow,
+    /// How solid everything is once there is nothing left to show.
+    presence: Follow,
+    /// Whether the picture shows at its own size, and how far it was moved from the middle.
+    actual: bool,
+    pan: [f32; 2],
+    /// Where it was when the pointer took it.
+    from: [f32; 2],
+    /// Where the picture was at its own size, which it leaves from.
+    left_from: Option<[f32; 4]>,
+    keys: bool,
+    saving: bool,
+    clock: Option<f64>,
+    reduced: Cell<bool>,
+    /// The size of the window.
+    room: Cell<[f32; 2]>,
+}
+
+impl Viewer {
+    pub fn new(tell: impl Fn(Event) + Send + Sync + 'static) -> Self {
+        Self {
+            tell: Arc::new(tell),
+            scene: None,
+            state: State::Landed,
+            flight: Follow::default(),
+            menu: Follow::default(),
+            slide: Follow::default(),
+            presence: Follow::default(),
+            actual: false,
+            pan: [0.0; 2],
+            from: [0.0; 2],
+            left_from: None,
+            keys: false,
+            saving: false,
+            clock: None,
+            reduced: Cell::new(false),
+            room: Cell::new([1280.0, 720.0]),
+        }
+    }
+
+    /// Draws the picture over its print, for whoever opened it with or without the keyboard.
+    pub fn show(&mut self, scene: Scene, keys: bool) {
+        self.state = State::Held;
+        self.flight.set(0.0);
+        self.menu.set(0.0);
+        self.slide.set(scene.current as f32);
+        self.presence.set(1.0);
+        (self.actual, self.left_from, self.keys, self.saving, self.clock) = (false, None, keys, false, None);
+        self.scene = Some(scene);
+    }
+
+    /// Lets the picture go from its print.
+    pub fn start(&mut self, tx: &mut Tx) {
+        if self.state == State::Held {
+            self.state = State::Open;
+            tx.wake_after(Duration::ZERO);
+        }
+    }
+
+    /// Shows something else. `deleted` is where the snapshot that was shown used to be.
+    pub fn update(&mut self, scene: Scene, deleted: Option<usize>, tx: &mut Tx) {
+        let Some(old) = &self.scene else { return };
+        if old.id() != scene.id() {
+            (self.actual, self.left_from) = (false, None);
+        }
+        let current = scene.current as f32;
+        if let Some(was) = deleted {
+            // What takes its place comes in from the side it was on.
+            self.slide.set(if scene.current == was { current - 1.0 } else { current + 1.0 });
+        } else if old.id() == scene.id() {
+            // Others came or went before it.
+            self.slide.at += current - old.current as f32;
+        }
+        let origin = old.origin;
+        self.scene = Some(Scene { origin, ..scene });
+        tx.wake_after(Duration::ZERO);
+    }
+
+    /// Goes back to its print, which is at `origin` now.
+    pub fn close(&mut self, origin: Pose, tx: &mut Tx) {
+        let Some(scene) = &mut self.scene else { return };
+        scene.origin = origin;
+        let current = scene.current;
+        self.left_from = self.actual.then(|| self.rect_of(current)).flatten();
+        self.actual = false;
+        self.slide.set(current as f32);
+        self.state = State::Closing;
+        tx.wake_after(Duration::ZERO);
+    }
+
+    /// Fades away, with nothing left to go back to.
+    pub fn dismiss(&mut self, tx: &mut Tx) {
+        self.state = State::Gone;
+        tx.wake_after(Duration::ZERO);
+    }
+
+    /// Lets go of the pictures, once it is off the screen.
+    pub fn clear(&mut self) {
+        self.scene = None;
+        self.state = State::Landed;
+    }
+
+    /// One frame, `now` seconds after the app started. Says whether the view has to be built again.
+    pub fn tick(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let Some(scene) = &self.scene else { return false };
+        if matches!(self.state, State::Held | State::Landed) {
+            self.clock = None;
+            return false;
+        }
+        let current = scene.current as f32;
+        let seconds = self.clock.map_or(1.0 / 120.0, |then| (now - then).min(0.05) as f32);
+        self.clock = Some(now);
+        let closing = self.state == State::Closing;
+        // The menu comes once it is nearly dark, and leaves before anything else.
+        let menu = if self.state == State::Open && self.flight.at > 0.76 { 1.0 } else { 0.0 };
+        let goal = if closing { 0.0 } else { 1.0 };
+        let present = if self.state == State::Gone { 0.0 } else { 1.0 };
+        if self.reduced.get() {
+            self.flight.set(goal);
+            self.menu.set(if self.state == State::Open { 1.0 } else { 0.0 });
+            self.slide.set(current);
+            self.presence.set(present);
+        }
+        let mut moving = self.flight.step(goal, if closing { 27.0 } else { 24.0 }, seconds);
+        moving |= self.menu.step(menu, if menu > 0.0 { 32.0 } else { 46.0 }, seconds);
+        moving |= self.slide.step(current, 29.0, seconds);
+        moving |= self.presence.step(present, 24.0, seconds);
+        if moving {
+            tx.wake_after(Duration::ZERO);
+        } else {
+            self.clock = None;
+            if matches!(self.state, State::Closing | State::Gone) {
+                self.state = State::Landed;
+                (self.tell)(Event::Landed);
+            }
+        }
+        true
+    }
+
+    /// Escape, the close button or a press beside the picture.
+    fn leave(&mut self) {
+        (self.tell)(Event::Close { keys: self.keys });
+    }
+
+    /// A press on the picture or beside it: it reverses the way back, and otherwise closes, unless
+    /// the person is looking around the picture at its own size.
+    fn press(&mut self, tx: &mut Tx) {
+        match self.state {
+            State::Closing => self.reopen(tx),
+            State::Held | State::Open if !self.actual => self.leave(),
+            _ => {}
+        }
+    }
+
+    fn reopen(&mut self, tx: &mut Tx) {
+        self.state = State::Open;
+        tx.wake_after(Duration::ZERO);
+    }
+
+    fn step(&mut self, delta: isize) {
+        if self.state == State::Open {
+            (self.tell)(Event::Step(delta));
+        }
+    }
+
+    fn copy(&mut self) {
+        (self.tell)(Event::Copy);
+    }
+
+    fn delete(&mut self) {
+        if self.state == State::Open {
+            (self.tell)(Event::Delete);
+        }
+    }
+
+    fn undo(&mut self) {
+        if self.scene.as_ref().is_some_and(|scene| scene.removed > 0) {
+            (self.tell)(Event::Undo);
+        }
+    }
+
+    fn save(&mut self, tx: &mut Tx) {
+        let Some(shot) = self.scene.as_ref().and_then(|scene| scene.plane(scene.current)).map(|plane| plane.shot.clone())
+        else {
+            return;
+        };
+        let id = shot.id;
+        self.saving = true;
+        (self.tell)(Event::Saving);
+        let tell = self.tell.clone();
+        save_dialog(
+            shot,
+            tx,
+            |viewer: &mut Viewer| viewer.saving = false,
+            move |saved| tell(Event::Saved(id, saved)),
+        );
+    }
+
+    pub fn key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.scene.is_none() {
+            return false;
+        }
+        self.keys = true;
+        // A key held down does these once: the one that opened it must not close it again.
+        if tx.key_repeat() && matches!(event.key, Key::Enter | Key::Escape | Key::Delete) {
+            return true;
+        }
+        match event.key {
+            Key::Escape => self.leave(),
+            Key::Enter if self.state == State::Closing => self.reopen(tx),
+            Key::Enter => self.leave(),
+            Key::Left => self.step(-1),
+            Key::Right => self.step(1),
+            Key::Home => self.step(isize::MIN),
+            Key::End => self.step(isize::MAX),
+            Key::Delete => self.delete(),
+            _ if event.is_command('z') => self.undo(),
+            _ if event.is_command('c') => self.copy(),
+            _ if event.is_command('s') => self.save(tx),
+            _ => return false,
+        }
+        true
+    }
+
+    /// The room for the picture: left, top, width and height.
+    fn area(&self) -> [f32; 4] {
+        let [width, height] = self.room.get();
+        [theme::SIDES, theme::ABOVE, width - 2.0 * theme::SIDES, height - theme::ABOVE - theme::BELOW]
+    }
+
+    /// The size of a picture at its own size, and how much it has to shrink to fit.
+    fn sizes(&self, shot: &Snapshot) -> ([f32; 2], f32) {
+        let scale = self.scene.as_ref().map_or(1.0, |scene| scene.scale);
+        let own = [shot.width as f32 / scale, shot.height as f32 / scale];
+        let [_, _, width, height] = self.area();
+        (own, (width / own[0]).min(height / own[1]).min(1.0))
+    }
+
+    /// How far the picture can be moved from the middle at its own size.
+    fn clamped(&self, pan: [f32; 2]) -> [f32; 2] {
+        let Some(plane) = self.scene.as_ref().and_then(|scene| scene.plane(scene.current)) else { return [0.0; 2] };
+        let (own, _) = self.sizes(&plane.shot);
+        let [_, _, width, height] = self.area();
+        let most = [(own[0] - width).max(0.0) / 2.0, (own[1] - height).max(0.0) / 2.0];
+        [pan[0].clamp(-most[0], most[0]), pan[1].clamp(-most[1], most[1])]
+    }
+
+    /// Where a snapshot rests in the viewer: middle and size.
+    fn rect_of(&self, index: usize) -> Option<[f32; 4]> {
+        let plane = self.scene.as_ref()?.plane(index)?;
+        let (own, fit) = self.sizes(&plane.shot);
+        let [x, y, width, height] = self.area();
+        let [dx, dy] = if self.actual { self.pan } else { [0.0; 2] };
+        let shrink = if self.actual { 1.0 } else { fit };
+        Some([x + width / 2.0 + dx, y + height / 2.0 + dy, own[0] * shrink, own[1] * shrink])
+    }
+
+    fn pan_by(&mut self, drag: &mut rune::Drag) {
+        match drag.phase {
+            Phase::Down => self.from = self.pan,
+            Phase::Move => self.pan = self.clamped([self.from[0] + drag.dx, self.from[1] + drag.dy]),
+            Phase::Up => {}
+        }
+    }
+
+    fn wheel(&mut self, event: WheelEvent) {
+        if self.actual {
+            let [x, y] = self.pan;
+            self.pan = self.clamped([x + event.dx, y + event.dy]);
+        }
+    }
+}
+
+pub fn view(viewer: &Viewer, cx: &mut Cx<Viewer>) -> El {
+    cx.help_look(style::help_look());
+    viewer.reduced.set(cx.is_reduced_motion());
+    let (width, height) = cx.window_size();
+    viewer.room.set([width, height]);
+    // Everything moves by the values here, so that whatever comes or goes does so at once.
+    let root = el().w_full().h_full().instant_changes().on_window_focus(|viewer: &mut Viewer, focused, _: &mut Tx| {
+        if !focused && !viewer.saving && viewer.state != State::Landed {
+            (viewer.tell)(Event::Left);
+        }
+    });
+    let Some(scene) = &viewer.scene else { return root };
+    let (flight, presence) = (viewer.flight.at.max(0.0), viewer.presence.at.clamp(0.0, 1.0));
+    let dark = el()
+        .key("dark")
+        .absolute(0.0, 0.0)
+        .size(width, height)
+        .fill(color(theme::BACKDROP).alpha(flight.min(1.0) * presence))
+        .hit()
+        .on_press(|viewer: &mut Viewer, tx: &mut Tx| viewer.press(tx));
+
+    let slide = viewer.slide.at;
+    let planes = scene
+        .planes
+        .iter()
+        .filter(|plane| (plane.index as f32 - slide).abs() < 1.0)
+        .filter_map(|plane| picture(viewer, scene, plane));
+
+    // The peg stays behind, so it is drawn here only while the paper is still under it.
+    let origin = scene.origin;
+    let peg = viewer.rect_of(scene.current).filter(|_| flight < 0.5).map(|rect| {
+        let away = flight * ((rect[0] - origin.center[0]).hypot(rect[1] - origin.center[1]));
+        art::peg()
+            .key("peg")
+            .absolute(origin.peg[0] - art::PEG.0 / 2.0, origin.peg[1] - art::PEG.1 / 2.0)
+            .rotate(origin.peg_angle)
+            .opacity((1.0 - away / 20.0).clamp(0.0, 1.0) * presence)
+    });
+
+    let come = viewer.menu.at.clamp(0.0, 1.0);
+    let menu = (come > 0.0).then(|| {
+        row()
+            .key("menu-place")
+            .absolute(0.0, height - theme::MENU_FROM_BOTTOM + theme::MENU_RISE * (1.0 - come))
+            .w(width)
+            .justify_center()
+            .opacity(come * presence)
+            .child(menu_bar(viewer, scene))
+    });
+    root.role("dialog")
+        .label("Snapshot viewer")
+        .child(dark)
+        .children(planes)
+        .children(peg)
+        .children(menu)
+}
+
+/// A snapshot on its way between its print and the middle, or beside it.
+fn picture(viewer: &Viewer, scene: &Scene, plane: &Plane) -> Option<El> {
+    let current = plane.index == scene.current;
+    let [width, _] = viewer.room.get();
+    let rest = viewer.rect_of(plane.index)?;
+    let rest = viewer.left_from.filter(|_| current).unwrap_or(rest);
+    // Only the current one comes from a print: the others pass by it, open.
+    let flight = if current { viewer.flight.at.max(0.0) } else { 1.0 };
+    let origin = scene.origin;
+    let from = [origin.center[0], origin.center[1], origin.size[0], origin.size[1]];
+    let [x, y, w, h]: [f32; 4] = std::array::from_fn(|i| from[i] + (rest[i] - from[i]) * flight);
+    let paper = (1.0 - flight).clamp(0.0, 1.0);
+    let aside = (plane.index as f32 - viewer.slide.at) * (width + theme::BETWEEN);
+    let shrink = 1.0 - 0.07 * (1.0 - viewer.presence.at.clamp(0.0, 1.0));
+    let (w, h) = (w.max(1.0) * shrink, h.max(1.0) * shrink);
+    let rim = 3.0 * origin.scale * paper;
+
+    let pixels = scene.full.as_ref().filter(|(id, _)| *id == plane.shot.id).map_or(&plane.preview, |(_, full)| full);
+    let inside = el()
+        .absolute(rim, rim)
+        .size(w - 2.0 * rim, h - 2.0 * rim)
+        .clip_rounded(4.0 * origin.scale * paper)
+        .fill(color(theme::MATTE).alpha(paper))
+        .child(el().w_full().h_full().pixels_fit(pixels, SurfaceFit::Fit));
+
+    let shot = plane.shot.clone();
+    let frame = el()
+        .key(format!("picture-{}", plane.shot.id))
+        .absolute(x + aside - w / 2.0, y - h / 2.0)
+        .size(w, h)
+        .radius(7.0 * origin.scale * paper)
+        .fill(color(theme::WHITE).alpha(paper))
+        .rotate(origin.angle * paper)
+        .opacity(viewer.presence.at.clamp(0.0, 1.0))
+        .hit()
+        .label(format!("Snapshot, {} by {} pixels", plane.shot.width, plane.shot.height))
+        .on_press(|viewer: &mut Viewer, tx: &mut Tx| viewer.press(tx))
+        .on_wheel(|viewer: &mut Viewer, event, _: &mut Tx| {
+            viewer.wheel(event);
+            true
+        })
+        .child(inside);
+    let frame = theme::PRINT_SHADOW.into_iter().fold(frame, |frame, (y, blur, alpha)| {
+        let shade = rune::Color::BLACK.alpha(alpha * paper);
+        frame.box_shadow(Shadow { x: 0.0, y, blur, spread: 0.0, color: shade, inset: false })
+    });
+    Some(match viewer.actual {
+        true => frame.cursor(rune::Cursor::Grab).on_drag(|viewer: &mut Viewer, drag, _: &mut Tx| viewer.pan_by(drag)),
+        false => {
+            let tell = viewer.tell.clone();
+            frame
+                .drag_out(move |_: &Viewer| {
+                    tell(Event::Dragged);
+                    Some(drag_item(&shot))
+                })
+                .drag_threshold(4.0)
+        }
+    })
+}
+
+/// A square button of the menu with only its symbol, `light` for the one that stands out.
+fn button(key: &str, name: &str, symbol: &'static Icon, light: bool) -> El {
+    let ink = if light { style::GROUND } else { style::PAPER };
+    let base = row().size(36.0, 36.0).center().radius(7.0);
+    let base = if light { base.fill(paint(style::PAPER)) } else { base.hover_fill(paint(style::HOVER)) };
+    style::pressable(base, key, name.to_owned()).help(name.to_owned()).child(style::glyph(symbol, 18.0, ink))
+}
+
+fn menu_bar(viewer: &Viewer, scene: &Scene) -> El {
+    let (number, total) = (scene.current + 1, scene.total);
+    let step = |key, name, symbol, enabled: bool, delta: isize| {
+        let button = button(key, name, symbol, false);
         match enabled {
-            true => button.on_press(move |state: &mut S, tx: &mut Tx| state.borrow_mut().step(delta, tx.focus_visible(), tx)),
-            false => button,
+            true => button.on_press(move |viewer: &mut Viewer| viewer.step(delta)),
+            false => button.disabled(true).opacity(0.36),
         }
     };
-    let (number, total) = (index + 1, line.shots.len());
     let position = row()
         .min_w(48.0)
         .center()
         .label(format!("{number} of {total}"))
-        .child(text(format!("{number}/{total}")).font(theme::COUNT).color(color(theme::TEXT)).a11y_hidden());
-    let action = |action: Action, look| {
-        let key = match action {
-            Action::Copy => "viewer-copy",
-            Action::Save => "viewer-save",
-        };
-        let (symbol, name) = line.face(id, action);
-        item(key, name, symbol, look, true)
-            .on_press(move |state: &mut S, tx: &mut Tx| state.borrow_mut().run::<S>(action, id, tx))
+        .child(style::label(format!("{number} / {total}"), theme::SMALL, style::PAPER).a11y_hidden());
+    // Only a picture that had to shrink has another size to show.
+    let shrunk = scene.plane(scene.current).is_some_and(|plane| viewer.sizes(&plane.shot).1 < 1.0);
+    let (words, name) = if viewer.actual { ("Fit", "Fit to screen") } else { ("100%", "Actual size, 100%") };
+    let zoom = style::pressable(row().size(52.0, 36.0).center().radius(7.0), "zoom", name.to_owned())
+        .child(style::label(words, style::CONTROL, style::PAPER).a11y_hidden());
+    let zoom = match shrunk {
+        true => zoom.hover_fill(paint(style::HOVER)).on_press(|viewer: &mut Viewer| {
+            viewer.actual = !viewer.actual;
+            viewer.pan = [0.0; 2];
+        }),
+        false => zoom.disabled(true).opacity(0.36),
     };
-    let undo = (line.removed > 0).then(|| {
-        item("viewer-undo", "Undo delete", &art::UNDO, Look::Quiet, true)
-            .transition(theme::grow(0.6))
-            .on_press(|state: &mut S, tx: &mut Tx| state.borrow_mut().undo(tx.focus_visible(), tx))
+    let separator = || el().w(1.0).h(18.0).mx(4.0).fill(paint(style::RULE));
+    let action = |action: Action| {
+        let (key, (symbol, name)) = match action {
+            Action::Copy => ("viewer-copy", scene.copy),
+            Action::Save => ("viewer-save", scene.save),
+        };
+        button(key, name, symbol, action == Action::Copy).on_press(move |viewer: &mut Viewer, tx: &mut Tx| match action {
+            Action::Copy => viewer.copy(),
+            Action::Save => viewer.save(tx),
+        })
+    };
+    let undo = (scene.removed > 0).then(|| {
+        button("viewer-undo", "Undo delete", &style::UNDO, false).on_press(|viewer: &mut Viewer| viewer.undo())
     });
-
     let surface = row()
         .key("menu")
         .padding(6.0)
         .gap(4.0)
         .items_center()
-        .radius(16.0)
-        .fill(color(theme::RAISED))
+        .radius(11.0)
+        .fill(paint(style::SURFACE))
         .border(1.0, color(theme::EDGE))
-        .animate_layout()
-        .frame_motion(theme::MOVE)
-        .transition(theme::rise(14.0))
-        .on_press(|_: &mut S| {})
-        .child(step("viewer-previous", "Previous snapshot", &art::LEFT, index > 0, -1))
+        .hit()
+        // Its blank parts are not the backdrop.
+        .on_press(|_: &mut Viewer| {})
+        .child(step("previous", "Previous snapshot", &style::LEFT, scene.current > 0, -1))
         .child(position)
-        .child(step("viewer-next", "Next snapshot", &art::RIGHT, number < total, 1))
-        .child(art::separator())
-        .child(action(Action::Copy, Look::Primary))
-        .child(action(Action::Save, Look::Quiet))
-        .child(
-            item("viewer-delete", "Delete", &art::TRASH, Look::Quiet, true)
-                .on_press(move |state: &mut S, tx: &mut Tx| state.borrow_mut().remove(id, tx.focus_visible(), tx)),
-        )
+        .child(step("next", "Next snapshot", &style::RIGHT, number < total, 1))
+        .child(separator())
+        .child(zoom)
+        .child(action(Action::Copy))
+        .child(action(Action::Save))
+        .child(button("delete", "Delete snapshot", &style::TRASH, false).on_press(|viewer: &mut Viewer| viewer.delete()))
         .children(undo)
-        .child(art::separator())
-        .child(
-            item("viewer-close", "Close viewer", &art::CLOSE, Look::Quiet, true)
-                .on_press(|state: &mut S, tx: &mut Tx| state.borrow_mut().close_viewer(tx.focus_visible(), tx)),
-        );
+        .child(separator())
+        .child(button("close-viewer", "Close viewer", &style::CLOSE, false).on_press(|viewer: &mut Viewer| viewer.leave()));
     art::lifted(surface, theme::MENU_SHADOW)
 }

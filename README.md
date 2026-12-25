@@ -32,13 +32,21 @@ computer's screen live to draw on.
   see the whole screen again. With a mouse or trackpad, hold `Ctrl` and use the wheel.
 - The drawing lives on the computer. Every tablet shows the same one, and undoing, redoing or
   clearing it anywhere does so everywhere. Undo also brings back a cleared drawing.
-- The eye button hides the drawing on the computer. Tablets keep showing it, and can go on drawing.
+- Once a tablet draws, a small bar shows at the top of what is shared, and stays out of captures.
+  Unfold it to hide the drawing or the outline, clear the drawing, open the snapshots, share something
+  else or stop. Drag it by its mark, its grip or any blank part. Hidden, it comes back from the icon
+  next to the clock.
+- The ink button hides the drawing on the computer. Tablets keep showing it, and can go on drawing.
   The outline has its own switch.
 - While a tablet is connected, the app's window can also hide the drawing, clear it and stop sharing.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
 - The snapshot button keeps such a screenshot on the computer. Neither button changes the drawing, so
-  several can show it step by step. Snapshots hang on a clothesline at the top of the main display,
-  which the Snapshots button at the top of the app's window opens and closes.
+  several can show it step by step. Snapshots hang on a clothesline that comes out of the bar, which
+  the Snapshots button of the bar or of the app's window opens and closes.
+- The app lives in the background. Once a tablet draws, its window goes away and an icon stays next
+  to the clock (in the menu bar on macOS), with a menu to open the window, change or stop what is
+  shared, and quit. Closing the window doesn't quit, and only one copy runs: opening the app again
+  brings the window back.
 
 Early prototype: it has only been run on Windows.
 
@@ -67,10 +75,12 @@ Under **Over USB**, the app shows this command and the address to open on the ta
 
 ## Snapshots
 
-The line runs from the oldest snapshot to the newest. Run it with the wheel, a trackpad, or by
-dragging the bare cord. Each print can be copied, saved, dragged into another app, or opened full
-size. With the keyboard: arrows, `Home` and `End` move along it, `Enter` opens, `Delete` removes,
-`Ctrl+Z` brings back the last removal, `Ctrl+C` copies, `Ctrl+S` saves and `Esc` closes.
+The line runs from the oldest snapshot to the newest. Run it with the wheel, a trackpad, its
+scrollbar or by dragging the bare cord. Pressing elsewhere takes it back. Each print can be copied,
+saved, dragged into another app, or opened over the whole screen, where it can also be seen at its
+actual size. With the keyboard: arrows, `Home` and `End` move along the line and the viewer, `Enter`
+opens and closes, `Delete` removes, `Shift+Delete` twice clears the line, `Ctrl+Z` brings back the
+last removal while the line is out, `Ctrl+C` copies, `Ctrl+S` saves and `Esc` closes.
 
 Snapshots are kept in memory only: quitting the app loses whatever was not copied or saved.
 

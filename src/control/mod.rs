@@ -10,16 +10,19 @@ pub(crate) mod style;
 use std::time::Duration;
 
 use rune::{
-    App, AppHandle, AppSpec, Cx, El, Icon, Pixels, Titlebar, Transition, Tx, col, el, row, spacer,
+    App, AppHandle, AppSpec, CloseResponse, Cx, El, Icon, Pixels, Titlebar, Transition, Tray, Tx, col, el, row,
+    spacer,
 };
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use xcap::image::RgbaImage;
 
+use crate::actions::{Action, Actions};
 use crate::server::Canvas;
-use crate::sharing::{Sharing, Status};
-use crate::snapshots::LineOverlay;
+use crate::sharing::{BarMode, OnScreen, Sharing, Status};
+use crate::snapshots::Snapshots;
 use crate::source::{self, Choice, Source};
+use crate::{NAME, tray};
 use picker::Pickers;
 
 const SIZE: (f32, f32) = (940.0, 680.0);
@@ -43,7 +46,8 @@ pub struct Control {
     pub runtime: Handle,
     pub sharing: Sharing,
     /// The snapshots taken from tablets.
-    pub line: LineOverlay,
+    pub snapshots: Snapshots,
+    pub actions: Actions,
 }
 
 /// What the window shows.
@@ -152,6 +156,8 @@ pub struct State {
     hidden: bool,
     /// Whether there is anything drawn.
     inked: bool,
+    /// What shows over what is shared.
+    on_screen: OnScreen,
     /// Show how to connect a tablet although one is connected.
     adding: bool,
     /// Show how to connect over USB in place of the QR code.
@@ -159,6 +165,13 @@ pub struct State {
     /// The key of the button whose text was just copied.
     copied: Option<&'static str>,
     copies: u64,
+    /// The icon next to the clock, if the system took it.
+    tray: Option<Tray>,
+    /// What the menu of the icon was last made for: the bar, while something is shared.
+    tray_menu: Option<Option<BarMode>>,
+    /// Set once the window went away by itself for what is shared now, or the person brought it
+    /// back: it doesn't go away again.
+    retired: bool,
 }
 
 impl State {
@@ -211,7 +224,78 @@ impl State {
         };
         self.mode = mode;
         self.go(Page::Choose, tx);
-        self.list();
+        // Nobody looks at thumbnails in a hidden window, and `show` takes new ones.
+        if self.handle.is_visible() {
+            self.list();
+        }
+    }
+
+    /// Goes to the chooser, to share something else.
+    pub fn change(&mut self, tx: &mut Tx) {
+        let mode = match &self.status {
+            Status::Sharing(shared) => Mode::of(shared.source),
+            Status::Idle | Status::Lost(_) => self.mode,
+        };
+        self.choose(mode, tx);
+    }
+
+    /// Brings the window back, to stay.
+    pub fn show(&mut self) {
+        self.retired = true;
+        if self.page == Page::Choose {
+            self.list();
+        }
+        self.handle.open();
+        // Without the icon, this window is the only way to get a hidden bar back.
+        if !self.has_tray() && self.control.sharing.on_screen().borrow().bar == BarMode::Hidden {
+            self.control.actions.run(Action::ShowBar);
+        }
+    }
+
+    /// Whether there is a sure way to bring a hidden window back.
+    fn has_tray(&self) -> bool {
+        self.tray.as_ref().is_some_and(|tray| tray.host_shown() == Some(true))
+    }
+
+    /// Takes the window off the screen. Without the icon next to the clock it couldn't be reached
+    /// again, so the app quits instead.
+    fn close(&mut self) {
+        match self.has_tray() {
+            true => self.handle.hide(),
+            false => self.control.actions.run(Action::Quit),
+        }
+    }
+
+    /// Once a device draws on what is shared, the window has nothing left to do. It goes once for
+    /// each thing that is shared.
+    fn retire(&mut self) {
+        if self.connected > 0 && self.status.area().is_some() && !self.retired && self.has_tray() {
+            self.retired = true;
+            self.handle.hide();
+        }
+    }
+
+    fn add_tray(&mut self) {
+        match tray::new(self.control.actions.clone()) {
+            Ok(tray) => self.tray = Some(tray),
+            Err(error) => eprintln!("no icon next to the clock: {error}"),
+        }
+        self.sync_tray();
+    }
+
+    fn sync_tray(&mut self) {
+        let bar = self.status.area().map(|_| self.on_screen.bar);
+        let Some(tray) = &self.tray else { return };
+        if self.tray_menu != Some(bar) {
+            tray.set_menu(tray::menu(bar));
+            self.tray_menu = Some(bar);
+        }
+    }
+
+    pub fn repaint_tray(&self) {
+        if let Some(Err(error)) = self.tray.as_ref().map(|tray| tray.set_icon(tray::icon())) {
+            eprintln!("could not repaint the icon next to the clock: {error}");
+        }
     }
 
     fn share(&mut self, source: Source, title: String, detail: String, preview: Option<Pixels>, tx: &mut Tx) {
@@ -221,6 +305,9 @@ impl State {
             self.pair(false);
             self.go(Page::Session, tx);
             self.status = self.control.sharing.status().borrow().clone();
+            self.retired = false;
+            self.sync_tray();
+            self.retire();
         } else {
             // It went away since it was listed, and its card goes with the new list.
             tx.focus(self.mode.name(), tx.by_keys());
@@ -229,8 +316,13 @@ impl State {
     }
 
     fn stop(&mut self, tx: &mut Tx) {
-        self.control.sharing.stop();
+        self.control.actions.run(Action::StopSharing);
         self.status = Status::Idle;
+        self.stopped(tx);
+    }
+
+    /// Goes back to the chooser once nothing is shared.
+    fn stopped(&mut self, tx: &mut Tx) {
         self.preview = None;
         self.lost = None;
         self.pair(false);
@@ -242,6 +334,12 @@ impl State {
         self.adding = adding;
         self.usb = false;
         self.copied = None;
+    }
+
+    /// Goes to how to connect a tablet.
+    pub fn connect(&mut self, tx: &mut Tx) {
+        self.pair(true);
+        self.go(Page::Session, tx);
     }
 
     /// Back from adding a tablet, or from the USB side of pairing, to the button that led there.
@@ -302,8 +400,10 @@ impl State {
         let connected = *self.control.tablets.borrow();
         let hidden = !*self.control.canvas.visibility().borrow();
         let inked = *self.control.canvas.inked().borrow();
-        let snapshots = self.control.line.snapshots.kept().len();
-        let touched = connected != self.connected
+        let snapshots = self.control.snapshots.kept().len();
+        let on_screen = *self.control.sharing.on_screen().borrow();
+        let touched = on_screen != self.on_screen
+            || connected != self.connected
             || hidden != self.hidden
             || inked != self.inked
             || snapshots != self.snapshots;
@@ -315,24 +415,39 @@ impl State {
         if connected > self.connected {
             self.pair(false);
         }
+        let joined = connected > 0 && self.connected == 0;
         (self.connected, self.hidden, self.inked, self.snapshots) = (connected, hidden, inked, snapshots);
+        self.on_screen = on_screen;
 
         let status = self.control.sharing.status().borrow().clone();
         let area = |status: &Status| status.area().map(|area| area.size());
         let lost = matches!(status, Status::Lost(_)) && !matches!(self.status, Status::Lost(_));
-        let changed = touched || lost || area(&status) != area(&self.status);
+        // Something else than this window stopped it.
+        let stopped = matches!(status, Status::Idle) && !matches!(self.status, Status::Idle);
+        let shared = status.area().is_some() && self.status.area().is_none();
+        let changed = touched || lost || stopped || area(&status) != area(&self.status);
         if let (true, Status::Lost(title)) = (lost, &status) {
             self.lost = Some(title.clone());
             self.preview = None;
         }
         self.status = status;
+        if stopped {
+            self.stopped(tx);
+        }
         if lost {
             self.choose(self.mode, tx);
             // Also when the list was open already: the card that had the focus may be gone.
             tx.focus(self.mode.name(), tx.by_keys());
+            // Say why, without taking the keyboard from whoever is working.
+            self.handle.show();
+            self.list();
         } else if self.page == Page::Session && self.panel() != panel && tx.focus_within("actions") {
             // The button that had the focus leaves with its side.
             tx.focus("change", tx.by_keys());
+        }
+        self.sync_tray();
+        if joined || shared {
+            self.retire();
         }
         changed
     }
@@ -342,11 +457,19 @@ impl State {
 pub fn install(app: App<State>, control: Control) -> App<State> {
     let handle = app.handle();
     let pickers = Pickers::new(handle.clone());
-    let (sharing, line) = (control.sharing.clone(), control.line.clone());
+    let sharing = control.sharing.clone();
     let follow = move |_: &rune::DisplayEvent, displays: &[rune::Display]| {
         sharing.set_displays(displays.to_vec());
-        line.set_displays(displays);
     };
+    let app = app
+        .on_close_request(|state, _| {
+            state.close();
+            CloseResponse::Defer
+        })
+        .on_reopen(|state, _, _| {
+            state.show();
+            true
+        });
     app.on_displays(follow).init(move || State {
         control,
         handle,
@@ -363,10 +486,14 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         snapshots: 0,
         hidden: false,
         inked: false,
+        on_screen: OnScreen { outline: true, bar: BarMode::Waiting },
         adding: false,
         usb: false,
         copied: None,
         copies: 0,
+        tray: None,
+        tray_menu: None,
+        retired: false,
     })
 }
 
@@ -375,12 +502,16 @@ pub fn app() -> App<State> {
         fonts: &[style::FONT],
         // The overlays inherit these. The mono slot too, so that nothing brings a second family.
         families: (style::FAMILY, style::FAMILY),
-        setup: Some(|state: &mut State, waker| {
+        setup: Some(|state: &mut State, _| {
+            // Only once the event loop runs can the icon be added.
+            state.add_tray();
+            let window = state.handle.clone();
             let mut tablets = state.control.tablets.clone();
             let mut status = state.control.sharing.status();
             let mut visibility = state.control.canvas.visibility();
             let mut inked = state.control.canvas.inked();
-            let mut snapshots = state.control.line.snapshots.changes();
+            let mut snapshots = state.control.snapshots.changes();
+            let mut on_screen = state.control.sharing.on_screen();
             state.control.runtime.spawn(async move {
                 loop {
                     let changed = tokio::select! {
@@ -389,20 +520,23 @@ pub fn app() -> App<State> {
                         changed = visibility.changed() => changed,
                         changed = inked.changed() => changed,
                         changed = snapshots.changed() => changed,
+                        changed = on_screen.changed() => changed,
                     };
                     if changed.is_err() {
                         break;
                     }
-                    waker();
+                    // Unlike a waker and a poll, this also runs while the window is hidden.
+                    window.update_if(|state, tx| state.update(tx));
                 }
             });
             state.list();
         }),
-        poll: Some(|state: &mut State, _, tx: &mut Tx| state.update(tx)),
         min_size: Some(MIN_SIZE),
-        ..AppSpec::without_init("Strayink", SIZE, view)
+        ..AppSpec::without_init(NAME, SIZE, view)
     };
     App::new(spec)
+        // Closing the window leaves the app running, next to the clock.
+        .keep_running()
         // The header is the title bar, with a close button of its own.
         .titlebar(Titlebar::new(HEADER).controls(false))
         // It has thumbnails of everything there is to share, which a shared display would show.
@@ -459,7 +593,7 @@ fn header(state: &State) -> El {
         .child(
             style::icon_button("close", "Close window", &style::CLOSE, 21.0)
                 .help("Close window")
-                .on_press(|_: &mut State, tx: &mut Tx| tx.close_window()),
+                .on_press(|state: &mut State| state.close()),
         )
 }
 
@@ -473,7 +607,7 @@ fn snapshots(state: &State) -> El {
         .hover_fill(style::paint(style::HOVER))
         .child(style::glyph(&style::SNAPSHOTS, 21.0, style::PAPER))
         .children((count > 0).then(|| style::label(count.to_string(), style::SMALL, style::PAPER)))
-        .on_press(|state: &mut State, _: &mut Tx| state.control.line.toggle())
+        .on_press(|state: &mut State| state.control.actions.run(Action::Snapshots))
 }
 
 /// Whether tablets are connected, and the way to connect one.
@@ -492,8 +626,5 @@ fn tablets(state: &State) -> El {
         .hover_fill(style::paint(style::HOVER))
         .child(style::glyph(symbol, 21.0, style::PAPER))
         .children((connected > 1).then(|| style::label(connected.to_string(), style::SMALL, style::PAPER)))
-        .on_press(|state: &mut State, tx: &mut Tx| {
-            state.pair(true);
-            state.go(Page::Session, tx);
-        })
+        .on_press(|state: &mut State, tx: &mut Tx| state.connect(tx))
 }

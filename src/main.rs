@@ -4,6 +4,8 @@
 #![cfg_attr(not(any(debug_assertions, test)), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
+mod actions;
+mod bar;
 mod control;
 mod failure;
 #[cfg(test)]
@@ -17,6 +19,8 @@ mod server;
 mod sharing;
 mod snapshots;
 mod source;
+mod spring;
+mod tray;
 
 use std::error::Error;
 use std::net::{Ipv4Addr, TcpListener};
@@ -26,6 +30,7 @@ use std::sync::Arc;
 use rune::{Cx, El, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, WindowSpec};
 use tokio::sync::watch;
 
+use actions::Actions;
 use control::Control;
 use failure::PortTaken;
 use ink::Ink;
@@ -33,7 +38,12 @@ use paint::Layers;
 use screen::Screen;
 use server::{Canvas, PORT, Session};
 use sharing::Sharing;
-use snapshots::{LineOverlay, Snapshots};
+use snapshots::Snapshots;
+
+/// The app's name, which is about to change.
+pub const NAME: &str = "Strayink";
+/// Names the one running copy to the system.
+pub const INSTANCE: &str = "app.strayink";
 
 fn overlay_view(layers: &Layers, _: &mut Cx<Layers>) -> El {
     layers.view()
@@ -57,6 +67,10 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    // A second launch brings the window of the first one back.
+    if !rune::single_instance(INSTANCE) {
+        return Ok(());
+    }
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)).map_err(PortTaken)?;
     let token = new_token()?;
     let host = server::lan_address().unwrap_or(Ipv4Addr::LOCALHOST);
@@ -72,7 +86,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     #[cfg(target_os = "macos")]
     rune::set_app_icon(include_bytes!("../assets/logo/icon-dock.png").as_slice())?;
     // `run_windows` would print why it can't start and exit.
-    rune::try_run_windows_with(Default::default(), move |displays| {
+    let ended = rune::try_run_windows_with(Default::default(), move |displays| {
         // The overlay stays hidden until something is shared, and takes its size then.
         let size = (1920.0, 1080.0);
         let layers = Layers::default();
@@ -97,7 +111,9 @@ fn run() -> Result<(), Box<dyn Error>> {
 
         let sharing = Sharing::new(runtime.clone(), canvas.clone(), overlay.clone(), displays.to_vec());
         let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), sharing.status());
-        let line = LineOverlay::new(&mut app, displays, runtime.clone(), snapshots.clone());
+        let window = app.handle();
+        let actions = Actions { canvas: canvas.clone(), sharing: sharing.clone(), window, bar: bar::Handle::default() };
+        bar::install(&mut app, &runtime, actions.clone(), tablets.subscribe(), snapshots.clone());
         let control = Control {
             url,
             usb_url,
@@ -106,11 +122,15 @@ fn run() -> Result<(), Box<dyn Error>> {
             tablets: tablets.subscribe(),
             runtime: runtime.clone(),
             sharing,
-            line,
+            snapshots: snapshots.clone(),
+            actions,
         };
         let app = control::install(app, control);
         runtime.spawn(server::serve(listener, Session { token, canvas, screen, snapshots, tablets }));
         [WindowSpec::from_app("control", app)]
-    })?;
+    });
+    // Threads may still be waiting on the runtime, and quitting doesn't wait for them.
+    server.shutdown_background();
+    ended?;
     Ok(())
 }
