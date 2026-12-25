@@ -93,7 +93,10 @@ fn grid(state: &State, cards: Option<&[Card]>, columns: f32, height: f32, symbol
         // Empty cards hold the place while the thumbnails are captured.
         None => vec![row_of(columns, (0..columns).map(|index| placeholder(index, height)))],
         Some([]) => {
-            let empty = empty("No windows to share", "Open one, then refresh the list.");
+            let empty = match state.mode {
+                Mode::Display => empty("No displays to share", "Connect one, then refresh the list."),
+                _ => empty("No windows to share", "Open one, then refresh the list."),
+            };
             return col().key("empty").grow(1.0).padding(4.0).child(empty);
         }
         Some(cards) => cards
