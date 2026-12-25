@@ -11,7 +11,7 @@ use crate::control::style::{self, paint};
 use crate::snapshots::Clothesline;
 
 const RADIUS: f32 = 11.0;
-/// Behind the eye while the ink is hidden.
+/// Behind the monitor while the ink is hidden.
 const HIDDEN_GROUND: u32 = 0x493929;
 
 pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
@@ -109,8 +109,8 @@ fn mark() -> El {
         .on_drag(Bar::drag)
 }
 
-/// The switch of the ink on this computer, which stays while the bar is folded: an eye in a
-/// screen, and unfolded its name and track beside it. With no device connected it is the way to
+/// The switch of the ink on this computer, which stays while the bar is folded: a monitor with a
+/// stroke in it, and unfolded its name and track beside it. With no device connected it is the way to
 /// connect one.
 fn eye(bar: &Bar) -> El {
     let live = &bar.live;
@@ -210,7 +210,7 @@ fn middle(bar: &Bar) -> El {
         .checked(on)
         .press_scale(1.0)
         .press_group()
-        .child(glyph(&style::REGION, 18.0))
+        .child(glyph(if on { &style::OUTLINE } else { &style::OUTLINE_OFF }, 18.0))
         .child(style::label("Outline", style::CONTROL, style::PAPER).a11y_hidden())
         .child(style::switch_track(on))
         .on_press(|bar: &mut Bar| {

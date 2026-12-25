@@ -31,7 +31,7 @@ computer's screen live to draw on.
   Unfold it to hide the drawing or the outline, clear the drawing, open the snapshots, share something
   else or stop. Drag it by its mark, its grip or any blank part. Hidden, it comes back from the icon
   next to the clock.
-- The eye button hides the drawing on the computer. Tablets keep showing it, and can go on drawing.
+- The ink button hides the drawing on the computer. Tablets keep showing it, and can go on drawing.
   The outline has its own switch.
 - While a tablet is connected, the app's window can also hide the drawing, clear it and stop sharing.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
