@@ -142,7 +142,7 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 - Neutral sRGB bytes 255, 226, 200, 174, 151, 129, 106, 84, 63, 39, 0. Keep distinct light and dark edges around selection.
 - Tap or scrub with a captured pointer. Put a 66 wide sample away from the finger. Apply continuously, restore on cancellation. Arrows step. Enter accepts. Only drawing moves a color into recents. Three other recent inks stay in the wide toolbar.
 - Snap switches on square, circle and 45° constraints. Keep “Or hold still at the end.” Point sampling reads the clean image.
-- Copy keeps the ink. Snapshot saves and clears only after success. Update the count in place. Undo restores marks without taking another snapshot.
+- Copy and Snapshot keep the ink, so people can record a drawing step by step. Clearing is theirs. Update the count in place.
 - More holds the mark, latency, handedness and full screen. A usable toolbar implies connection.
 - On loss, disable input, dismiss panels and dim the last frame. Show the broken tablet, “Reconnecting…” and the recovery instruction. An expired QR needs a new scan.
 - A note wraps where it is placed, at 32 em at most, and moves only as far as it takes to stay on the

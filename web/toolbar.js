@@ -490,7 +490,7 @@ export function createToolbar(actions) {
     byId("redo").disabled = !canRedo;
     byId("clear").disabled = empty;
     // The figure stops at 99 to keep its room. The name has the exact one.
-    const snapshot = "Snapshot, save and clear ink";
+    const snapshot = "Snapshot";
     label(byId("snapshot"), snapshots ? `${snapshot}, ${snapshots} saved` : snapshot, snapshot);
     byId("snapshot-count").textContent = snapshots ? (snapshots > 99 ? "99+" : snapshots) : "";
 
