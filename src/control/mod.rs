@@ -266,6 +266,15 @@ impl State {
         }
     }
 
+    /// Once a device draws on what is shared, the window has nothing left to do. It goes once for
+    /// each thing that is shared.
+    fn retire(&mut self) {
+        if self.connected > 0 && self.status.area().is_some() && !self.retired && self.has_tray() {
+            self.retired = true;
+            self.handle.hide();
+        }
+    }
+
     fn add_tray(&mut self) {
         match tray::new(self.control.actions.clone()) {
             Ok(tray) => self.tray = Some(tray),
@@ -298,6 +307,7 @@ impl State {
             self.status = self.control.sharing.status().borrow().clone();
             self.retired = false;
             self.sync_tray();
+            self.retire();
         } else {
             // It went away since it was listed, and its card goes with the new list.
             tx.focus(self.mode.name(), tx.by_keys());
@@ -436,10 +446,8 @@ impl State {
             tx.focus("change", tx.by_keys());
         }
         self.sync_tray();
-        // Once a tablet draws, the window has nothing left to do.
-        if (joined || shared) && connected > 0 && self.status.area().is_some() && !self.retired && self.has_tray() {
-            self.retired = true;
-            self.handle.hide();
+        if joined || shared {
+            self.retire();
         }
         changed
     }
