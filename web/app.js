@@ -73,8 +73,8 @@ let pen = null;
 let previewRequest = 0;
 /** How many snapshots the computer has taken since it started. */
 let snapshots = 0;
-/** The ids of the strokes in the snapshot that awaits its answer, or `null` if none does. */
-let taking = null;
+/** Whether a snapshot awaits its answer. */
+let taking = false;
 
 /** How far the screen is zoomed in, and the point of it at the middle of the canvas, 0..1. */
 let view = { scale: 1, x: 0.5, y: 0.5 };
@@ -452,25 +452,23 @@ function issue(command) {
 }
 
 /** Sends the computer the drawing as a picture of the screen's size, to put on top of the screen. */
-async function sendDrawing(action, painted = current ? [...shown(), current] : shown()) {
+async function sendDrawing(action) {
   const connection = socket;
   const { width, height } = background.canvas;
   const drawing = new OffscreenCanvas(width, height).getContext("2d");
   const whole = { left: 0, top: 0, width, height, screen };
-  for (const stroke of painted) paint(drawing, stroke, whole);
+  for (const stroke of current ? [...shown(), current] : shown()) paint(drawing, stroke, whole);
   const png = await drawing.canvas.convertToBlob();
   // A later connection would take the answer for that of a later snapshot.
   if (socket === connection) socket?.send(new Blob([Uint8Array.of(action), png]));
 }
 
-/** Has the computer keep the drawing over its screen. The drawing stays until it does. */
+/** Has the computer keep the drawing over its screen. */
 async function takeSnapshot() {
   if (taking) return;
-  // A stroke another tablet is still drawing stays out of the picture, so it is not erased.
-  const painted = shown();
-  taking = new Set(painted.map(({ id }) => id));
+  taking = true;
   try {
-    await sendDrawing(SNAPSHOT, painted);
+    await sendDrawing(SNAPSHOT);
   } catch {
     snapshotTaken(false);
   }
@@ -479,15 +477,8 @@ async function takeSnapshot() {
 /** The computer kept the snapshot that was awaited, or it did not. */
 function snapshotTaken(saved) {
   if (!taking) return;
-  // Some may be gone by now: cleared, erased, or dropped with what was shared.
-  const ids = strokes.filter(({ id }) => taking.has(id)).map(({ id }) => id);
-  taking = null;
-  if (!saved) {
-    toolbar.notify(ids.length ? "Couldn't save snapshot · Drawing kept" : "Couldn't save snapshot");
-    return;
-  }
-  if (ids.length) issue({ type: "erase", ids });
-  toolbar.notify(ids.length ? "Snapshot saved · Undo restores the drawing" : "Snapshot saved");
+  taking = false;
+  toolbar.notify(saved ? "Snapshot saved" : "Couldn't save. Try again.");
 }
 
 // ---- Pen input -------------------------------------------------------------
@@ -866,7 +857,7 @@ function connect() {
     }
     // After the state changed, which takes the notices away. The computer may have kept it.
     if (taking) toolbar.notify("Connection lost");
-    taking = null;
+    taking = false;
   }
 
   const roundTrips = [];
@@ -928,8 +919,6 @@ function connect() {
           toolbar.dismiss();
         }
         dropTouches();
-        // What was in a snapshot is left alone once something else, or nothing, is shared.
-        if (message.type === "share" || !message.screen) taking?.clear();
         share(message);
         break;
       default:
