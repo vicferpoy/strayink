@@ -144,7 +144,7 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 - Snap switches on square, circle and 45° constraints. Keep “Or hold still at the end.” Point sampling reads the clean image.
 - Copy and Snapshot keep the ink, so people can record a drawing step by step. Clearing is theirs. Update the count in place.
 - More holds the mark, latency, handedness, full screen and, once a pen has been seen, the Draw with finger switch. A usable toolbar implies connection.
-- On a phone, narrow or as short as one on its side, use two rows upright and one on its side. Undo and redo join the actions, Clear ink and Collapse move to More, and More has full screen only while zoom takes its place. Panels rise from the bottom, and the color grid has cells of at least 44.
+- On a phone, narrow or as short as one on its side, use two rows upright and one on its side. Undo, redo and Clear ink join the actions and Collapse moves to More. Below 400 wide, and from 700 to 719 on its side, Full screen moves to More too, and Copy while the zoom button takes its place. Elsewhere More has Full screen only while zoom takes its place. Panels rise from the bottom, and the color grid has cells of at least 44.
 - On loss, disable input, dismiss panels and dim the last frame. Show the broken tablet, “Reconnecting…” and the recovery instruction. An expired QR needs a new scan.
 - A note wraps where it is placed, at 32 em at most, and moves only as far as it takes to stay on the
   shared screen. However its panel closes, except with Cancel, the next pen tap places it. A pen on the

@@ -653,12 +653,12 @@ input[type="range"]::-webkit-slider-thumb {
 /* ---- Phones --------------------------------------------------------------- */
 
 /* Rows of "More" for what a phone's toolbar leaves out. */
-#more-panel .phone { display: none; }
+#more-panel .phone, #copy-row { display: none; }
 
-/* `toolbar.js` has the same query. It also moves undo and redo to the row of the actions. */
+/* `toolbar.js` has the same query. It also moves undo, redo and clear to the row of the actions. */
 @media (width < 600px), (orientation: landscape) and (height <= 500px) {
   #dock:not(.collapsed) { margin-block: 4px; padding: 4px; }
-  #dock:not(.collapsed) :is(#clear, #collapse) { display: none; }
+  #dock:not(.collapsed) #collapse { display: none; }
   #dock button { inline-size: 44px; }
   #dock .selector { inline-size: 50px; }
   #dock #current-color { inline-size: 44px; }
@@ -670,7 +670,6 @@ input[type="range"]::-webkit-slider-thumb {
   #more-panel button.phone { display: flex; }
   /* Once is enough: "More" has it only while the zoom button has its place in the toolbar. */
   body:has(#fullscreen:not([hidden])) #fullscreen-row { display: none; }
-  #more-panel hr.phone { display: block; }
 
   /* Panels are sheets at the bottom, under the thumb, as tall as the screen allows. */
   .panel {
@@ -704,8 +703,15 @@ input[type="range"]::-webkit-slider-thumb {
 
 /* A narrow phone keeps two quick colors beside the current one, to fit the tools: upright, and on its
    side where one row only just starts to be used. */
-@media (width < 400px), (700px <= width < 720px) and (orientation: landscape) {
+@media (width < 400px), (700px <= width < 760px) and (orientation: landscape) and (height <= 500px) {
   #dock .quick:nth-of-type(4) { display: none; }
+}
+
+/* Where there is no room for both Clear ink and Full screen, the second one is in "More". While
+   zoomed, the button that resets the zoom takes the place of Copy, which is in "More" meanwhile. */
+@media (width < 400px), (700px <= width < 720px) and (orientation: landscape) and (height <= 500px) {
+  #dock:not(.collapsed) #fullscreen, #dock:not(.collapsed):has(#zoom:not([hidden])) #copy { display: none; }
+  body:has(#fullscreen:not([hidden])) #more-panel #fullscreen-row, body:has(#zoom:not([hidden])) #copy-row { display: flex; }
 }
 
 /* Upright: the free color field goes under the grid. */

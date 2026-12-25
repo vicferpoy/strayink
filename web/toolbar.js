@@ -503,7 +503,7 @@ export function createToolbar(actions) {
     byId("finger-draw").ariaChecked = String(fingerChosen);
     byId("undo").disabled = !canUndo;
     byId("redo").disabled = !canRedo;
-    byId("clear").disabled = byId("clear-row").disabled = empty;
+    byId("clear").disabled = empty;
     // The figure stops at 99 to keep its room. The name has the exact one.
     const snapshot = "Snapshot";
     label(byId("snapshot"), snapshots ? `${snapshot}, ${snapshots} saved` : snapshot, snapshot);
@@ -520,7 +520,9 @@ export function createToolbar(actions) {
     byId("zoom").hidden = !zoomed;
     byId("fullscreen").hidden = zoomed;
     if (orphaned) {
-      const next = dock.classList.contains("collapsed") ? "expand" : byId("fullscreen").disabled ? "more" : "fullscreen";
+      // A narrow phone has full screen in "More", not in the toolbar.
+      const full = byId("fullscreen");
+      const next = dock.classList.contains("collapsed") ? "expand" : full.checkVisibility() && !full.disabled ? "fullscreen" : "more";
       byId(next).focus();
     }
     const percent = `${Math.max(Math.round(zoom * 100), 101)}%`;
@@ -669,10 +671,10 @@ export function createToolbar(actions) {
   /** The toolbar comes down into its new shape. */
   const settle = () => animate(dock, [{ opacity: 0.7, transform: "translateY(-5px)" }, { opacity: 1, transform: "none" }], 180);
 
-  // On a phone these two are in "More".
-  byId("clear-row").addEventListener("click", () => {
+  // On a phone collapsing is in "More", and on a narrow one so is Copy while the zoom button has its place.
+  byId("copy-row").addEventListener("click", () => {
     closePanel();
-    byId("clear").click();
+    byId("copy").click();
   });
   for (const button of [byId("collapse"), byId("collapse-row"), byId("expand")]) {
     button.addEventListener("click", ({ detail }) => {
@@ -693,7 +695,7 @@ export function createToolbar(actions) {
   const twoRows = matchMedia("(width <= 980px) and (height > 500px), (width < 700px), (orientation: portrait)");
   function arrange() {
     const order = (items) => (settings.right ? items.toReversed() : items);
-    // On a phone undo and redo go with the actions, so that each half fits in a row.
+    // On a phone undo, redo and clear go with the actions, so that each half fits in a row.
     const [drawing, acting] = phone.matches
       ? [[tools, toolsRule, colors], [history, historyRule, capture, viewRule, view]]
       : [[tools, toolsRule, colors, historyRule, history], [capture, viewRule, view]];
