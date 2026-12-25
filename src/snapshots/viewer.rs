@@ -38,7 +38,8 @@ pub fn view<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, [width, hei
         .hit()
         .role("dialog")
         .label("Snapshot viewer")
-        .modal_trap()
+        // Escape is the modal's: the line's keys never get it here.
+        .modal_tx(false, |state: &mut S, tx: &mut Tx| state.borrow_mut().close_viewer(tx))
         .on_press(|state: &mut S, tx: &mut Tx| state.borrow_mut().close_viewer(tx))
         .child(
             el().absolute(theme::SIDES, theme::ABOVE)

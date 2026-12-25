@@ -666,7 +666,6 @@ impl Clothesline {
         // The snapshot the keys act on.
         let acted = if self.viewing { Some(self.selected) } else { self.focused.map(|(id, _)| id) };
         match event.key {
-            Key::Escape if self.viewing => self.close_viewer(tx),
             Key::Escape => self.close(),
             // The first arrow only shows where the keyboard is.
             // `focus_visible` doesn't know yet that the keys are in use, so these say so.
