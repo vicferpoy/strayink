@@ -816,6 +816,12 @@ addEventListener("click", (event) => {
   event.preventDefault();
   event.stopPropagation();
 }, true);
+// Or a quick stroke or swipe on the picture would become a fling, and the next tap would only stop
+// it. On the window, as on the canvas it fails after a panel closes. Not with a panel still open:
+// that is a finger that doesn't draw, and the browser closes the panel on its tap.
+addEventListener("touchstart", (event) => {
+  if (event.target === canvas && (pen || !document.querySelector(".panel:popover-open"))) event.preventDefault();
+}, { passive: false });
 // The S Pen side button opens a context menu.
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 
