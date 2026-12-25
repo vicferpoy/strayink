@@ -1,4 +1,4 @@
-import { appendable, bounds, changed, draws, hits, isBrush, paint, reaches } from "./ink.js";
+import { appendable, bounds, changed, draws, forget, hits, isBrush, paint, reaches, textFont } from "./ink.js";
 import { createToolbar } from "./toolbar.js";
 
 const PING_INTERVAL_MS = 250;
@@ -333,6 +333,14 @@ function apply(command) {
     case "end":
       finishCurrent();
       break;
+    case "text": {
+      // A finished stroke of one point. It leaves the one in progress alone.
+      const { id, color, size, at, text } = command;
+      const points = [[...at, 0.5]];
+      add({ id, tool: "text", color, width: size, opacity: 1, fill: "outline", points, text });
+      present();
+      break;
+    }
     case "cancel":
       current = null;
       present();
@@ -369,6 +377,8 @@ function apply(command) {
       // `null` while nothing is shared: the view keeps the size it had.
       if (command.screen) {
         screen = command.screen;
+        // The eraser's boxes are in points of the screen.
+        forget();
         fit();
       }
       break;
@@ -438,14 +448,19 @@ function finishCurrent() {
   if (!stroke) return;
   if (draws(stroke)) {
     if (stroke.tool === "number") stroke.number = nextNumber();
-    strokes.push(stroke);
-    undo.push({ remove: [strokes.length - 1] });
-    redo = [];
-    // A layer left behind by a gesture is traced again where the view is now.
-    if (traced !== area) redraw();
-    else onScreen(finished, () => paint(finished, stroke, target()));
+    add(stroke);
   }
   present();
+}
+
+/** Puts a finished stroke on top, as a step of the history. */
+function add(stroke) {
+  strokes.push(stroke);
+  undo.push({ remove: [strokes.length - 1] });
+  redo = [];
+  // A layer left behind by a gesture is traced again where the view is now.
+  if (traced !== area) redraw();
+  else onScreen(finished, () => paint(finished, stroke, target()));
 }
 
 /** Changes the drawing here and on the computer. */
@@ -964,6 +979,11 @@ async function keepAwake() {
   if (document.visibilityState === "visible") await navigator.wakeLock?.request("screen");
 }
 
+// A canvas doesn't wait for a font as the page does: texts traced before it arrived are traced again.
+document.fonts.load(textFont(16)).then(() => {
+  forget();
+  redraw();
+});
 new ResizeObserver(fit).observe(stage);
 // Opening a new pairing code in the same tab only changes the hash.
 addEventListener("hashchange", () => location.reload());

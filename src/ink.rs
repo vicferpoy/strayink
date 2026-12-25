@@ -7,6 +7,11 @@ use crate::paint::{self, Layers};
 /// `[x, y, pressure]`, each in `0.0..=1.0`. Positions are relative to the screen.
 pub type Sample = [f32; 3];
 
+/// The sizes of written text, in points, and the most it can hold. web/text.js offers no more.
+const TEXT_SIZES: std::ops::RangeInclusive<f32> = 12.0..=96.0;
+const TEXT_CHARACTERS: usize = 500;
+const TEXT_LINES: usize = 12;
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Tool {
@@ -33,6 +38,8 @@ pub enum Tool {
     Check,
     Cross,
     Number,
+    /// Written with a keyboard. It is made by `Command::Text`, not drawn.
+    Text,
 }
 
 impl Tool {
@@ -64,7 +71,7 @@ pub struct Stroke {
     pub tool: Tool,
     /// `0xRRGGBB`.
     pub color: u32,
-    /// In points of the computer screen.
+    /// In points of the computer screen. The size of a text.
     pub width: f32,
     /// `0.0..=1.0`. Shapes are always opaque.
     pub opacity: f32,
@@ -72,15 +79,18 @@ pub struct Stroke {
     /// What a number marker shows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub number: Option<u32>,
-    /// The path of a brush stroke, or the two points a shape was dragged between.
+    /// The path of a brush stroke, the two points a shape was dragged between, or where a text is.
     pub points: Vec<Sample>,
+    /// What a text says, its lines apart by `\n`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 impl Stroke {
     /// Whether it leaves a mark. A tap with a shape doesn't, except for a number marker.
     pub fn draws(&self) -> bool {
         let (Some(a), Some(b)) = (self.points.first(), self.points.last()) else { return false };
-        if self.tool.is_brush() || self.tool == Tool::Number {
+        if self.tool.is_brush() || matches!(self.tool, Tool::Number | Tool::Text) {
             true
         } else if self.tool.is_directional() {
             a[0] != b[0] || a[1] != b[1]
@@ -106,6 +116,9 @@ pub enum Command {
     End,
     /// Drops the stroke in progress.
     Cancel,
+    /// A finished text, whose first line starts at `at`, halfway up. It leaves the stroke in progress
+    /// alone.
+    Text { id: u64, color: u32, size: f32, at: [f32; 2], text: String },
     /// Removes some strokes in one step of the history.
     Erase { ids: Vec<u64> },
     Undo,
@@ -126,14 +139,26 @@ impl Command {
     pub fn is_valid(&self) -> bool {
         let unit = |value: &f32| (0.0..=1.0).contains(value);
         match self {
-            Command::Begin { color, width, opacity, .. } => {
-                *color <= 0xffffff && (1.0..=64.0).contains(width) && unit(opacity)
+            Command::Begin { tool, color, width, opacity, .. } => {
+                *tool != Tool::Text && *color <= 0xffffff && (1.0..=64.0).contains(width) && unit(opacity)
+            }
+            Command::Text { color, size, at, text, .. } => {
+                *color <= 0xffffff && TEXT_SIZES.contains(size) && at.iter().all(unit) && is_text(text)
             }
             Command::Points { points } => points.iter().flatten().all(unit),
             Command::Hover { at } => at.iter().flatten().all(unit),
             _ => true,
         }
     }
+}
+
+/// Whether it is a text the page sends: something to read, within the limits, and nothing that only
+/// one side would take for a line break.
+fn is_text(text: &str) -> bool {
+    !text.trim().is_empty()
+        && text.chars().count() <= TEXT_CHARACTERS
+        && text.split('\n').count() <= TEXT_LINES
+        && !text.chars().any(|c| (c.is_control() && c != '\n') || matches!(c, '\u{2028}' | '\u{2029}'))
 }
 
 pub struct Ink {
@@ -180,7 +205,7 @@ impl Ink {
                 self.finish_current();
                 let number = (tool == Tool::Number).then(|| self.next_number());
                 let points = Vec::new();
-                self.current = Some(Stroke { id, tool, color, width, opacity, fill, number, points });
+                self.current = Some(Stroke { id, tool, color, width, opacity, fill, number, points, text: None });
             }
             Command::Points { points } => {
                 if let Some(stroke) = &mut self.current {
@@ -196,6 +221,12 @@ impl Ink {
             Command::Cancel => {
                 self.current = None;
                 self.paint_current();
+            }
+            Command::Text { id, color, size, at: [x, y], text } => {
+                let (tool, fill, points) = (Tool::Text, Fill::Outline, vec![[x, y, 0.5]]);
+                let (width, opacity, number, text) = (size, 1.0, None, Some(text));
+                self.add(Stroke { id, tool, color, width, opacity, fill, number, points, text });
+                self.paint_all();
             }
             Command::Erase { ids } => {
                 let indices: Vec<usize> = (0..self.strokes.len())
@@ -296,11 +327,16 @@ impl Ink {
             if stroke.tool == Tool::Number {
                 stroke.number = Some(self.next_number());
             }
-            self.strokes.push(stroke);
-            self.undo.push(Step::Remove(vec![self.strokes.len() - 1]));
-            self.redo.clear();
+            self.add(stroke);
         }
         self.paint_all();
+    }
+
+    /// Puts a finished stroke on top, as a step of the history.
+    fn add(&mut self, stroke: Stroke) {
+        self.strokes.push(stroke);
+        self.undo.push(Step::Remove(vec![self.strokes.len() - 1]));
+        self.redo.clear();
     }
 
     /// The size to paint the drawing at, unless the overlay shows none of it.

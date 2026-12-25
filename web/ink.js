@@ -14,6 +14,14 @@ const BRUSH_STEP = 2;
 const TINT_ALPHA = 0.24;
 /** How far from the ink the eraser still touches it, in points. */
 const ERASER_REACH = 4;
+const TEXT_WEIGHT = 600;
+/** From one line of a text to the next, in sizes. */
+const TEXT_LINE = 1.25;
+/** The contrasting edge that keeps a text readable over any picture, in sizes. */
+const TEXT_EDGE = 1 / 12;
+/** How far below the middle of its line the baseline is, in sizes: half the ascent minus the descent. */
+const TEXT_BASELINE = 0.35;
+export const textFont = (size) => `${TEXT_WEIGHT} ${size}px MuseoModerno, system-ui, sans-serif`;
 
 /** The digits of number markers, on a grid 4 wide and 7 high. A `true` closes the line. */
 const DIGITS = [
@@ -38,7 +46,7 @@ export const appendable = ({ tool, opacity }) => opacity === 1 && APPENDABLE.inc
 /** Whether the stroke leaves a mark. A tap with a shape doesn't, except for a number marker. */
 export function draws({ tool, points }) {
   if (!points.length) return false;
-  if (isBrush(tool) || tool === "number") return true;
+  if (isBrush(tool) || tool === "number" || tool === "text") return true;
   const [[ax, ay], [bx, by]] = [points[0], points.at(-1)];
   return DIRECTIONAL.includes(tool) ? ax !== bx || ay !== by : ax !== bx && ay !== by;
 }
@@ -64,8 +72,8 @@ const disc = (center, radius) => ({ center, radius });
 const line = (points, closed = false) => ({ points, closed });
 
 /** What one paint of one colour and alpha covers: the union of its areas, or of its lines. */
-const layer = (color, alpha, { areas = [], lines = [], width = 0, flat = false }) =>
-  ({ color, alpha, areas, lines, width, flat });
+const layer = (color, alpha, { areas = [], lines = [], width = 0, flat = false, note = null }) =>
+  ({ color, alpha, areas, lines, width, flat, note });
 
 /** A line of varying width: a disc at every point and a quadrilateral between each two. */
 function ribbon(points, radii) {
@@ -250,14 +258,19 @@ function outline(tool, a, b, width) {
   }
 }
 
+/** White or nearly black, whichever stands out from `color`. */
+function contrast(color) {
+  const [red, green, blue] = [16, 8, 0].map((shift) => (color >> shift) & 0xff);
+  return 0.299 * red + 0.587 * green + 0.114 * blue > 155 ? 0x121416 : 0xffffff;
+}
+
 /** A disc with a number in it. */
 function marker([u, v], number, color, width) {
   const digits = [...String(number)];
   const s = Math.min(Math.max(0.75 * width, 2.5), 5);
   const w = 6 * digits.length - 2;
   const radius = Math.max(6 * s, (w / 2 + 2) * s);
-  const [red, green, blue] = [16, 8, 0].map((shift) => (color >> shift) & 0xff);
-  const ink = 0.299 * red + 0.587 * green + 0.114 * blue > 155 ? 0x121416 : 0xffffff;
+  const ink = contrast(color);
   const lines = digits.flatMap((digit, index) =>
     DIGITS[digit].map((path) => {
       const closed = path.at(-1) === true;
@@ -269,6 +282,48 @@ function marker([u, v], number, color, width) {
     }),
   );
   return [layer(color, 1, { areas: [disc([u, v], radius)] }), layer(ink, 1, { lines, width: 1.14 * s })];
+}
+
+/** Where the width of a written line is measured. */
+let ruler = null;
+
+/**
+ * A written text: its lines as typed, the first one starting at `[x, y]`, halfway up. Its areas are
+ * the boxes of the lines, which hold all their ink, also that of characters from other fonts.
+ */
+function written([x, y], text, color, size) {
+  ruler ??= new OffscreenCanvas(1, 1).getContext("2d");
+  ruler.font = textFont(size);
+  const [line, edge] = [size * TEXT_LINE, size * TEXT_EDGE];
+  const lines = text.split("\n").map((words, index) => ({ words, baseline: y + index * line + size * TEXT_BASELINE }));
+  const areas = lines.filter(({ words }) => words).map(({ words, baseline }) => {
+    const ink = ruler.measureText(words);
+    const middle = baseline - size * TEXT_BASELINE;
+    const left = x - Math.max(ink.actualBoundingBoxLeft, 0) - edge;
+    const right = x + Math.max(ink.actualBoundingBoxRight, ink.width) + edge;
+    const top = Math.min(middle - line / 2, baseline - ink.actualBoundingBoxAscent - edge);
+    const bottom = Math.max(middle + line / 2, baseline + ink.actualBoundingBoxDescent + edge);
+    return { polygon: [[left, top], [right, top], [right, bottom], [left, bottom]] };
+  });
+  return layer(color, 1, { areas, note: { x, size, lines, edge } });
+}
+
+/** Writes the lines of a text over their contrasting edge. */
+function write(context, color, { x, size, lines, edge }) {
+  context.font = textFont(size);
+  context.textAlign = "left";
+  context.textBaseline = "alphabetic";
+  context.textRendering = "geometricPrecision";
+  // Centred on the contour of each letter, so half of it shows.
+  context.lineWidth = 2 * edge;
+  context.lineJoin = "round";
+  context.strokeStyle = `#${contrast(color).toString(16).padStart(6, "0")}`;
+  for (const { words, baseline } of lines) {
+    // As the computer does, a line that starts in a right-to-left script is ordered that way.
+    context.direction = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(words) ? "rtl" : "ltr";
+    context.strokeText(words, x, baseline);
+    context.fillText(words, x, baseline);
+  }
 }
 
 /** What a stroke paints, from bottom to top, in points of a `screen` of that size. */
@@ -316,6 +371,8 @@ export function layers(stroke, screen) {
     }
     case "number":
       return marker(last, stroke.number ?? 1, color, width);
+    case "text":
+      return [written(first, stroke.text, color, width)];
     default: {
       const lines = outline(tool, first, last, width);
       const stroked = layer(color, 1, { lines, width });
@@ -445,9 +502,13 @@ export function paint(context, stroke, target, start = 0, box = null) {
   context.save();
   context.translate(target.left, target.top);
   context.scale(target.width / screen[0], target.height / screen[1]);
-  for (const { color, alpha, areas, lines, width, flat } of layers({ ...stroke, points }, screen)) {
+  for (const { color, alpha, areas, lines, width, flat, note } of layers({ ...stroke, points }, screen)) {
     context.globalAlpha = alpha;
     context.fillStyle = context.strokeStyle = `#${color.toString(16).padStart(6, "0")}`;
+    if (note) {
+      write(context, color, note);
+      continue;
+    }
     // Where a layer overlaps itself the alpha applies once: its areas, and its lines, are each one
     // path, or opaque on a canvas of their own.
     if (alpha < 1 && areas.length > AREAS_PER_FILL) fillFaded(context, areas, alpha, box);
@@ -493,12 +554,24 @@ function inside(point, polygon) {
 }
 
 /** The layers of finished strokes and the boxes around them, which the eraser asks for again and again. */
-const erasable = new WeakMap();
-const boxes = new WeakMap();
+let erasable = new WeakMap();
+let boxes = new WeakMap();
+
+/** Forgets them, when the screen changes size or a font arrives. */
+export function forget() {
+  erasable = new WeakMap();
+  boxes = new WeakMap();
+}
 
 /** A box, in points, that holds all the ink of a finished stroke. */
 export function bounds(stroke, screen) {
   if (!boxes.has(stroke)) {
+    if (stroke.tool === "text") {
+      // Only measuring tells how far a text goes.
+      const [{ areas }] = layers(stroke, screen);
+      boxes.set(stroke, boxAround(areas.flatMap(({ polygon }) => polygon), 1));
+      return boxes.get(stroke);
+    }
     // Arrowheads reach the furthest from the samples, 3.25 widths. Markers have a size of their own.
     const reach = stroke.tool === "number" ? 100 : 3.5 * stroke.width + 1;
     boxes.set(stroke, boxAround(toPoints(stroke.points, screen), reach));
