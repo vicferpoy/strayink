@@ -333,6 +333,67 @@ function addPolygon(context, points, closed) {
 }
 
 /**
+ * The most areas filled as one path. Chrome takes most of a second to fill the thousands of
+ * overlapping areas of a long brush stroke at once, and a few milliseconds in small groups.
+ */
+const AREAS_PER_FILL = 16;
+
+function fill(context, areas) {
+  for (let from = 0; from < areas.length; from += AREAS_PER_FILL) {
+    context.beginPath();
+    for (const { center, radius, polygon } of areas.slice(from, from + AREAS_PER_FILL)) {
+      if (polygon) {
+        addPolygon(context, polygon, true);
+      } else {
+        context.moveTo(center[0] + radius, center[1]);
+        context.arc(center[0], center[1], radius, 0, 2 * Math.PI);
+      }
+    }
+    context.fill();
+  }
+}
+
+/** Where a see-through layer of many areas is filled opaque, to be faded as one. */
+let scratch = null;
+
+function fillFaded(context, areas, alpha) {
+  const { width, height } = context.canvas;
+  if (scratch?.canvas.width !== width || scratch.canvas.height !== height) {
+    scratch = new OffscreenCanvas(width, height).getContext("2d");
+  }
+  const transform = context.getTransform();
+  // Only the pixels around the areas are cleared and copied.
+  let [left, top, right, bottom] = [width, height, 0, 0];
+  for (const { center, radius, polygon } of areas) {
+    const corners = polygon ?? [
+      [center[0] - radius, center[1] - radius],
+      [center[0] + radius, center[1] + radius],
+    ];
+    for (const [x, y] of corners) {
+      left = Math.min(left, transform.a * x + transform.e);
+      right = Math.max(right, transform.a * x + transform.e);
+      top = Math.min(top, transform.d * y + transform.f);
+      bottom = Math.max(bottom, transform.d * y + transform.f);
+    }
+  }
+  [left, top] = [Math.max(Math.floor(left) - 1, 0), Math.max(Math.floor(top) - 1, 0)];
+  [right, bottom] = [Math.min(Math.ceil(right) + 1, width), Math.min(Math.ceil(bottom) + 1, height)];
+  if (right <= left || bottom <= top) return;
+
+  scratch.setTransform(1, 0, 0, 1, 0, 0);
+  scratch.clearRect(left, top, right - left, bottom - top);
+  scratch.setTransform(transform);
+  scratch.fillStyle = context.fillStyle;
+  fill(scratch, areas);
+
+  context.save();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.globalAlpha = alpha;
+  context.drawImage(scratch.canvas, left, top, right - left, bottom - top, left, top, right - left, bottom - top);
+  context.restore();
+}
+
+/**
  * Paints a stroke, or only what the samples from `start` on add to an `appendable` one. `target` is
  * where the whole screen falls on the context, in pixels, and `screen` its size in points. Without
  * `screen`, a point is a pixel.
@@ -346,19 +407,10 @@ export function paint(context, stroke, target, start = 0) {
   for (const { color, alpha, areas, lines, width, flat } of layers({ ...stroke, points }, screen)) {
     context.globalAlpha = alpha;
     context.fillStyle = context.strokeStyle = `#${color.toString(16).padStart(6, "0")}`;
-    // One path for the whole layer, so that where it overlaps itself the alpha applies once.
-    if (areas.length) {
-      context.beginPath();
-      for (const { center, radius, polygon } of areas) {
-        if (polygon) {
-          addPolygon(context, polygon, true);
-        } else {
-          context.moveTo(center[0] + radius, center[1]);
-          context.arc(center[0], center[1], radius, 0, 2 * Math.PI);
-        }
-      }
-      context.fill();
-    }
+    // Where a layer overlaps itself the alpha applies once: its areas, and its lines, are each one
+    // path, or opaque on a canvas of their own.
+    if (alpha < 1 && areas.length > AREAS_PER_FILL) fillFaded(context, areas, alpha);
+    else fill(context, areas);
     if (lines.length) {
       context.lineWidth = width;
       context.lineCap = flat ? "butt" : "round";
