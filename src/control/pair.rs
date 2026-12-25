@@ -13,6 +13,10 @@ const QUIET_ZONE: usize = 4;
 const LINE: f32 = 341.0;
 
 pub fn code(state: &State) -> El {
+    let (words, color) = match state.dropped {
+        true => ("Connection lost. Your device reconnects by itself, or scan the code again.", style::HIDDEN_INK),
+        false => ("On the same network, scan with your phone or tablet.", style::PAPER),
+    };
     col()
         .items_center()
         .child(
@@ -22,7 +26,8 @@ pub fn code(state: &State) -> El {
                 .label("QR code to connect"),
         )
         .child(
-            style::label("On the same network, scan with your phone or tablet.", style::LEAD, style::PAPER)
+            style::label(words, style::LEAD, color)
+                .role("status")
                 .mt(22.0)
                 .max_w(LINE)
                 .align(Align::Center)

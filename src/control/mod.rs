@@ -151,6 +151,10 @@ pub struct State {
     /// The title of a source that went away, until another one is chosen.
     lost: Option<String>,
     connected: usize,
+    /// Whether the last device dropped without leaving, and none is back.
+    dropped: bool,
+    /// Whether recording the screen keeps failing.
+    stalled: bool,
     snapshots: usize,
     /// Whether the drawing is hidden on this computer.
     hidden: bool,
@@ -398,12 +402,16 @@ impl State {
     /// Takes in what changed elsewhere. Returns whether there is anything new to show.
     fn update(&mut self, tx: &mut Tx) -> bool {
         let connected = *self.control.tablets.borrow();
+        let dropped = connected == 0 && *self.control.canvas.lost().borrow();
+        let stalled = *self.control.canvas.stalled().borrow();
         let hidden = !*self.control.canvas.visibility().borrow();
         let inked = *self.control.canvas.inked().borrow();
         let snapshots = self.control.snapshots.kept().len();
         let on_screen = *self.control.sharing.on_screen().borrow();
         let touched = on_screen != self.on_screen
             || connected != self.connected
+            || dropped != self.dropped
+            || stalled != self.stalled
             || hidden != self.hidden
             || inked != self.inked
             || snapshots != self.snapshots;
@@ -418,6 +426,7 @@ impl State {
         let joined = connected > 0 && self.connected == 0;
         (self.connected, self.hidden, self.inked, self.snapshots) = (connected, hidden, inked, snapshots);
         self.on_screen = on_screen;
+        (self.dropped, self.stalled) = (dropped, stalled);
 
         let status = self.control.sharing.status().borrow().clone();
         let area = |status: &Status| status.area().map(|area| area.size());
@@ -483,6 +492,8 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         preview: None,
         lost: None,
         connected: 0,
+        dropped: false,
+        stalled: false,
         snapshots: 0,
         hidden: false,
         inked: false,
@@ -511,6 +522,8 @@ pub fn app() -> App<State> {
             let mut visibility = state.control.canvas.visibility();
             let mut inked = state.control.canvas.inked();
             let mut snapshots = state.control.snapshots.changes();
+            let mut lost = state.control.canvas.lost();
+            let mut stalled = state.control.canvas.stalled().subscribe();
             let mut on_screen = state.control.sharing.on_screen();
             state.control.runtime.spawn(async move {
                 loop {
@@ -520,6 +533,8 @@ pub fn app() -> App<State> {
                         changed = visibility.changed() => changed,
                         changed = inked.changed() => changed,
                         changed = snapshots.changed() => changed,
+                        changed = lost.changed() => changed,
+                        changed = stalled.changed() => changed,
                         changed = on_screen.changed() => changed,
                     };
                     if changed.is_err() {

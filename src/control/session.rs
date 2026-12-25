@@ -53,6 +53,10 @@ fn source(state: &State, shared: &Shared, width: f32) -> El {
         }
     };
     let mode = Mode::of(shared.source);
+    let (note, color) = match state.stalled {
+        true => ("Can’t capture the screen. Trying again…", style::HIDDEN_INK),
+        false => (mode.privacy(), style::SECONDARY),
+    };
     let names = col()
         .grow(1.0)
         .w(0.0)
@@ -85,5 +89,5 @@ fn source(state: &State, shared: &Shared, width: f32) -> El {
                     .on_press(move |state: &mut State, tx: &mut Tx| state.choose(mode, tx)),
             ),
         )
-        .child(style::label(mode.privacy(), style::SMALL, style::SECONDARY).mt(17.0))
+        .child(style::label(note, style::SMALL, color).mt(17.0))
 }

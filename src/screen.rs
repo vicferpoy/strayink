@@ -22,6 +22,8 @@ const JPEG_QUALITY: u8 = 80;
 /// JPEG compresses blocks of this many pixels per side.
 const JPEG_BLOCK: usize = 8;
 const RETRY_DELAY: Duration = Duration::from_secs(1);
+/// How long recording has to keep failing before anyone is told.
+const STALLED_AFTER: Duration = Duration::from_secs(3);
 /// How often recording checks, while the screen is still, that a tablet is still there and what
 /// is shared hasn't changed.
 const IDLE_CHECK: Duration = Duration::from_millis(100);
@@ -151,6 +153,7 @@ type Publisher = watch::Sender<Option<Arc<Picture>>>;
 /// Publishes the shared part of the pictures of one display.
 struct Cropper<'a> {
     publisher: &'a Publisher,
+    stalled: &'a watch::Sender<bool>,
     status: &'a watch::Receiver<Status>,
     display: u32,
     /// The latest picture of the whole display.
@@ -195,8 +198,13 @@ impl Cropper<'_> {
             return;
         }
         self.publisher.send_replace(Some(full.cropped(rect)));
+        recovered(self.stalled);
         self.published = Some(rect);
     }
+}
+
+fn recovered(stalled: &watch::Sender<bool>) {
+    stalled.send_if_modified(|stalled| std::mem::replace(stalled, false));
 }
 
 #[derive(Clone)]
@@ -206,25 +214,41 @@ pub struct Screen {
 }
 
 impl Screen {
-    /// Records on its own thread while something is shared and `tablets` is above zero.
+    /// Records on its own thread while something is shared and `tablets` is above zero, and sets
+    /// `stalled` while that keeps failing.
     pub fn spawn(
         runtime: Handle,
         tablets: watch::Receiver<usize>,
         mut status: watch::Receiver<Status>,
+        stalled: watch::Sender<bool>,
     ) -> Self {
         let (publisher, pictures) = watch::channel(None);
         let screen = Self { pictures, status: status.clone() };
         std::thread::spawn(move || {
             let mut waiting = tablets.clone();
-            while runtime.block_on(waiting.wait_for(|count| *count > 0)).is_ok() {
-                if runtime.block_on(status.wait_for(|status| status.area().is_some())).is_err() {
+            // Since when every attempt has failed without a picture.
+            let mut failing = None;
+            loop {
+                if *tablets.borrow() == 0 || status.borrow().area().is_none() {
+                    failing = None;
+                    recovered(&stalled);
+                }
+                if runtime.block_on(waiting.wait_for(|count| *count > 0)).is_err()
+                    || runtime.block_on(status.wait_for(|status| status.area().is_some())).is_err()
+                {
                     break;
                 }
-                let recorded = record(&publisher, &tablets, &status);
+                let recorded = record(&publisher, &stalled, &tablets, &status);
                 // An old picture must not outlast the recording.
-                publisher.send_replace(None);
+                let showed = publisher.send_replace(None).is_some();
+                if showed || recorded.is_ok() {
+                    failing = None;
+                }
                 if let Err(error) = recorded {
                     eprintln!("screen recording stopped, retrying: {error}");
+                    if failing.get_or_insert_with(Instant::now).elapsed() >= STALLED_AFTER {
+                        stalled.send_if_modified(|stalled| !std::mem::replace(stalled, true));
+                    }
                     std::thread::sleep(RETRY_DELAY);
                 }
             }
@@ -273,12 +297,14 @@ pub fn copy_image(image: RgbaImage) -> Result<()> {
 /// to another display.
 fn record(
     publisher: &Publisher,
+    stalled: &watch::Sender<bool>,
     tablets: &watch::Receiver<usize>,
     status: &watch::Receiver<Status>,
 ) -> Result<()> {
     let Some(area) = status.borrow().area() else { return Ok(()) };
     let monitor = monitor(area.display)?;
-    let mut cropper = Cropper { publisher, status, display: area.display, full: None, published: None, place: None };
+    let display = area.display;
+    let mut cropper = Cropper { publisher, stalled, status, display, full: None, published: None, place: None };
     if HIDE_OVERLAY {
         // Windows only records changes, so a still screen needs a first picture of its own. On
         // macOS it would show the ink, and the recording starts with a picture anyway.

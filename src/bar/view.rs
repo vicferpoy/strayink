@@ -1,7 +1,7 @@
 //! What the bar looks like. Its elements are built at their resting places once, and then moved by
 //! the values of `Live`, so that no frame of a movement builds them again.
 
-use rune::{Color, Cursor, Cx, El, Icon, PointerEvent, Shadow, Tx, el, row};
+use rune::{Color, Cursor, Cx, El, Icon, PointerEvent, Shadow, Transition, Tx, el, row};
 
 use super::layout::{self, COMPACT, FOLDED, MARK, NARROW};
 use super::{Bar, Kind, Window};
@@ -13,6 +13,8 @@ use crate::snapshots::Clothesline;
 const RADIUS: f32 = 11.0;
 /// Behind the monitor while the ink is hidden.
 const HIDDEN_GROUND: u32 = 0x493929;
+/// The box that centers what the folded bar says by itself, and the height of that.
+const NOTICE: [f32; 2] = [240.0, 31.0];
 
 pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
     cx.help_look(style::help_look());
@@ -42,7 +44,8 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
                 .child(source(bar)),
         )
         .child(middle(bar).live_offset(&live.middle).live_opacity(&live.rest))
-        .child(end(bar).live_offset(&live.end).live_opacity(&live.rest));
+        .child(end(bar).live_offset(&live.end).live_opacity(&live.rest))
+        .children(notice(bar));
     el().w_full()
         .h_full()
         .on_window_focus(|bar: &mut Bar, focused, tx: &mut Tx| bar.focus(Window::Bar, focused, tx))
@@ -53,6 +56,42 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
             }
         })
         .child(content)
+}
+
+/// What the folded bar says by itself, under it, or over it at the bottom of the screen. It looks
+/// like a hint and takes no clicks.
+fn notice(bar: &Bar) -> Option<El> {
+    let words = match (bar.motion.open(), bar.stalled) {
+        (true, _) => return None,
+        (false, true) => "Can’t capture the screen",
+        (false, false) if bar.lost && bar.said_until.is_some() => "Connection lost",
+        (false, false) => return None,
+    };
+    let place = bar.place();
+    let [width, height] = NOTICE;
+    let below = FOLDED[1] + 7.0;
+    let y = if place.y + below + height > bar.room[1] { -(height + 7.0) } else { below };
+    let x = ((FOLDED[0] - width) / 2.0).min(bar.room[0] - place.x - width).max(-place.x);
+    let shadow = Shadow { y: 2.0, blur: 6.0, color: Color::BLACK.alpha(0.13), ..Shadow::default() };
+    let hint = row()
+        .px(10.0)
+        .h(height)
+        .items_center()
+        .radius(5.0)
+        .fill(paint(style::PAPER))
+        .box_shadow(shadow)
+        .role("status")
+        .child(style::label(words, style::SMALL, style::GROUND));
+    Some(
+        row()
+            .key("notice")
+            .absolute(x, y)
+            .size(width, height)
+            .justify_center()
+            .transition(Transition::opacity())
+            .transition_motion(style::fade(0.09), style::fade(0.09))
+            .child(hint),
+    )
 }
 
 /// The line of snapshots under the tools, cut where the surface ends: by one frame that stays with
@@ -111,15 +150,35 @@ fn mark() -> El {
 
 /// The switch of the ink on this computer, which stays while the bar is folded: a monitor with a
 /// stroke in it, and unfolded its name and track beside it. With no device connected it is the way to
-/// connect one.
+/// connect one, and says so if the last one was lost.
 fn eye(bar: &Bar) -> El {
     let live = &bar.live;
     if bar.tablets == 0 {
-        return button("connect", "Connect device", NARROW)
+        let color = if bar.lost { style::HIDDEN_INK } else { style::PAPER };
+        let name = if bar.lost { "Connection lost, connect a device" } else { "Connect device" };
+        let words = bar.lost.then(|| {
+            row()
+                .key("lost")
+                .pl(6.0)
+                .live_opacity(&live.rest)
+                .child(style::label("Connection lost", style::CONTROL, color).a11y_hidden())
+        });
+        let base = row()
             .absolute(0.0, 0.0)
+            .size(NARROW, COMPACT)
+            .items_center()
+            .radius(7.0)
+            .hover_fill(paint(style::HOVER));
+        return style::pressable(base, "connect", name)
+            .help("Connect device")
             .live_rect(&live.eye)
-            .child(glyph(&style::TABLET_WAITING, 21.0))
-            .on_press(|bar: &mut Bar| bar.run(Action::Connect));
+            .child(row().w(NARROW).center().child(style::glyph(&style::TABLET_WAITING, 21.0, color)))
+            .children(words)
+            .on_press(|bar: &mut Bar| {
+                // Pressed to pair: nothing left to say under the bar.
+                bar.said_until = None;
+                bar.run(Action::Connect);
+            });
     }
     let on = !bar.hidden_ink;
     let (symbol, color) = if on { (&style::INK_SHOWN, style::PAPER) } else { (&style::INK_HIDDEN, style::HIDDEN_INK) };
@@ -187,12 +246,18 @@ fn source(bar: &Bar) -> El {
         Kind::Window => &style::WINDOW,
         Kind::Region => &style::REGION,
     };
+    // A recording that keeps failing takes the place of the name.
+    let (symbol, words, color) = match bar.stalled {
+        true => (&style::ALERT, "Can’t capture the screen".to_owned(), style::HIDDEN_INK),
+        false => (symbol, bar.title.clone(), style::PAPER),
+    };
     let name = format!("Sharing {}, change what you share", bar.title);
+    let name = if bar.stalled { format!("{words}. {name}") } else { name };
     let base = row().h(36.0).px(8.0).gap(8.0).items_center().radius(7.0).hover_fill(paint(style::HOVER));
     style::pressable(base, "source", name)
-        .help(bar.title.clone())
-        .child(glyph(symbol, 18.0))
-        .child(style::label(bar.title.clone(), style::CONTROL, style::PAPER).max_w(layout::source_room(bar.room)).truncate())
+        .help(words.clone())
+        .child(style::glyph(symbol, 18.0, color))
+        .child(style::label(words, style::CONTROL, color).max_w(layout::source_room(bar.room, bar.eye_width())).truncate())
         .child(style::glyph(&style::SWAP, 15.0, style::SECONDARY))
         .on_press(|bar: &mut Bar| bar.run(Action::ChangeSource))
 }

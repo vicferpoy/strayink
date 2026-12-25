@@ -39,6 +39,8 @@ const ARRIVE: f32 = 14.0;
 const LEAVE: Duration = Duration::from_millis(500);
 /// How long neither it nor the line has the focus before the person counts as gone elsewhere.
 const AWAY: Duration = Duration::from_millis(100);
+/// How long the folded bar says by itself that the connection was lost.
+const SAID: Duration = Duration::from_secs(4);
 
 /// What kind of thing is shared, for its icon.
 #[derive(Clone, Copy, Default)]
@@ -84,6 +86,8 @@ struct Model {
     title: String,
     kind: Kind,
     tablets: usize,
+    lost: bool,
+    stalled: bool,
     hidden_ink: bool,
     inked: bool,
     outline: bool,
@@ -146,6 +150,12 @@ pub struct Bar {
     title: String,
     kind: Kind,
     tablets: usize,
+    /// Whether the last device dropped without leaving, and none is back.
+    lost: bool,
+    /// Whether recording the screen keeps failing.
+    stalled: bool,
+    /// Until when the folded bar says by itself that the connection was lost.
+    said_until: Option<Instant>,
     hidden_ink: bool,
     inked: bool,
     outline: bool,
@@ -209,6 +219,9 @@ impl Bar {
             title: String::new(),
             kind: Kind::default(),
             tablets: 0,
+            lost: false,
+            stalled: false,
+            said_until: None,
             hidden_ink: false,
             inked: false,
             outline: true,
@@ -235,6 +248,15 @@ impl Bar {
         (self.run)(action);
     }
 
+    /// How wide the ink switch, or what takes its place, is once unfolded.
+    fn eye_width(&self) -> f32 {
+        match (self.tablets > 0, self.lost) {
+            (true, _) => layout::EYE,
+            (false, true) => layout::LOST,
+            (false, false) => layout::NARROW,
+        }
+    }
+
     fn place(&self) -> layout::Place {
         let depth = if self.line.out() { self.line.depth() * self.motion.drawer() } else { 0.0 };
         let middle = self.middle.unwrap_or(self.room[0] / 2.0);
@@ -245,7 +267,7 @@ impl Bar {
     fn publish(&mut self) -> bool {
         self.line.show_at(self.motion.blend());
         let place = self.place();
-        let parts = layout::parts(self.room, place, self.tablets > 0);
+        let parts = layout::parts(self.room, place, self.eye_width());
         let presence = self.motion.presence();
         let live = &self.live;
         live.origin.set([place.x, place.y - ARRIVE * (1.0 - presence)]);
@@ -296,6 +318,12 @@ impl Bar {
     /// be built again.
     fn tick(&mut self, now: f64, tx: &mut Tx) -> bool {
         self.left(tx);
+        if let Some(until) = self.said_until {
+            match until.checked_duration_since(Instant::now()).filter(|wait| !wait.is_zero()) {
+                Some(wait) => tx.wake_after(wait),
+                None => (self.said_until, self.stale) = (None, true),
+            }
+        }
         if !self.motion.moving() {
             self.clock = None;
             return std::mem::take(&mut self.stale);
@@ -445,6 +473,11 @@ impl Bar {
     /// Shows what the app is doing now, on a screen of `room`, coming in if it was away.
     fn follow(&mut self, model: Model, room: [f32; 2], tx: &mut Tx) {
         (self.sharing, self.title, self.kind, self.tablets) = (model.sharing, model.title, model.kind, model.tablets);
+        if model.lost && !self.lost {
+            self.said_until = Some(Instant::now() + SAID);
+            tx.wake_after(SAID);
+        }
+        (self.lost, self.stalled) = (model.lost, model.stalled);
         (self.hidden_ink, self.inked, self.outline, self.snapshots) =
             (model.hidden_ink, model.inked, model.outline, model.snapshots);
         self.room = room;
@@ -553,6 +586,8 @@ pub fn install<S>(
     let mut visibility = canvas.visibility();
     let mut inked = canvas.inked();
     let mut taken = snapshots.changes();
+    let mut lost = canvas.lost();
+    let mut stalled = canvas.stalled().subscribe();
     let mut out = handle.out.subscribe();
     runtime.spawn(async move {
         let mut shown = false;
@@ -607,6 +642,8 @@ pub fn install<S>(
                     title,
                     kind,
                     tablets: connected,
+                    lost: *lost.borrow_and_update() && connected == 0,
+                    stalled: *stalled.borrow_and_update(),
                     hidden_ink: !*visibility.borrow_and_update(),
                     inked: *inked.borrow_and_update(),
                     outline: screen.outline,
@@ -656,6 +693,8 @@ pub fn install<S>(
                 changed = visibility.changed() => changed,
                 changed = inked.changed() => changed,
                 changed = taken.changed() => changed,
+                changed = lost.changed() => changed,
+                changed = stalled.changed() => changed,
                 () = tokio::time::sleep_until(hide_at.unwrap_or_else(Instant::now)), if hide_at.is_some() => {
                     overlay.hide();
                     hide_at = None;

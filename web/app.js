@@ -7,6 +7,8 @@ const PING_HISTORY = 20;
 const CONNECTION_TIMEOUT_MS = 5000;
 const RETRY_MS = 1000;
 const INVALID_TOKEN = 4401;
+/** The computer's app quit: there is nothing to reconnect to. */
+const APP_CLOSED = 4001;
 /** First byte of a binary message on /ink, as in src/server.rs. */
 const COPY = 0;
 const SNAPSHOT = 1;
@@ -1113,9 +1115,19 @@ function setState(state, title = "", detail = "") {
   refresh();
 }
 
+/** Gives up the connection there is, or the one being tried, and starts another. */
+let startOver = null;
+
 function connect() {
   const session = new AbortController();
   const sockets = [];
+  let retry = 0;
+  startOver = () => {
+    clearTimeout(retry);
+    session.abort();
+    for (const opened of sockets) opened.close();
+    connect();
+  };
 
   function open(path, onMessage) {
     const opened = new WebSocket(`ws://${location.host}/${path}`);
@@ -1157,10 +1169,16 @@ function connect() {
     socket = null;
     latency = null;
     if (code === INVALID_TOKEN) {
+      startOver = null;
       setState("expired", "QR code expired", "Scan the new QR code in Strayink.");
+    } else if (code === APP_CLOSED) {
+      startOver = null;
+      setState("closed", "Strayink was closed", "Open it again on your computer and scan the new QR code.");
     } else {
-      setState("connecting", "Reconnecting…", "Check that Strayink is open on your computer.");
-      setTimeout(connect, RETRY_MS);
+      // A screen that goes off or another app in front cuts the connection too, and nothing failed.
+      if (document.hidden) setState("connecting", "Connecting…");
+      else setState("connecting", "Reconnecting…", "Check that Strayink is open on your computer.");
+      retry = setTimeout(connect, RETRY_MS);
     }
     // After the state changed, which takes the notices away. The computer may have kept it.
     if (taking) toolbar.notify("Connection lost");
@@ -1192,6 +1210,7 @@ function connect() {
         snapshots = message.snapshots;
         apply({ type: "visibility", visible: message.visible });
         share({ type: "screen", screen: message.screen });
+        if (document.hidden) send({ type: "away" });
         // Frequent pings also keep the tablet's Wi-Fi radio out of power saving.
         const pings = setInterval(ping, PING_INTERVAL_MS);
         session.signal.addEventListener("abort", () => clearInterval(pings));
@@ -1207,6 +1226,9 @@ function connect() {
         refresh();
         break;
       }
+      case "recording":
+        toolbar.notify(message.failing ? "Can’t capture the computer’s screen" : "", 0);
+        break;
       case "copied":
         toolbar.notify(message.ok ? "Copied to computer" : "Couldn't copy. Try again.");
         break;
@@ -1277,6 +1299,12 @@ new ResizeObserver(fit).observe(stage);
 // Opening a new pairing code in the same tab only changes the hash.
 addEventListener("hashchange", () => location.reload());
 document.addEventListener("visibilitychange", keepAwake);
+// The computer must not take a page in the background, which the system can cut off, for a lost one.
+document.addEventListener("visibilitychange", () => {
+  send({ type: document.hidden ? "away" : "back" });
+  // Back without a connection: the wait to retry is long, and one begun in the background can hang.
+  if (!document.hidden && !socket) startOver?.();
+});
 keepAwake();
 setState("connecting", "Connecting…");
 connect();
