@@ -62,7 +62,7 @@ const SHAPES = {
   doublearrow: "Double arrow",
   elbow: "Elbow arrow",
   rectangle: "Rectangle",
-  rounded: "Rounded",
+  rounded: "Rounded rectangle",
   ellipse: "Ellipse",
   triangle: "Triangle",
   diamond: "Diamond",
@@ -74,16 +74,25 @@ const SHAPES = {
   number: "Number",
 };
 
-const PALETTE = [
-  0xe5484d, 0xff803b, 0xffc42d, 0x33b774, 0x3788ff, 0x965fff,
-  0xff5fa3, 0xa96a49, 0x15bfbe, 0x173e92, 0x16171a, 0xffffff,
-];
-/** The colors one tap away in the dock, without the one in use. */
+/** The colors one tap away in the dock while fewer than three others have been drawn with. */
 const QUICK = [0xe5484d, 0x3788ff, 0xffc42d, 0x33b774];
+const NAMES = { [0xe5484d]: "Red", [0x3788ff]: "Blue", [0xffc42d]: "Yellow", [0x33b774]: "Green" };
 const RECENTS = 6;
 const NOTICE_MS = 2500;
+const HIDDEN_MS = 1800;
+const HINT_MS = 480;
+/** A panel that began to leave this long ago may still be on the screen. */
+const LEAVING_MS = 250;
 const SETTINGS = "inkpane.toolbar";
-const SAMPLE_HINT = "Tap the shared screen to sample";
+const SAMPLE_HINT = "Tap screen to sample";
+const EASE = "cubic-bezier(0.2, 0, 0, 1)";
+
+/** The grid of colors: hue columns and lightness rows in OKLCH, with grays in a last column. */
+const HUES = [23, 46, 71, 97, 125, 151, 179, 202, 229, 254, 279, 306, 330, 350];
+const COLUMNS = ["Red", "Orange", "Amber", "Yellow", "Lime", "Green", "Mint", "Cyan", "Sky", "Blue", "Indigo", "Violet", "Pink", "Rose", "Gray"];
+const LIGHTNESS = [0.955, 0.892, 0.829, 0.762, 0.691, 0.628, 0.55, 0.47, 0.384, 0.292, 0.212];
+const GRAYS = [255, 226, 200, 174, 151, 129, 106, 84, 63, 39, 0];
+const MAX_CHROMA = 0.245;
 
 const byId = (id) => document.getElementById(id);
 const hex = (color) => `#${color.toString(16).padStart(6, "0").toUpperCase()}`;
@@ -110,6 +119,48 @@ function toHsv(color, hue) {
 }
 
 const svg = (name) => `<svg data-icon="${name}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+
+/**
+ * The most colorful sRGB color of an OKLCH lightness and hue, up to `MAX_CHROMA`. Worked out here,
+ * so that it is the same whatever the browser does with colors outside sRGB.
+ */
+function tone(lightness, hue) {
+  const [a, b] = [Math.cos((hue * Math.PI) / 180), Math.sin((hue * Math.PI) / 180)];
+  let [low, high, rgb] = [0, MAX_CHROMA, null];
+  // The highest chroma that sRGB can show is found by halving.
+  for (let step = 0; step < 14; step++) {
+    const chroma = (low + high) / 2;
+    const [l, m, s] = [[0.3963377774, 0.2158037573], [-0.1055613458, -0.0638541728], [-0.0894841775, -1.291485548]]
+      .map(([p, q]) => (lightness + chroma * (p * a + q * b)) ** 3);
+    const linear = [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+    ];
+    if (linear.every((part) => part >= 0 && part <= 1)) [low, rgb] = [chroma, linear];
+    else high = chroma;
+  }
+  return rgb.reduce((color, part) => {
+    const encoded = part <= 0.0031308 ? 12.92 * part : 1.055 * part ** (1 / 2.4) - 0.055;
+    return color * 256 + Math.round(255 * encoded);
+  }, 0);
+}
+
+/** The colors of the grid, row by row. The red of the logo takes the place of its neighbor. */
+const TONES = LIGHTNESS.flatMap((lightness, row) => [
+  ...HUES.map((hue, column) => (row === 5 && column === 0 ? 0xe5484d : tone(lightness, hue))),
+  GRAYS[row] * 0x010101,
+]);
+
+/** Whether an ink is too dark to stand out from the panels by itself. */
+function isDim(color) {
+  const [r, g, b] = [color >> 16, (color >> 8) & 255, color & 255].map((c) => {
+    const part = c / 255;
+    return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+  });
+  // Less than twice as light as the panels.
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.084;
+}
 
 function setIcon(element, name) {
   if (element.dataset.icon === name) return;
@@ -197,12 +248,20 @@ export function createToolbar(actions) {
   let hsv = toHsv(color, 0);
   let sampling = false;
   let noticeTimer = 0;
+  /** The cell of the grid the cursor was last put on. Some colors are in it twice. */
+  let cell = TONES.indexOf(color);
+  /** The drag going on in the color panel, and what to go back to if it is cancelled. */
+  let held = null;
   const state = { canUndo: false, canRedo: false, empty: true, visible: true, zoom: 1, connected: false, latency: null, snapshots: 0 };
 
   const dock = byId("dock");
   const panels = [...document.querySelectorAll(".panel")];
   const openPanel = () => panels.find((panel) => panel.matches(":popover-open"));
   const closePanel = () => openPanel()?.hidePopover();
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const animate = (element, frames, duration) => {
+    if (!still.matches) element.animate(frames, { duration, easing: EASE });
+  };
 
   for (const icon of document.querySelectorAll("svg[data-icon]")) {
     icon.setAttribute("viewBox", "0 0 24 24");
@@ -210,16 +269,72 @@ export function createToolbar(actions) {
     icon.innerHTML = `<path d="${ICONS[icon.dataset.icon]}"/>`;
   }
 
-  // ---- Notices -------------------------------------------------------------
+  // ---- Notices and hints ---------------------------------------------------
+
+  /** Whether a pen is on the screen. What comes up meanwhile waits, unseen, until it lifts. */
+  let penDown = false;
+  /** When the last panel began to leave. */
+  let panelLeft = -Infinity;
+  const holdBack = () => {
+    if (penDown) document.body.classList.add("contact");
+  };
 
   /** Shows `text` for `ms`, or until something else takes its place if `ms` is zero. */
   function notify(text, ms = NOTICE_MS) {
     const notice = byId("notice");
     clearTimeout(noticeTimer);
+    if (text) holdBack();
     // An empty notice has no box, so nothing lies over the canvas.
     notice.replaceChildren(...(text ? [Object.assign(document.createElement("span"), { textContent: text })] : []));
     if (text && ms) noticeTimer = setTimeout(notify, ms, "");
   }
+
+  /** Says to screen readers what the eye already sees. */
+  const announce = (text) => (byId("spoken").textContent = text);
+
+  const tip = byId("tip");
+  /** What the mouse, the hovering pen or the keyboard rests on. */
+  let hinted = null;
+  let tipTimer = 0;
+
+  function hideTip() {
+    clearTimeout(tipTimer);
+    hinted = null;
+    if (tip.matches(":popover-open")) tip.hidePopover();
+  }
+
+  function showTip() {
+    // Not for what is gone by now, nor over the panel a button has just opened.
+    if (!hinted.checkVisibility({ visibilityProperty: true })
+      || byId(hinted.getAttribute("popovertarget"))?.matches(":popover-open")) return;
+    holdBack();
+    tip.textContent = hinted.dataset.tip;
+    tip.showPopover();
+    const box = hinted.getBoundingClientRect();
+    const left = Math.min(box.left + (box.width - tip.offsetWidth) / 2, innerWidth - tip.offsetWidth - 6);
+    const below = box.bottom + 7;
+    tip.style.left = `${Math.max(left, 6)}px`;
+    tip.style.top = `${below + tip.offsetHeight + 6 < innerHeight ? below : box.top - tip.offsetHeight - 7}px`;
+  }
+
+  function hint(event) {
+    const target = event.target.closest("[data-tip]");
+    if (target === hinted) return;
+    hideTip();
+    // Touch has no hover, and a press is not a rest.
+    if (!target || target.disabled || event.pointerType === "touch" || event.buttons) return;
+    if (event.type === "focusin" && !target.matches(":focus-visible")) return;
+    hinted = target;
+    tipTimer = setTimeout(showTip, HINT_MS);
+  }
+
+  document.addEventListener("pointerover", hint);
+  document.addEventListener("focusin", hint);
+  document.addEventListener("pointerout", ({ relatedTarget }) => {
+    if (!hinted?.contains(relatedTarget)) hideTip();
+  });
+  for (const type of ["pointerdown", "keydown", "focusout", "scroll"]) document.addEventListener(type, hideTip, true);
+  addEventListener("blur", hideTip);
 
   function cancelSampling() {
     if (!sampling) return;
@@ -251,8 +366,10 @@ export function createToolbar(actions) {
     element.ariaPressed = String(pressed);
   }
 
-  function label(element, text) {
-    element.ariaLabel = element.title = text;
+  /** Names a control, and says what its hint reads, if not the name. */
+  function label(element, name, hint = name) {
+    element.ariaLabel = name;
+    element.dataset.tip = hint;
   }
 
   function slider(input, value, text) {
@@ -265,31 +382,32 @@ export function createToolbar(actions) {
   /** Shows the current choice. */
   function renderStyle() {
     document.documentElement.style.setProperty("--ink", hex(color));
+    document.documentElement.classList.toggle("dim-ink", isDim(color));
 
     const [brushes, shapes] = [byId("brushes"), byId("shapes")];
-    label(brushes, `Brushes · ${BRUSHES[brush].name}`);
-    label(shapes, `Shapes · ${SHAPES[shape]}`);
+    label(brushes, `Brushes, ${BRUSHES[brush].name}`, "Brushes");
+    label(shapes, `Shapes, ${SHAPES[shape]}`, "Shapes");
     setIcon(brushes.firstElementChild, brush);
     setIcon(shapes.firstElementChild, shape);
     press(brushes, tool in BRUSHES);
     press(shapes, tool in SHAPES);
     press(byId("eraser"), tool === "eraser");
 
-    label(byId("current-color"), `Ink color · ${hex(color)}`);
-    const others = QUICK.filter((quick) => quick !== color);
+    label(byId("current-color"), `Color, ${hex(color)}`, "Color");
+    // The colors last drawn with, then the usual ones, without the one in use.
+    const others = [...new Set([...settings.recents, ...QUICK])].filter((other) => other !== color);
     for (const [index, button] of dock.querySelectorAll(".quick").entries()) {
       button.value = others[index];
       button.style.setProperty("--swatch", hex(others[index]));
-      label(button, `Ink ${hex(others[index])}`);
+      label(button, NAMES[others[index]] ?? hex(others[index]));
     }
 
     const expand = byId("expand");
-    setIcon(expand.firstElementChild, tool === "eraser" ? "eraser" : tool);
-    const name = tool === "eraser" ? "Stroke eraser" : (BRUSHES[tool]?.name ?? SHAPES[tool]);
-    label(expand, `Expand toolbar · ${name} · ${hex(color)}`);
+    setIcon(expand.firstElementChild, tool);
+    const name = tool === "eraser" ? "Eraser" : (BRUSHES[tool]?.name ?? SHAPES[tool]);
+    label(expand, `Expand toolbar, ${name}, ${hex(color)}`, "Expand toolbar");
 
     for (const item of document.querySelectorAll("[data-tool]")) press(item, item.dataset.tool === tool);
-    byId("shape-name").textContent = `· ${SHAPES[shape]}`;
 
     const { width, opacity } = settings.brushes[brush];
     byId("brush-width").max = BRUSHES[brush].max;
@@ -297,10 +415,10 @@ export function createToolbar(actions) {
     slider(byId("brush-opacity"), opacity, `${opacity}%`);
     slider(byId("shape-width"), settings.shapeWidth, `${settings.shapeWidth} pt`);
     for (const item of document.querySelectorAll("[data-fill]")) press(item, item.dataset.fill === settings.fill);
-    press(byId("constrain"), settings.constrain);
-    byId("constrain-state").textContent = settings.constrain ? "On" : "Off";
+    byId("constrain").ariaChecked = String(settings.constrain);
 
-    for (const item of document.querySelectorAll("#color-panel .swatch")) press(item, Number(item.value) === color);
+    for (const item of byId("recents").children) press(item, Number(item.value) === color);
+    renderCursor();
     const [hue, saturation, value] = hsv;
     const area = byId("area");
     area.style.setProperty("--hue", hue);
@@ -314,8 +432,24 @@ export function createToolbar(actions) {
     if (document.activeElement !== byId("hex")) byId("hex").value = hex(color);
   }
 
+  /** Marks the color in the grid, if it is one of its own. */
+  function renderCursor() {
+    const grid = byId("palette");
+    const index = TONES[cell] === color ? cell : TONES.indexOf(color);
+    const found = byId(`tone-${index}`);
+    grid.querySelector("[aria-selected]")?.removeAttribute("aria-selected");
+    byId("cursor").hidden = !found;
+    if (!found) {
+      grid.removeAttribute("aria-activedescendant");
+      return;
+    }
+    cell = index;
+    found.ariaSelected = "true";
+    grid.setAttribute("aria-activedescendant", found.id);
+    byId("cursor").style.transform = `translate(${(index % 15) * 100}%, ${Math.floor(index / 15) * 100}%)`;
+  }
+
   function renderRecents() {
-    byId("recent").hidden = !settings.recents.length;
     byId("recents").replaceChildren(...settings.recents.map(swatch));
     renderStyle();
   }
@@ -326,14 +460,15 @@ export function createToolbar(actions) {
     byId("undo").disabled = !canUndo;
     byId("redo").disabled = !canRedo;
     byId("clear").disabled = empty;
-    label(byId("snapshot"), `Snapshot · ${snapshots} this session`);
-    byId("snapshot-count").textContent = snapshots > 99 ? "99+" : snapshots;
+    // The figure stops at 99 to keep its room. The name has the exact one.
+    const snapshot = "Snapshot";
+    label(byId("snapshot"), snapshots ? `${snapshot}, ${snapshots} saved` : snapshot, snapshot);
+    byId("snapshot-count").textContent = snapshots ? (snapshots > 99 ? "99+" : snapshots) : "";
 
     const visibility = byId("visibility");
-    press(visibility, visible);
-    label(visibility, visible ? "Hide drawing on computer" : "Show drawing on computer");
+    visibility.classList.toggle("off", !visible);
+    label(visibility, visible ? "Hide ink on computer" : "Show ink on computer");
     setIcon(visibility.firstElementChild, visible ? "visibility" : "hide");
-    byId("ink-state").textContent = visible ? "Ink visible" : "Ink hidden";
 
     const zoomed = zoom > 1;
     // Resetting the zoom hides its button. If it had the focus, what takes its place gets it.
@@ -344,13 +479,17 @@ export function createToolbar(actions) {
       const next = dock.classList.contains("collapsed") ? "expand" : byId("fullscreen").disabled ? "more" : "fullscreen";
       byId(next).focus();
     }
-    byId("zoom-level").textContent = `${Math.max(Math.round(zoom * 100), 101)}%`;
+    const percent = `${Math.max(Math.round(zoom * 100), 101)}%`;
+    byId("zoom-level").textContent = percent;
+    byId("zoom").ariaLabel = `Zoom ${percent}, reset zoom`;
 
-    byId("latency").textContent = latency === null ? "" : `${latency} ms round trip`;
+    byId("latency").textContent = latency === null ? "" : `${latency} ms`;
+    byId("latency").ariaLabel = latency === null ? "" : `${latency} milliseconds round trip`;
     if (!connected) {
       closePanel();
       cancelSampling();
       notify("");
+      hideTip();
     }
   }
 
@@ -366,19 +505,22 @@ export function createToolbar(actions) {
     const button = element(`<button type="button" class="swatch"><span class="dot"></span></button>`);
     button.value = value;
     button.style.setProperty("--swatch", hex(value));
-    label(button, `Ink ${hex(value)}`);
+    button.ariaLabel = NAMES[value] ? `${NAMES[value]}, ${hex(value)}` : hex(value);
     button.addEventListener("click", () => {
-      selectColor(value);
+      // Closing first cancels a drag still going on, which would otherwise undo the choice.
       closePanel();
+      selectColor(value);
     });
     return button;
   }
 
-  byId("palette").replaceChildren(...PALETTE.map(swatch));
+  byId("palette").insertAdjacentHTML("afterbegin", LIGHTNESS.map((_, row) => `<div role="row">${TONES.slice(row * 15, row * 15 + 15)
+    .map((value, column) => `<div role="gridcell" id="tone-${row * 15 + column}" aria-label="${COLUMNS[column]}, ${row + 1} of ${LIGHTNESS.length}, ${hex(value)}" style="background: ${hex(value)}"></div>`)
+    .join("")}</div>`).join(""));
   byId("brush-list").replaceChildren(...Object.entries(BRUSHES).map(([id, { name }]) =>
     element(`<button type="button" data-tool="${id}">${svg(id)}<span><span>${name}</span>${preview(id)}</span></button>`)));
   byId("shape-list").replaceChildren(...Object.entries(SHAPES).map(([id, name]) =>
-    element(`<button type="button" data-tool="${id}" aria-label="${name}" title="${name}">${svg(id)}</button>`)));
+    element(`<button type="button" data-tool="${id}" aria-label="${name}" data-tip="${name}">${svg(id)}</button>`)));
   for (const item of document.querySelectorAll("[data-tool]")) {
     item.addEventListener("click", () => {
       selectTool(item.dataset.tool);
@@ -390,14 +532,21 @@ export function createToolbar(actions) {
     const opener = dock.querySelector(`[popovertarget="${panel.id}"]`);
     opener.setAttribute("aria-controls", panel.id);
     panel.addEventListener("beforetoggle", ({ newState }) => {
-      if (newState !== "open") return;
+      hideTip();
+      // A panel that closes under a drag cancels it.
+      if (newState !== "open") {
+        panelLeft = performance.now();
+        cancelDrag();
+        return;
+      }
+      holdBack();
       place(panel, opener);
       if (panel.id === "color-panel") byId("hex").value = hex(color);
     });
     // Opened with the keyboard, the panel takes the focus and keeps it until it closes.
     opener.addEventListener("click", ({ detail }) => {
       if (detail === 0) {
-        requestAnimationFrame(() => (panel.querySelector('[aria-pressed="true"]') ?? panel.querySelector("button")).focus());
+        requestAnimationFrame(() => (panel.querySelector('#palette, [aria-pressed="true"]') ?? panel.querySelector("button")).focus());
       }
     });
     panel.addEventListener("keydown", (event) => {
@@ -409,13 +558,19 @@ export function createToolbar(actions) {
     });
   }
 
-  /** Puts a panel under its button, as far as the dock and then the window allow. */
+  /**
+   * Puts a panel under its button, as far as the dock and then the window allow. It grows out of
+   * that button.
+   */
   function place(panel, opener) {
     const box = dock.getBoundingClientRect();
     const trigger = opener.getBoundingClientRect();
-    panel.style.setProperty("--anchor", `${trigger.left + trigger.width / 2}px`);
-    panel.style.setProperty("--from", `${box.left}px`);
-    panel.style.setProperty("--to", `${box.right}px`);
+    const width = Math.min(parseFloat(getComputedStyle(panel).getPropertyValue("--panel-width")), innerWidth - 16);
+    const anchor = trigger.left + trigger.width / 2;
+    const within = Math.max(box.left, Math.min(anchor - width / 2, box.right - width));
+    const left = Math.max(8, Math.min(within, innerWidth - width - 8));
+    panel.style.setProperty("--left", `${left}px`);
+    panel.style.setProperty("--pivot", `${anchor - left}px`);
     panel.style.setProperty("--top", `${box.bottom + 9}px`);
   }
 
@@ -436,26 +591,24 @@ export function createToolbar(actions) {
   for (const button of dock.querySelectorAll(".quick")) {
     button.addEventListener("click", () => selectColor(Number(button.value)));
   }
-  byId("undo").addEventListener("click", () => {
-    notify("");
-    actions.undo();
-  });
-  byId("redo").addEventListener("click", () => {
-    notify("");
-    actions.redo();
-  });
+  byId("undo").addEventListener("click", () => actions.undo());
+  byId("redo").addEventListener("click", () => actions.redo());
   byId("clear").addEventListener("click", () => {
     actions.clear();
-    notify("Drawing cleared · Undo to restore");
+    announce("Ink cleared");
   });
   byId("visibility").addEventListener("click", () => actions.setVisible(!state.visible));
   byId("copy").addEventListener("click", () => actions.copy());
   byId("snapshot").addEventListener("click", () => actions.snapshot());
   byId("zoom").addEventListener("click", () => actions.resetZoom());
 
+  /** The toolbar comes down into its new shape. */
+  const settle = () => animate(dock, [{ opacity: 0.7, transform: "translateY(-5px)" }, { opacity: 1, transform: "none" }], 180);
+
   for (const button of [byId("collapse"), byId("expand")]) {
     button.addEventListener("click", ({ detail }) => {
       const collapsed = dock.classList.toggle("collapsed");
+      settle();
       // The button that was pressed is gone, so the keyboard goes on from the one that undoes it.
       if (detail === 0) byId(collapsed ? "expand" : "collapse").focus();
     });
@@ -473,13 +626,14 @@ export function createToolbar(actions) {
     rows[1].append(...order(acting));
     // In a single line the groups of actions change sides with the drawing ones too.
     dock.append(...(settings.right && !twoRows.matches ? [rows[1], between, rows[0]] : [rows[0], between, rows[1]]));
-    byId("swap").lastElementChild.textContent = `Move drawing tools ${settings.right ? "left" : "right"}`;
+    byId("swap").lastElementChild.textContent = `Move tools ${settings.right ? "left" : "right"}`;
   }
   twoRows.addEventListener("change", arrange);
   byId("swap").addEventListener("click", () => {
     settings.right = !settings.right;
     save();
     arrange();
+    settle();
     closePanel();
   });
 
@@ -487,7 +641,7 @@ export function createToolbar(actions) {
 
   function renderFullscreen() {
     const on = Boolean(document.fullscreenElement);
-    const text = !document.fullscreenEnabled ? "Full screen unavailable" : on ? "Exit full screen" : "Enter full screen";
+    const text = !document.fullscreenEnabled ? "Full screen unavailable" : on ? "Exit full screen" : "Full screen";
     for (const button of [byId("fullscreen"), byId("fullscreen-row")]) {
       button.disabled = !document.fullscreenEnabled;
       setIcon(button.firstElementChild, on ? "exit" : "full");
@@ -521,33 +675,63 @@ export function createToolbar(actions) {
   }
   byId("constrain").addEventListener("click", () => change(() => (settings.constrain = !settings.constrain)));
 
-  // ---- Custom color --------------------------------------------------------
+  // ---- Color panel ---------------------------------------------------------
 
   function pick(hue, saturation, value) {
     hsv = [hue, saturation, value];
     selectColor(toColor(...hsv), true);
   }
 
-  const area = byId("area");
-  function pickAt({ clientX, clientY }) {
-    const box = area.getBoundingClientRect();
-    pick(hsv[0], clamp((clientX - box.left) / box.width), 1 - clamp((clientY - box.top) / box.height));
+  /** Where a pointer is in an element, from 0 to 1 each way. */
+  function within(element, { clientX, clientY }) {
+    const box = element.getBoundingClientRect();
+    return [clamp((clientX - box.left) / box.width), clamp((clientY - box.top) / box.height), box];
   }
-  /** The pointer that drags in the area. Any other one is ignored until it lifts. */
-  let picking = null;
-  area.addEventListener("pointerdown", (event) => {
-    if (picking !== null) return;
-    picking = event.pointerId;
-    area.setPointerCapture(picking);
-    // A drag alone doesn't take the focus, and the hex field would keep showing the old color.
-    area.focus();
-    pickAt(event);
-  });
-  area.addEventListener("pointermove", (event) => {
-    if (event.pointerId === picking) pickAt(event);
-  });
-  area.addEventListener("lostpointercapture", (event) => {
-    if (event.pointerId === picking) picking = null;
+
+  function endDrag() {
+    held = null;
+    byId("probe").hidden = true;
+  }
+
+  function cancelDrag() {
+    if (!held) return;
+    ({ tool, color, hsv } = held);
+    endDrag();
+    renderStyle();
+  }
+
+  /**
+   * Picks with `at` while a contact is down on `element`. A touch that comes meanwhile is ignored,
+   * and a pen or the mouse cancels what is held and takes over, as that may be a resting palm.
+   */
+  function draggable(element, at) {
+    element.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || (held && event.pointerType === "touch")) return;
+      cancelDrag();
+      event.preventDefault();
+      element.setPointerCapture(event.pointerId);
+      // A drag alone doesn't take the focus, and the hex field would keep showing the old color.
+      element.focus({ preventScroll: true });
+      held = { pointer: event.pointerId, element, tool, color, hsv };
+      at(event);
+    });
+    element.addEventListener("pointermove", (event) => {
+      if (held?.element === element && held.pointer === event.pointerId) at(event);
+    });
+    element.addEventListener("pointerup", (event) => {
+      if (held?.pointer === event.pointerId) endDrag();
+    });
+    for (const type of ["pointercancel", "lostpointercapture"]) {
+      element.addEventListener(type, (event) => {
+        if (held?.pointer === event.pointerId) cancelDrag();
+      });
+    }
+  }
+
+  const area = byId("area");
+  draggable(area, (event) => {
+    const [x, y] = within(area, event);
+    pick(hsv[0], x, 1 - y);
   });
   area.addEventListener("keydown", (event) => {
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
@@ -556,6 +740,36 @@ export function createToolbar(actions) {
     pick(hsv[0], clamp(hsv[1] + step[0] / 100), clamp(hsv[2] + step[1] / 100));
   });
   byId("hue").addEventListener("input", ({ target }) => pick(Number(target.value), hsv[1], hsv[2]));
+
+  const grid = byId("palette");
+  draggable(grid, (event) => {
+    const [x, y, box] = within(grid, event);
+    const [column, row] = [Math.min(Math.floor(x * 15), 14), Math.min(Math.floor(y * LIGHTNESS.length), LIGHTNESS.length - 1)];
+    cell = row * 15 + column;
+    // A large sample of the color, above the finger that covers its cell, or below it at the top.
+    const probe = byId("probe");
+    probe.hidden = false;
+    const middle = [((column + 0.5) * box.width) / 15, ((row + 0.5) * box.height) / LIGHTNESS.length];
+    const left = Math.min(Math.max(middle[0] - 33, 0), box.width - 66);
+    probe.style.transform = `translate(${Math.round(left)}px, ${Math.round(middle[1] + (middle[1] < 110 ? 42 : -108))}px)`;
+    selectColor(TONES[cell]);
+  });
+  grid.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      // Or the same key press would reach the button that gets the focus back.
+      event.preventDefault();
+      closePanel();
+      return;
+    }
+    const column = cell % 15;
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -15, ArrowDown: 15, Home: -column, End: 14 - column }[event.key];
+    if (step === undefined) return;
+    event.preventDefault();
+    // Past an edge the cursor stays where it is.
+    if (TONES[cell + step] === undefined) return;
+    cell += step;
+    selectColor(TONES[cell]);
+  });
 
   const field = byId("hex");
   const typed = () => /^#?([0-9a-f]{6})$/i.exec(field.value.trim())?.[1];
@@ -582,7 +796,8 @@ export function createToolbar(actions) {
     actions.sample((sampled) => {
       sampling = false;
       selectColor(sampled);
-      notify(`Sampled ${hex(sampled)}`);
+      notify("");
+      announce(`Sampled ${hex(sampled)}`);
     });
   });
 
@@ -600,6 +815,26 @@ export function createToolbar(actions) {
       actions.resetZoom();
     }
   });
+
+  // ---- Pen -----------------------------------------------------------------
+
+  // What `contact` took away may come back once the pen lifts.
+  for (const type of ["pointerup", "pointercancel"]) {
+    addEventListener(type, (event) => {
+      if (event.pointerType === "touch") return;
+      penDown = false;
+      document.body.classList.remove("contact");
+    }, true);
+  }
+
+  /** Gets panels, notices and hints out of the way. */
+  function dismiss() {
+    hideTip();
+    closePanel();
+    // A touch beside the picture samples nothing, so the hint stays until something does.
+    if (sampling) notify(SAMPLE_HINT, 0);
+    else notify("");
+  }
 
   arrange();
   renderFullscreen();
@@ -619,16 +854,31 @@ export function createToolbar(actions) {
     constrain: () => settings.constrain,
     update(changes) {
       if (Object.entries(changes).every(([key, value]) => state[key] === value)) return;
+      const { visible: shown, snapshots: taken, connected } = state;
       Object.assign(state, changes);
       renderState();
+      // Not for the count a tablet finds when it joins.
+      if (connected && state.snapshots > taken) {
+        animate(byId("snapshot-count"), [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], 200);
+      }
+      if (state.visible === shown) return;
+      animate(byId("visibility").firstElementChild, [{ transform: "scale(0.7)" }, { transform: "none" }], 160);
+      // Said for a moment, as the crossed eye says it from then on.
+      if (state.connected) notify(state.visible ? "" : "Ink hidden on computer", HIDDEN_MS);
     },
     notify,
-    /** Gets everything out of the way of a pen that touches the screen. */
-    dismiss() {
-      closePanel();
-      // A touch beside the picture samples nothing, so the hint stays until something does.
-      if (sampling) notify(SAMPLE_HINT, 0);
-      else notify("");
+    dismiss,
+    /**
+     * For a pen that touches the screen: what lies over the canvas is gone at once, also what was
+     * on its way out, and stays gone until the pen lifts.
+     */
+    contact() {
+      penDown = true;
+      // With nothing over the canvas, nothing is touched: any change would delay the stroke's start.
+      // A hint is already gone, as any press takes it.
+      if (!openPanel() && !byId("notice").firstChild && performance.now() - panelLeft > LEAVING_MS) return;
+      holdBack();
+      dismiss();
     },
     /** Remembers a color something was drawn with. */
     used(drawn) {
