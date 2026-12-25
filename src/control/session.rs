@@ -1,7 +1,7 @@
 //! What is shared, on the left, and on the right how to connect a tablet or, once one is
 //! connected, the controls.
 
-use rune::{El, Transition, col, el, row};
+use rune::{El, Transition, Tx, col, el, row};
 
 use super::style::{self, Weight};
 use super::{Mode, SIDE, State, connected, pair, picture_id};
@@ -77,7 +77,7 @@ fn source(state: &State, shared: &Shared, width: f32) -> El {
         .child(
             row().mt(20.0).gap(16.0).items_center().child(names).child(
                 style::button("change", "Change what is shared", "Change", None, Weight::Raised)
-                    .on_press(move |state: &mut State| state.choose(mode)),
+                    .on_press(move |state: &mut State, tx: &mut Tx| state.choose(mode, tx)),
             ),
         )
         .child(style::label(mode.privacy(), style::SMALL, style::SECONDARY).mt(17.0))

@@ -10,7 +10,7 @@ use rune::{
 };
 
 use super::style::{self, Weight};
-use super::{State, pixels};
+use super::{Page, State, pixels};
 use crate::screen;
 use crate::source::{self, Area, Rect, Source};
 
@@ -127,7 +127,7 @@ impl Picker {
     }
 
     /// Shares the selection, if there is one.
-    fn confirm(&self) {
+    fn confirm(&self, by_keys: bool) {
         let Some(selection) = self.selection else { return };
         let [x, y, width, height] = selection.map(|points| (points * self.scale).round());
         let rect = Rect { x: x as i32, y: y as i32, width: width as u32, height: height as u32 };
@@ -142,7 +142,11 @@ impl Picker {
                 let detail = format!("{} × {}", rect.width, rect.height);
                 // From another window, so no input of this one asks for the motion.
                 tx.animated();
-                state.share(source, "Region".to_owned(), detail, preview.map(pixels));
+                state.share(source, "Region".to_owned(), detail, preview.map(pixels), tx);
+                // Confirmed with a key over there, which this window doesn't know.
+                if by_keys && state.page == Page::Session {
+                    tx.focus("change", true);
+                }
             });
             app.focus();
         });
@@ -235,11 +239,11 @@ fn dragged(grab: Grab, held: Selection, delta: [f32; 2], size: [f32; 2]) -> Sele
     [x, y, width, height]
 }
 
-fn key(picker: &mut Picker, event: &KeyEvent, _: &mut Tx) -> bool {
+fn key(picker: &mut Picker, event: &KeyEvent, tx: &mut Tx) -> bool {
     let shift = event.mods.shift;
     match event.key {
         Key::Escape => picker.cancel(),
-        Key::Enter => picker.confirm(),
+        Key::Enter => picker.confirm(tx.by_keys()),
         Key::Left => picker.nudge(-1.0, 0.0, shift),
         Key::Right => picker.nudge(1.0, 0.0, shift),
         Key::Up => picker.nudge(0.0, -1.0, shift),
@@ -327,7 +331,7 @@ fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
     let top = if y + h + 71.0 < height { y + h + 10.0 } else { (y - 65.0).max(5.0) };
     let share = style::button("confirm", "Share region", "Share", None, Weight::Light)
         .help("Enter")
-        .on_press(|picker: &mut Picker| picker.confirm());
+        .on_press(|picker: &mut Picker, tx: &mut Tx| picker.confirm(tx.by_keys()));
     root.child(toolbar(top, width, [None, Some(cancel()), Some(share)]))
 }
 

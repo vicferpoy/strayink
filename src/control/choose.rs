@@ -40,9 +40,9 @@ fn tabs(state: &State) -> El {
         .focus_group_wrap(true)
         // The whole list is one stop for Tab, on the selected tab.
         .focus_group_active(state.mode.name())
-        .on_focus_group_move(|state: &mut State, to, _: &mut Tx| {
+        .on_focus_group_move(|state: &mut State, to, tx: &mut Tx| {
             if let Some(mode) = Mode::ALL.get(to.index) {
-                state.choose(*mode);
+                state.choose(*mode, tx);
             }
         })
         .children(Mode::ALL.map(|mode| tab(state, mode)));
@@ -81,9 +81,9 @@ fn tab(state: &State, mode: Mode) -> El {
         .hover_group()
         .child(style::label(mode.name(), style::TAB, color).group_color(style::paint(style::PAPER)))
         .children(stroke)
-        .on_press(move |state: &mut State| {
+        .on_press(move |state: &mut State, tx: &mut Tx| {
             if state.mode != mode {
-                state.choose(mode);
+                state.choose(mode, tx);
             }
         })
 }
@@ -230,8 +230,8 @@ fn source_card(state: &State, card: &Card, [width, height]: [f32; 2], title_gap:
                 .truncate()
                 .help_when_truncated(detail)
         }))
-        .on_press(move |state: &mut State| {
-            state.share(source, title.clone(), full_detail.clone(), preview.clone());
+        .on_press(move |state: &mut State, tx: &mut Tx| {
+            state.share(source, title.clone(), full_detail.clone(), preview.clone(), tx);
         });
     if shared { base.help("Currently shared") } else { base }
 }
@@ -275,7 +275,7 @@ fn footer(state: &State) -> Option<El> {
     let shared = state.status.area().is_some();
     let cancel = shared.then(|| {
         style::button("cancel", "Cancel changing what is shared", "Cancel", None, Weight::Raised)
-            .on_press(|state: &mut State| state.page = Page::Session)
+            .on_press(|state: &mut State, tx: &mut Tx| state.go(Page::Session, tx))
     });
     let note = style::label(note, style::SMALL, style::SECONDARY)
         .grow(1.0)
