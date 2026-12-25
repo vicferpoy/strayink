@@ -79,11 +79,13 @@ impl Picture {
             return Err(format!("the drawing is {width}x{height} and the screen {size}").into());
         }
         let drawing = reader().decode()?.into_rgba8();
-        let mut pixels = self.pixels.clone();
-        // A screen is opaque, but recorders don't promise to say so.
-        pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel[3] = u8::MAX);
-        let mut image = RgbaImage::from_raw(width, height, pixels).expect("the pixels match the size");
+        let mut image = RgbaImage::from_raw(width, height, self.pixels.clone())
+            .expect("the pixels match the size");
+        // A screen is opaque, but recorders don't promise to say so, and blending rounds down.
+        let opaque = |image: &mut RgbaImage| image.pixels_mut().for_each(|pixel| pixel[3] = u8::MAX);
+        opaque(&mut image);
         imageops::overlay(&mut image, &drawing, 0, 0);
+        opaque(&mut image);
         Ok(image)
     }
 

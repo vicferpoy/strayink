@@ -132,6 +132,8 @@ function apply(command) {
       shownOnComputer = command.visible;
       byId("hide").ariaPressed = String(!shownOnComputer);
       byId("hidden-state").hidden = shownOnComputer;
+      // A notice would cover the label and may say the opposite of it.
+      if (!shownOnComputer) notify("");
       break;
   }
   for (const id of ["undo", "clear"]) byId(id).ariaDisabled = String(!strokes.length && !current);
@@ -256,7 +258,7 @@ for (const type of ["undo", "clear"]) {
 byId("copy").addEventListener("click", () => sendDrawing(COPY));
 byId("hide").addEventListener("click", () => {
   issue({ type: "visibility", visible: !shownOnComputer });
-  notify(shownOnComputer ? "Shown on computer" : "");
+  if (shownOnComputer) notify("Shown on computer");
 });
 
 byId("fullscreen").hidden = !document.fullscreenEnabled;
