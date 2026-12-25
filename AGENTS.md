@@ -243,10 +243,12 @@ CI has two independent workflows, and each one starts only when its files change
 - **Snapshots:** on the same desktop, with 30 made-up snapshots and a simulated tablet, scripted
   clicks and keys let the line out, opened a photo, walked and closed it, and the keyboard went back
   to the app below once the line closed. Dropping and scrolling the line and opening a photo drew
-  mostly at 143 Hz, about 1.5 ms of CPU a frame and under 3 ms for 95 in 100, and nothing was drawn at
-  rest. CPU at rest, 25% to 50% of a core, was the recorder's: the screen behind kept changing, and
-  with sharing stopped it was none. 40 snapshots of 4K with little detail took about 140 MB. With the
-  line still in a window of its own, a print dragged into an Explorer folder arrived as a PNG file
+  mostly at 143 Hz, about 1 ms of CPU a frame and under 2.5 ms for 95 in 100, and nothing was drawn at
+  rest. With no device connected, so nothing recorded, rest took under 1% of a core, also with the
+  line or a photo out. With one connected it was 25% to 50%, nearly all outside the UI thread, and
+  none once sharing stopped. A photo flew back to where its print was, also after deleting and
+  undoing. 40 snapshots of 4K with little detail took about 140 MB. With the line still in a window
+  of its own, a print dragged into an Explorer folder arrived as a PNG file
   once; later scripted tries left the folder empty, with the build that had worked too, so try it by
   hand. A print dragged onto a page in Edge made the browser write a copy into `%TEMP%`, still there
   after Edge was stopped, and the page never got the drop. The toolbar button and what it erases were
