@@ -44,12 +44,15 @@ it, or updates it. It also describes parts that are not built yet.
 | `web/toolbar.js` | The toolbar and its panels: the choice of tool, color and style, remembered in the browser |
 | `web/text.js` | The panel where a text is written before it is placed |
 | `assets/logo/` | The logo and app icons. `build.rs` puts the Windows one in the `.exe` |
+| `assets/icons/` | The icons of the interface, one SVG each, for both sides. `src/icons.rs` lists them |
 | `assets/fonts/` | The font of the interface, embedded in the binary too |
 
 Rules that are easy to break:
 
 - **The logo has two drawings.** At 24 px or less use the small one (`mark-small.svg`, and the tiles made
   from it), above that `mark.svg`. See [assets/logo](assets/logo/README.md) before changing an icon.
+- **The page needs `/icons.js`**, which only the server has: it makes it from `assets/icons`. See
+  [assets/icons](assets/icons/README.md) before serving `web/` some other way.
 - **The computer owns the drawing.** Every change goes through `Canvas::apply`, which relays it to the
   other tablets under the same lock.
 - **`Ink::apply` in `src/ink.rs` and `apply` in `web/app.js` follow the same rules.** Change them

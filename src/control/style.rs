@@ -6,6 +6,8 @@ use rune::{
     TextStyle, canvas, canvas_with, el, icon, row, text,
 };
 
+pub use crate::icons::*;
+
 pub const GROUND: u32 = 0x17181a;
 pub const SURFACE: u32 = 0x222427;
 pub const HOVER: u32 = 0x333539;
@@ -56,36 +58,6 @@ pub const DETAILS_ARRIVE: Spring = Spring::new(0.2, 0.0);
 
 pub const fn fade(seconds: f32) -> Curve {
     Curve::tween(seconds, SETTLE)
-}
-
-macro_rules! icons {
-    ($($name:ident => $body:literal),* $(,)?) => {
-        $(pub static $name: Icon = Icon {
-            name: stringify!($name),
-            view: 24.0,
-            body: concat!(
-                r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">"#,
-                $body,
-                "</g>",
-            ),
-        };)*
-    };
-}
-
-icons! {
-    DISPLAY => r#"<rect x="3" y="4" width="18" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/>"#,
-    WINDOW => r#"<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M6.5 6.8h.01M9 6.8h.01"/>"#,
-    REGION => r#"<path d="M4 8V6a2 2 0 0 1 2-2h2M11 4h2M16 4h2a2 2 0 0 1 2 2v2M20 11v2M20 16v2a2 2 0 0 1-2 2h-2M13 20h-2M8 20H6a2 2 0 0 1-2-2v-2M4 13v-2"/>"#,
-    CLOSE => r#"<path d="M6 6l12 12M18 6 6 18"/>"#,
-    SNAPSHOTS => r#"<path d="M4 16l-1-11 13-1v2M8 9h13v11H8ZM9 18l4-4 3 3 2-2 3 3M17 12h.2"/>"#,
-    REFRESH => r#"<path d="M20 9a8 8 0 1 0 0 6M20 4v5h-5"/>"#,
-    CHECK => r#"<path d="M3 13l6 6L21 5"/>"#,
-    COPY => r#"<path d="M9 10q0-2 2-2h8q2 0 2 2v9q0 2-2 2h-8q-2 0-2-2ZM15 8V5q0-2-2-2H5q-2 0-2 2v8q0 2 2 2h4"/>"#,
-    ERASE => r#"<path d="M3 16Q2 15 3 14L13 4Q14 3 15 4L21 10Q22 11 21 12L13 20H7ZM7 10L16 19M13 20H22"/>"#,
-    STOP => r#"<path fill="currentColor" d="M6 4h12q2 0 2 2v12q0 2-2 2H6q-2 0-2-2V6Q4 4 6 4Z"/>"#,
-    HIDDEN => r#"<path d="m3 3 18 18M9 5q8-2 13 7l-3 4M6 7l-4 5q6 9 14 6m-7-9a4 4 0 0 0 6 6"/>"#,
-    TABLET_WAITING => r#"<path d="M2 12V7Q2 4 5 4H13M22 12V17Q22 20 19 20H11M17 4H19Q22 4 22 7V8M7 20H5Q2 20 2 17V16"/>"#,
-    TABLET_CONNECTED => r#"<rect x="2" y="4" width="20" height="16" rx="3"/><path d="M5.5 14Q10 7 11 11T18.5 9" stroke-width="2.1"/>"#,
 }
 
 pub fn glyph(symbol: &'static Icon, size: f32, color: u32) -> El {

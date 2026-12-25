@@ -15,6 +15,7 @@ use axum::routing::get;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch};
 
+use crate::icons;
 use crate::ink::{Command, Ink, Step, Stroke};
 use crate::screen::{self, Picture, Screen};
 use crate::snapshots::Snapshots;
@@ -229,6 +230,7 @@ pub async fn serve(listener: TcpListener, session: Session) -> std::io::Result<(
     let page = |content_type: &'static str, body: &'static [u8]| {
         get(move || async move { ([(CONTENT_TYPE, content_type)], body) })
     };
+    let icons_js = page("text/javascript", icons::module().leak().as_bytes());
     let router = Router::new()
         .route("/", get(|| async { Html(include_str!("../web/index.html")) }))
         .route("/style.css", page("text/css", include_bytes!("../web/style.css")))
@@ -237,6 +239,7 @@ pub async fn serve(listener: TcpListener, session: Session) -> std::io::Result<(
         .route("/png.js", page("text/javascript", include_bytes!("../web/png.js")))
         .route("/toolbar.js", page("text/javascript", include_bytes!("../web/toolbar.js")))
         .route("/text.js", page("text/javascript", include_bytes!("../web/text.js")))
+        .route("/icons.js", icons_js)
         .route("/favicon.svg", page("image/svg+xml", include_bytes!("../assets/logo/app-icon-small.svg")))
         .route("/lockup.svg", page("image/svg+xml", include_bytes!("../assets/logo/lockup-on-dark.svg")))
         .route("/museo-moderno.woff2", page("font/woff2", include_bytes!("../assets/fonts/museo-moderno.woff2")))
