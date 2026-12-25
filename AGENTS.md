@@ -212,15 +212,15 @@ CI has two independent workflows, and each one starts only when its files change
   An overlay that moves to a display with another scale can be one pixel too large, because Rune
   sizes it before it moves it.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
-- **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it
-  reached other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace
-  with a 143 Hz display. After scrolling, the app used no frames and 0.4% of one core for a minute.
-  40 snapshots of 4K with little detail took about 140 MB. A print dragged into an Explorer folder
+- **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it reached
+  other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace with a
+  143 Hz display. After scrolling, the app used no frames and 0.4% of one core for a minute. 40
+  snapshots of 4K with little detail took about 140 MB. A print dragged into an Explorer folder
   arrived as a PNG file once; later scripted tries left the folder empty, with the build that had
   worked too, so try it by hand. A print dragged onto a page in Edge made the browser write a copy
-  into `%TEMP%`, still there after Edge was stopped, and the page never got the drop. The toolbar button and what it
-  erases were checked with headless Chrome and a simulated computer. Not tried with the real tablet.
-  Copying and saving a print have not been tried on a real desktop.
+  into `%TEMP%`, still there after Edge was stopped, and the page never got the drop. The toolbar
+  button and what it erases were checked with headless Chrome and a simulated computer. Not tried
+  with the real tablet. Copying and saving a print have not been tried on a real desktop.
 - **USB:** never tried.
 
 Possible next steps, none of them started:
