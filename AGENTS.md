@@ -48,14 +48,17 @@ Rules that are easy to break:
   Nothing may cover the canvas, or it loses its low latency.
 - **What is shared is part of one display** (`source::Area`): the recorder crops to it, the overlay
   covers it and `Ink` has its size in points. Change it through `Sharing`, which keeps the three
-  together. Sharing something else clears the drawing; resizing a window keeps it.
-- **A new size reaches tablets on `/ink`** as `{"type":"screen","screen":[w,h]}`. Only the computer
-  sends it.
+  together. Sharing something else clears the drawing; resizing a window keeps it. A shared window's
+  picture goes out only while the window is where it was last seen, or it would show what is behind.
+- **A new size reaches tablets on `/ink`** as `{"type":"screen","screen":[w,h]}`, with `null` while
+  nothing is shared, as in `ready`. Only the computer sends it. The page keeps `/screen` open only while
+  something is shared.
 - **Messages on `/screen`** are four little-endian `u16`s (screen width and height, left and top of the
   change) followed by a JPEG. The tablet acknowledges each one before it gets the next.
 - **Ink must not be streamed back to the tablet.** On Windows the overlay is excluded from every
   capture, so Snipping Tool, OBS and video calls don't show the drawing either. On macOS the recorder
-  leaves out this app's windows.
+  leaves out this app's windows. The control window is excluded from captures too, as it has
+  thumbnails of everything there is to share.
 - **Screenshots never capture the screen again.** The tablet paints the strokes on a transparent canvas
   of the picture's size and sends one binary message on `/ink`: byte 0 is the action (0 is copy), the
   rest is a PNG. `Picture::with_drawing` puts it over the latest picture.
@@ -112,8 +115,8 @@ Don't add tests by default. Most changes need none.
 
 1. **Pairing** (`pairing`): a valid token connects, an invalid one is rejected with close code 4401.
 2. **Shared drawing** (`shared_drawing`): a stroke, undo, clear or visibility change reaches the other
-   tablets, and a tablet that joins or reconnects gets the current drawing. A new shared size reaches
-   them too.
+   tablets, and a tablet that joins or reconnects gets the current drawing. A new shared size, or that
+   nothing is shared, reaches them too.
 3. **Live screen** (`live_screen`): the first picture arrives whole, then only changes, each one after the
    previous acknowledgment. The pictures are simulated, so recording the real screen is not covered.
 

@@ -50,7 +50,8 @@ Open the USB address the app shows next to the QR code.
 
 The overlay hides from screen captures so the drawing isn't streamed back to the tablet that made
 it. Other capture tools (Snipping Tool, OBS, video calls) don't see the drawing either; use the copy
-button for screenshots. It adds the tablet's drawing to the picture of the screen the computer
+button for screenshots. The app's own window is left out of captures too, as it shows thumbnails of
+what there is to share. It adds the tablet's drawing to the picture of the screen the computer
 already has, so nothing changes on the computer's screen.
 
 ## Security
