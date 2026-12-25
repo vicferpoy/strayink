@@ -22,7 +22,8 @@ and how to run it. "Inkpane" is a provisional name.
 | Path | What it holds |
 |---|---|
 | `src/main.rs` | Startup: pairing token, control window, overlay, server |
-| `src/ink.rs` | Drawing model (`Command`, `Stroke`, `Ink`) and how it is painted on the overlay |
+| `src/ink.rs` | Drawing model (`Command`, `Stroke`, `Ink`) with its undo history |
+| `src/paint.rs` | What each stroke looks like, and how it is painted on the overlay |
 | `src/server.rs` | `Canvas`, the shared drawing, and the `/ink` and `/screen` WebSockets |
 | `src/screen.rs` | Screen recording, changed areas as JPEG, screenshots with the drawing for the clipboard |
 | `src/source.rs` | Displays, windows and regions: listing them and where each one is |
@@ -31,6 +32,7 @@ and how to run it. "Inkpane" is a provisional name.
 | `src/control/` | Control window: choosing what to share, pairing, settings and the region selector |
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
+| `web/ink.js` | What each stroke looks like on the tablet, and what the eraser touches |
 | `assets/logo/` | The logo and app icons. `build.rs` puts the Windows one in the `.exe` |
 
 Rules that are easy to break:
@@ -39,8 +41,13 @@ Rules that are easy to break:
   from it), above that `mark.svg`. See [assets/logo](assets/logo/README.md) before changing an icon.
 - **The computer owns the drawing.** Every change goes through `Canvas::apply`, which relays it to the
   other tablets under the same lock.
-- **`Ink::apply` in `src/ink.rs` and `apply` in `web/app.js` follow the same rules**, and both files
-  repeat the pen and shape sizes. Change them together.
+- **`Ink::apply` in `src/ink.rs` and `apply` in `web/app.js` follow the same rules.** Change them
+  together. Adding, erasing and clearing are the steps of one undo history, which every tablet gets
+  whole when it joins. Sharing something else (`Share`) drops the drawing and that history.
+- **`src/paint.rs` and `web/ink.js` draw the same thing**, with the same names in the same order, and
+  repeat the sizes, which are in points of the computer's screen. Change them together.
+- **A see-through layer never darkens where it overlaps itself.** The overlay fades a whole element;
+  the tablet fills one path, or a canvas of its own.
 - **Visibility is part of the shared drawing.** While it is off, the overlay paints none of it, the
   pointer included, and tablets keep showing everything. The outline has its own switch.
 - **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
@@ -48,11 +55,12 @@ Rules that are easy to break:
   Nothing may cover the canvas, or it loses its low latency.
 - **What is shared is part of one display** (`source::Area`): the recorder crops to it, the overlay
   covers it and `Ink` has its size in points. Change it through `Sharing`, which keeps the three
-  together. Sharing something else clears the drawing; resizing a window keeps it. A shared window's
+  together. Sharing something else drops the drawing; resizing a window keeps it. A shared window's
   picture goes out only while the window is where it was last seen and has been there for a moment
   (`SETTLE` in `src/screen.rs`), or it would show what is behind.
 - **A new size reaches tablets on `/ink`** as `{"type":"screen","screen":[w,h]}`, with `null` while
-  nothing is shared, as in `ready`. Only the computer sends it. The page keeps `/screen` open only while
+  nothing is shared, as in `ready`, and something else to share as `share`. Only the computer sends
+  them. The page keeps `/screen` open only while
   something is shared.
 - **Messages on `/screen`** are four little-endian `u16`s (screen width and height, left and top of the
   change) followed by a JPEG. The tablet acknowledges each one before it gets the next.
@@ -115,9 +123,10 @@ Don't add tests by default. Most changes need none.
 `src/flows.rs` protects these flows by connecting WebSocket clients to the real server:
 
 1. **Pairing** (`pairing`): a valid token connects, an invalid one is rejected with close code 4401.
-2. **Shared drawing** (`shared_drawing`): a stroke, undo, clear or visibility change reaches the other
-   tablets, and a tablet that joins or reconnects gets the current drawing. A new shared size, or that
-   nothing is shared, reaches them too.
+2. **Shared drawing** (`shared_drawing`): a stroke, erase, undo, redo, clear or visibility change
+   reaches the other tablets, and a tablet that joins or reconnects gets the current drawing and its
+   history. A new shared size, or that nothing is shared, reaches them too, and undo after sharing
+   something else brings nothing back.
 3. **Live screen** (`live_screen`): the first picture arrives whole, then only changes, each one after the
    previous acknowledgment. The pictures are simulated, so recording the real screen is not covered.
 
@@ -152,7 +161,8 @@ CI has two independent workflows, and each one starts only when its files change
 
 - **Windows:** works. The first version was tried on the real tablet over Wi-Fi, with round trips below
   100 ms. The current one adds the live screen, shapes and the shared drawing. It passed checks with
-  simulated tablets and was run once by the owner, without detailed feedback yet.
+  simulated tablets and was run once by the owner, without detailed feedback yet. The new brushes,
+  shapes, eraser and redo have no buttons yet, and have only been checked headless.
 - **Choosing what to share:** on a Windows desktop with two displays (125% and 100%), the overlay and
   the recorded picture matched the chosen area, and a shared window was followed as it moved, changed
   size and was minimized. The region selector covered both displays and worked with the keyboard.
