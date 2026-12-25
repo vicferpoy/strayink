@@ -46,8 +46,12 @@ Rules that are easy to break:
   whole when it joins. Sharing something else (`Share`) drops the drawing and that history.
 - **`src/paint.rs` and `web/ink.js` draw the same thing**, with the same names in the same order, and
   repeat the sizes, which are in points of the computer's screen. Change them together.
-- **A see-through layer never darkens where it overlaps itself.** The overlay fades a whole element;
-  the tablet fills one path, or a canvas of its own.
+- **A see-through layer never darkens where it overlaps itself.** The overlay fades a whole element,
+  the one around the canvas and as small as the stroke; the tablet fills one path, or a canvas of its
+  own.
+- **The tablet repaints boxes, not whole frames.** `bounds` and `changed` in `web/ink.js` say what a
+  stroke, or its new samples, can touch. A new tool or a wider part has to stay inside them, or stale
+  ink stays on the canvas.
 - **Visibility is part of the shared drawing.** While it is off, the overlay paints none of it, the
   pointer included, and tablets keep showing everything. The outline has its own switch.
 - **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
