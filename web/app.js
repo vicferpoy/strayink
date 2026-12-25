@@ -19,8 +19,9 @@ const WHEEL_SETTLE_MS = 150;
 /** Holding the end of a shape still this long, this far from where it started, constrains it. */
 const HOLD_MS = 350;
 const HOLD_ARM_PX = 12;
-/** How far the pen may tremble while it holds, and how far it moves to leave the constraint. */
-const HOLD_SLACK_PX = 4;
+/** How far the pen may tremble and still count as resting. */
+const TREMBLE_PX = 4;
+/** How far a held pen moves to leave the constraint. */
 const HOLD_RELEASE_PX = 9;
 /** The shapes that become a square or a circle, and those that turn in steps of 45°. */
 const EVEN_SHAPES = ["rectangle", "rounded", "ellipse"];
@@ -450,14 +451,25 @@ function colorAt([x, y]) {
   return (red << 16) | (green << 8) | blue;
 }
 
-/** Removes the frontmost stroke the pen crossed on its way to `to`. */
-function erase(to) {
-  const from = pen.at;
+/** The strokes the pen touches between two samples, from bottom to top. */
+const crossed = (from, to) => shown().filter((stroke) => hits(stroke, from, to, screen));
+
+/** Hides the strokes under the eraser, which the computer removes when the pen lifts. */
+function erase(touched) {
+  for (const stroke of touched) {
+    pen.erased.add(stroke.id);
+    redraw(bounds(stroke, screen));
+  }
+}
+
+/** Erases all it crosses on the way to `event`, once the pen has moved from where it came down. */
+function sweep(event) {
+  const [x, y] = pen.contact;
+  pen.swept ||= Math.hypot(event.clientX - x, event.clientY - y) > TREMBLE_PX;
+  if (!pen.swept) return;
+  const to = toSample(event);
+  erase(crossed(pen.at, to));
   pen.at = to;
-  const hit = shown().findLast((stroke) => hits(stroke, from, to, screen));
-  if (!hit) return;
-  pen.erased.add(hit.id);
-  redraw(bounds(hit, screen));
 }
 
 /** The end of the shape from `a` to `b` as a square, a circle or at a multiple of 45°. */
@@ -493,7 +505,7 @@ function drag({ clientX, clientY }, sample) {
   const from = ([x, y]) => Math.hypot(clientX - x, clientY - y);
   if (CONSTRAINABLE.includes(current.tool) && !toolbar.constrain()) {
     const moved = pen.anchor ? from(pen.anchor) : Infinity;
-    if (moved > (pen.snapped ? HOLD_RELEASE_PX : HOLD_SLACK_PX) || (!pen.timer && !pen.snapped)) {
+    if (moved > (pen.snapped ? HOLD_RELEASE_PX : TREMBLE_PX) || (!pen.timer && !pen.snapped)) {
       clearTimeout(pen.timer);
       pen.anchor = [clientX, clientY];
       pen.snapped = false;
@@ -525,8 +537,9 @@ canvas.addEventListener("pointerdown", (event) => {
   canvas.setPointerCapture(event.pointerId);
   const style = toolbar.style();
   if (style.tool === "eraser") {
-    pen = { pointer: event.pointerId, erased: new Set(), at: sample };
-    erase(sample);
+    pen = { pointer: event.pointerId, erased: new Set(), at: sample, contact: [event.clientX, event.clientY], swept: false };
+    // A tap takes only the stroke in front of those under it.
+    erase(crossed(sample, sample).slice(-1));
     return;
   }
   const id = Math.floor(Math.random() * 2 ** 53);
@@ -547,7 +560,7 @@ canvas.addEventListener(moveEvent, (event) => {
     else drag(event, toSample(events.at(-1)));
     return;
   }
-  if (pen?.erased) events.map(toSample).forEach(erase);
+  if (pen?.erased) events.forEach(sweep);
   send({ type: "hover", at: isOnScreen(event) ? toSample(event).slice(0, 2) : null });
 });
 
