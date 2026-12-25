@@ -17,6 +17,7 @@ use xcap::image;
 use super::rope::{self, CORD_END, KNOTS, Rope};
 use super::viewer::{Plane, Pose, Scene};
 use super::{Snapshot, Snapshots, art, line, theme};
+use crate::control::style;
 use crate::screen;
 
 /// What a snapshot's buttons do with it.
@@ -382,12 +383,12 @@ impl Clothesline {
     pub fn face(&self, id: u64, action: Action) -> (&'static Icon, &'static str) {
         let worked = self.done.filter(|done| (done.0, done.1) == (id, action)).map(|done| done.2);
         match (action, worked) {
-            (Action::Copy, None) => (&art::COPY, "Copy"),
-            (Action::Save, None) => (&art::SAVE, "Save as…"),
-            (Action::Copy, Some(true)) => (&art::CHECK, "Copied"),
-            (Action::Save, Some(true)) => (&art::CHECK, "Saved"),
-            (Action::Copy, Some(false)) => (&art::ALERT, "Couldn’t copy. Try Save as…"),
-            (Action::Save, Some(false)) => (&art::ALERT, "Couldn’t save. Try again."),
+            (Action::Copy, None) => (&style::COPY, "Copy"),
+            (Action::Save, None) => (&style::SAVE, "Save as…"),
+            (Action::Copy, Some(true)) => (&style::CHECK, "Copied"),
+            (Action::Save, Some(true)) => (&style::CHECK, "Saved"),
+            (Action::Copy, Some(false)) => (&style::ALERT, "Couldn’t copy. Try Save as…"),
+            (Action::Save, Some(false)) => (&style::ALERT, "Couldn’t save. Try again."),
         }
     }
 

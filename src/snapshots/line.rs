@@ -106,17 +106,17 @@ fn header<S: Embeds>(line: &Clothesline) -> El {
             .then(|| word("latest", format!("{} new", line.arrived), false).on_press(act::<S>(Clothesline::latest)));
         let undo = (line.removed > 0).then(|| {
             let name = if line.removed == 1 { "Undo delete" } else { "Undo clear all" };
-            button("undo", name, &art::UNDO).on_press(act::<S>(Clothesline::undo))
+            button("undo", name, &style::UNDO).on_press(act::<S>(Clothesline::undo))
         });
         let clear = (!line.shots.is_empty())
-            .then(|| button("clear-all", "Clear all snapshots", &art::TRASH).on_press(act::<S>(|line| line.ask(true))));
+            .then(|| button("clear-all", "Clear all snapshots", &style::TRASH).on_press(act::<S>(|line| line.ask(true))));
         row()
             .gap(4.0)
             .items_center()
             .children(newest)
             .children(undo)
             .children(clear)
-            .child(button("close-line", "Close snapshots", &art::CLOSE).on_press(|state: &mut S| state.line().close()))
+            .child(button("close-line", "Close snapshots", &style::CLOSE).on_press(|state: &mut S| state.line().close()))
     };
     row()
         .key("header")

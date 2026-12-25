@@ -92,6 +92,12 @@ icons! {
     GRIP => r#"<path stroke-width="3" d="M9 6v.4M9 12v.4M9 18v.4M15 6v.4M15 12v.4M15 18v.4"/>"#,
     AWAY => r#"<path stroke-width="2.2" d="M5 12h14"/>"#,
     CHEVRON => r#"<path d="M5 9l7 7 7-7"/>"#,
+    LEFT => r#"<path d="M15 5l-7 7 7 7"/>"#,
+    RIGHT => r#"<path d="M9 5l7 7-7 7"/>"#,
+    SAVE => r#"<path d="M12 3v12m-5-5l5 5 5-5M4 15v5h16v-5"/>"#,
+    TRASH => r#"<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>"#,
+    UNDO => r#"<path d="M8 4L3 9l5 5M3 9h12a5 5 0 0 1 0 10h-4"/>"#,
+    ALERT => r#"<path d="M12 4l9 16H3zM12 10v4M12 17.2v.1"/>"#,
 }
 
 pub fn glyph(symbol: &'static Icon, size: f32, color: u32) -> El {

@@ -561,7 +561,7 @@ fn menu_bar(viewer: &Viewer, scene: &Scene) -> El {
         })
     };
     let undo = (scene.removed > 0).then(|| {
-        button("viewer-undo", "Undo delete", &art::UNDO, false).on_press(|viewer: &mut Viewer| viewer.undo())
+        button("viewer-undo", "Undo delete", &style::UNDO, false).on_press(|viewer: &mut Viewer| viewer.undo())
     });
     let surface = row()
         .key("menu")
@@ -574,16 +574,16 @@ fn menu_bar(viewer: &Viewer, scene: &Scene) -> El {
         .hit()
         // Its blank parts are not the backdrop.
         .on_press(|_: &mut Viewer| {})
-        .child(step("previous", "Previous snapshot", &art::LEFT, scene.current > 0, -1))
+        .child(step("previous", "Previous snapshot", &style::LEFT, scene.current > 0, -1))
         .child(position)
-        .child(step("next", "Next snapshot", &art::RIGHT, number < total, 1))
+        .child(step("next", "Next snapshot", &style::RIGHT, number < total, 1))
         .child(separator())
         .child(zoom)
         .child(action(Action::Copy))
         .child(action(Action::Save))
-        .child(button("delete", "Delete snapshot", &art::TRASH, false).on_press(|viewer: &mut Viewer| viewer.delete()))
+        .child(button("delete", "Delete snapshot", &style::TRASH, false).on_press(|viewer: &mut Viewer| viewer.delete()))
         .children(undo)
         .child(separator())
-        .child(button("close-viewer", "Close viewer", &art::CLOSE, false).on_press(|viewer: &mut Viewer| viewer.leave()));
+        .child(button("close-viewer", "Close viewer", &style::CLOSE, false).on_press(|viewer: &mut Viewer| viewer.leave()));
     art::lifted(surface, theme::MENU_SHADOW)
 }
