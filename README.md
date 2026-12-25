@@ -1,4 +1,9 @@
-# Inkpane
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/lockup-on-dark.svg">
+    <img src="assets/logo/lockup-on-light.svg" alt="Inkpane" width="283" height="72">
+  </picture>
+</h1>
 
 Draw on top of any computer screen from a tablet with a stylus. The computer shows a transparent
 overlay that lets every click through; the tablet only needs a browser, where it shows the

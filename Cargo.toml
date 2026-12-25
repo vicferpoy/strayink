@@ -17,5 +17,9 @@ serde_json = "1"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 xcap = "0.11"
 
+# A build script's `cfg` is the system it runs on.
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 [dev-dependencies]
 tungstenite = "0.29"

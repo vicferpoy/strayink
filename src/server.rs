@@ -155,6 +155,7 @@ pub async fn serve(listener: TcpListener, session: Session) -> std::io::Result<(
         .route("/", get(|| async { Html(include_str!("../web/index.html")) }))
         .route("/style.css", page("text/css", include_str!("../web/style.css")))
         .route("/app.js", page("text/javascript", include_str!("../web/app.js")))
+        .route("/favicon.svg", page("image/svg+xml", include_str!("../assets/logo/app-icon-small.svg")))
         .route("/ink", get(|socket, state| upgrade(socket, state, serve_ink)))
         .route("/screen", get(|socket, state| upgrade(socket, state, serve_screen)))
         .with_state(session);

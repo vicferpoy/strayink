@@ -8,6 +8,7 @@ on:
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
+      - build.rs
       - .github/workflows/check.yml
   pull_request:
     paths: *compiled

@@ -28,9 +28,12 @@ and how to run it. "Inkpane" is a provisional name.
 | `src/control.rs` | Control window: QR code, connection status, "Clear drawing" |
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
+| `assets/logo/` | The logo and app icons. `build.rs` puts the Windows one in the `.exe` |
 
 Rules that are easy to break:
 
+- **The logo has two drawings.** At 24 px or less use the small one (`mark-small.svg`, and the tiles made
+  from it), above that `mark.svg`. See [assets/logo](assets/logo/README.md) before changing an icon.
 - **The computer owns the drawing.** Every change goes through `Canvas::apply`, which relays it to the
   other tablets under the same lock.
 - **`Ink::apply` in `src/ink.rs` and `apply` in `web/app.js` follow the same rules**, and both files
@@ -113,8 +116,8 @@ default), including uncommitted ones.
 
 CI has two independent workflows, and each one starts only when its files change:
 
-- **Check** (`check.yml`): any change in `src/` or the dependencies. It only runs `cargo check` for Windows
-  and macOS, from Linux.
+- **Check** (`check.yml`): any change in `src/`, `build.rs` or the dependencies. It only runs `cargo check`
+  for Windows and macOS, from Linux.
 - **Test** (`test.yml`): files with tests. It runs the script above on Windows.
 
 - Don't run the whole suite "just in case", and don't repeat tests that passed if the code hasn't changed.

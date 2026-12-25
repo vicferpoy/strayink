@@ -11,6 +11,7 @@ on:
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
+      - build.rs
       - scripts/test-changed.sh
       - .github/workflows/test.yml
   pull_request:

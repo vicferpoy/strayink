@@ -46,6 +46,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let server = tokio::runtime::Runtime::new()?;
     let runtime = server.handle().clone();
+    // The icon `build.rs` puts in the executable. On macOS there is no bundle to carry one.
+    #[cfg(windows)]
+    rune::set_app_icon_resource(1);
+    #[cfg(target_os = "macos")]
+    rune::set_app_icon(include_bytes!("../assets/logo/icon-dock.png").as_slice())?;
     rune::run_windows(move |displays| {
         let display = displays.iter().find(|display| display.primary).unwrap_or(&displays[0]);
         let size = [display.size.0, display.size.1].map(|side| side as f32 / display.scale as f32);
