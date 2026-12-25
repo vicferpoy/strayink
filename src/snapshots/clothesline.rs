@@ -133,6 +133,8 @@ pub struct Clothesline {
     pub prints: HashMap<u64, Print>,
     /// The picture the viewer shows, once it is decoded.
     pub full: Option<(u64, Pixels)>,
+    /// Set while a picture is being decoded: one at a time, however fast the viewer is stepped.
+    decoding: bool,
     /// What was just done with a snapshot and whether it worked, shown on its button for a moment.
     done: Option<(u64, Action, bool)>,
     dones: u64,
@@ -168,6 +170,7 @@ impl Clothesline {
             room: 1280.0,
             prints: HashMap::new(),
             full: None,
+            decoding: false,
             done: None,
             dones: 0,
             before_removal: 0,
@@ -525,13 +528,23 @@ impl Clothesline {
             return;
         }
         self.full = None;
+        if self.decoding {
+            return;
+        }
+        self.decoding = true;
         let host = self.host.clone();
         std::thread::spawn(move || {
-            let Ok(picture) = image::load_from_memory(&shot.png) else { return };
-            let picture = pixels(picture.into_rgba8());
+            let picture = image::load_from_memory(&shot.png).ok().map(|picture| pixels(picture.into_rgba8()));
             host.post(move |line| {
-                if line.viewing && line.selected == shot.id {
-                    line.full = Some((shot.id, picture));
+                line.decoding = false;
+                if !line.viewing {
+                    return;
+                }
+                if line.selected == shot.id {
+                    line.full = picture.map(|picture| (shot.id, picture));
+                } else {
+                    // It moved on meanwhile.
+                    line.open_picture();
                 }
             });
         });
