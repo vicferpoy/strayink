@@ -118,9 +118,11 @@ function setIcon(element, name) {
 
 /** A short wave drawn the way each brush draws. */
 function preview(tool) {
+  // The nib of calligraphy shows where a stroke turns, so it gets twice as many turns.
+  const waves = tool === "calligraphy" ? 2 : 1;
   const wave = Array.from({ length: 33 }, (_, n) => {
     const t = n / 32;
-    return [6 + 88 * t, 13 - 6.5 * Math.sin(2 * Math.PI * t), t];
+    return [6 + 88 * t, 13 - 6.5 * Math.sin(2 * Math.PI * waves * t), t];
   });
   const path = (points) => `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}`;
   const line = (width, extra = "") => `<path d="${path(wave)}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`;
