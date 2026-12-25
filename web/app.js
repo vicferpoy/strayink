@@ -8,6 +8,7 @@ const RETRY_MS = 1000;
 const INVALID_TOKEN = 4401;
 /** First byte of a binary message on /ink, as in src/server.rs. */
 const COPY = 0;
+const SNAPSHOT = 1;
 const MAX_ZOOM = 8;
 /** Pinches that end closer than this to the whole screen show the whole screen. */
 const SNAP_ZOOM = 1.05;
@@ -70,6 +71,10 @@ let latency = null;
 /** What the pen that is down is doing: drawing a stroke or erasing. */
 let pen = null;
 let previewRequest = 0;
+/** How many snapshots the computer has taken since it started. */
+let snapshots = 0;
+/** Whether a snapshot awaits its answer. */
+let taking = false;
 
 /** How far the screen is zoomed in, and the point of it at the middle of the canvas, 0..1. */
 let view = { scale: 1, x: 0.5, y: 0.5 };
@@ -448,12 +453,32 @@ function issue(command) {
 
 /** Sends the computer the drawing as a picture of the screen's size, to put on top of the screen. */
 async function sendDrawing(action) {
+  const connection = socket;
   const { width, height } = background.canvas;
   const drawing = new OffscreenCanvas(width, height).getContext("2d");
   const whole = { left: 0, top: 0, width, height, screen };
   for (const stroke of current ? [...shown(), current] : shown()) paint(drawing, stroke, whole);
   const png = await drawing.canvas.convertToBlob();
-  socket?.send(new Blob([Uint8Array.of(action), png]));
+  // A later connection would take the answer for that of a later snapshot.
+  if (socket === connection) socket?.send(new Blob([Uint8Array.of(action), png]));
+}
+
+/** Has the computer keep the drawing over its screen. */
+async function takeSnapshot() {
+  if (taking) return;
+  taking = true;
+  try {
+    await sendDrawing(SNAPSHOT);
+  } catch {
+    snapshotTaken(false);
+  }
+}
+
+/** The computer kept the snapshot that was awaited, or it did not. */
+function snapshotTaken(saved) {
+  if (!taking) return;
+  taking = false;
+  toolbar.notify(saved ? "Snapshot saved" : "Couldn't save. Try again.");
 }
 
 // ---- Pen input -------------------------------------------------------------
@@ -741,6 +766,7 @@ const actions = {
   clear: () => issue({ type: "clear" }),
   setVisible: (visible) => issue({ type: "visibility", visible }),
   copy: () => sendDrawing(COPY),
+  snapshot: takeSnapshot,
   // Moving the view under the pen would break its stroke.
   resetZoom: () => {
     if (!pen) showAll();
@@ -762,6 +788,7 @@ function refresh() {
     // Nor is there anything to act on while nothing is shared.
     connected: document.body.dataset.state === "ready",
     latency,
+    snapshots,
   });
 }
 
@@ -828,6 +855,9 @@ function connect() {
       setState("connecting", "Reconnecting…", "Check that Inkpane is open on your computer.");
       setTimeout(connect, RETRY_MS);
     }
+    // After the state changed, which takes the notices away. The computer may have kept it.
+    if (taking) toolbar.notify("Connection lost");
+    taking = false;
   }
 
   const roundTrips = [];
@@ -848,6 +878,7 @@ function connect() {
         ({ strokes, undo, redo } = message);
         current = null;
         dropPen();
+        snapshots = message.snapshots;
         apply({ type: "visibility", visible: message.visible });
         share({ type: "screen", screen: message.screen });
         // Frequent pings also keep the tablet's Wi-Fi radio out of power saving.
@@ -865,6 +896,11 @@ function connect() {
       }
       case "copied":
         toolbar.notify(message.ok ? "Copied to computer" : "Couldn't copy");
+        break;
+      case "snapshot":
+        snapshots = message.count;
+        snapshotTaken(message.saved);
+        refresh();
         break;
       case "clear":
         // The computer may have received the start of this stroke after it cleared.

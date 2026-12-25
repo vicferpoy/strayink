@@ -77,6 +77,7 @@ icons! {
     WINDOW => r#"<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M6.5 6.8h.01M9 6.8h.01"/>"#,
     REGION => r#"<path d="M4 8V6a2 2 0 0 1 2-2h2M11 4h2M16 4h2a2 2 0 0 1 2 2v2M20 11v2M20 16v2a2 2 0 0 1-2 2h-2M13 20h-2M8 20H6a2 2 0 0 1-2-2v-2M4 13v-2"/>"#,
     CLOSE => r#"<path d="M6 6l12 12M18 6 6 18"/>"#,
+    SNAPSHOTS => r#"<path d="M4 16l-1-11 13-1v2M8 9h13v11H8ZM9 18l4-4 3 3 2-2 3 3M17 12h.2"/>"#,
     REFRESH => r#"<path d="M20 9a8 8 0 1 0 0 6M20 4v5h-5"/>"#,
     CHECK => r#"<path d="M3 13l6 6L21 5"/>"#,
     COPY => r#"<path d="M9 10q0-2 2-2h8q2 0 2 2v9q0 2-2 2h-8q-2 0-2-2ZM15 8V5q0-2-2-2H5q-2 0-2 2v8q0 2 2 2h4"/>"#,

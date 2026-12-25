@@ -1,4 +1,4 @@
-//! Streams what is shared to the tablets and copies annotated screenshots.
+//! Streams what is shared to the tablets and puts their drawings on pictures of it.
 
 use std::error::Error;
 use std::io::Cursor;
@@ -14,7 +14,8 @@ use xcap::image::{ImageFormat, ImageReader, RgbaImage, imageops};
 use xcap::{Monitor, VideoRecorderOptions};
 
 use crate::sharing::Status;
-use crate::source::Rect;
+use crate::snapshots::Kind;
+use crate::source::{Rect, Source};
 
 const MAX_FPS: u32 = 15;
 const JPEG_QUALITY: u8 = 80;
@@ -201,6 +202,7 @@ impl Cropper<'_> {
 #[derive(Clone)]
 pub struct Screen {
     pictures: watch::Receiver<Option<Arc<Picture>>>,
+    status: watch::Receiver<Status>,
 }
 
 impl Screen {
@@ -211,6 +213,7 @@ impl Screen {
         mut status: watch::Receiver<Status>,
     ) -> Self {
         let (publisher, pictures) = watch::channel(None);
+        let screen = Self { pictures, status: status.clone() };
         std::thread::spawn(move || {
             let mut waiting = tablets.clone();
             while runtime.block_on(waiting.wait_for(|count| *count > 0)).is_ok() {
@@ -226,13 +229,13 @@ impl Screen {
                 }
             }
         });
-        Self { pictures }
+        screen
     }
 
     /// A screen that shows `pictures` instead of recording.
     #[cfg(test)]
     pub fn showing(pictures: watch::Receiver<Option<Arc<Picture>>>) -> Self {
-        Self { pictures }
+        Self { pictures, status: watch::channel(Status::Idle).1 }
     }
 
     /// The latest picture of the screen.
@@ -240,15 +243,30 @@ impl Screen {
         self.pictures.clone()
     }
 
-    /// Puts a screenshot on the computer's clipboard: the latest picture with `drawing`, a PNG
-    /// painted by a tablet, on top.
-    pub fn copy(&self, drawing: &[u8]) -> Result<()> {
-        let picture = self.pictures.borrow().clone().ok_or("there is no picture of the screen yet")?;
-        let image = picture.with_drawing(drawing)?;
-        let (width, height) = (picture.width, picture.height);
-        let image = arboard::ImageData { width, height, bytes: image.into_raw().into() };
-        Ok(arboard::Clipboard::new()?.set_image(image)?)
+    /// What the pictures are of.
+    pub fn kind(&self) -> Kind {
+        match &*self.status.borrow() {
+            Status::Sharing(shared) => match shared.source {
+                Source::Display(_) => Kind::Screen,
+                Source::Window(_) => Kind::Window,
+                Source::Region(..) => Kind::Region,
+            },
+            Status::Idle | Status::Lost(_) => Kind::Screen,
+        }
     }
+
+    /// The latest picture with `drawing`, a PNG painted by a tablet, on top.
+    pub fn annotated(&self, drawing: &[u8]) -> Result<RgbaImage> {
+        let picture = self.pictures.borrow().clone().ok_or("there is no picture of the screen yet")?;
+        picture.with_drawing(drawing)
+    }
+}
+
+/// Puts a picture on the computer's clipboard.
+pub fn copy_image(image: RgbaImage) -> Result<()> {
+    let (width, height) = (image.width() as usize, image.height() as usize);
+    let image = arboard::ImageData { width, height, bytes: image.into_raw().into() };
+    Ok(arboard::Clipboard::new()?.set_image(image)?)
 }
 
 /// Publishes what is shared every time it changes, until the last tablet leaves or sharing moves

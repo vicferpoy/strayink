@@ -35,6 +35,7 @@ it, or updates it. It also describes parts that are not built yet.
 | `src/source.rs` | Displays, windows and regions: listing them and where each one is |
 | `src/sharing.rs` | `Sharing`, what is shared now: places the overlay, follows a shared window |
 | `src/outline.rs` | The frame on the computer that shows what is shared |
+| `src/snapshots/` | Snapshots from tablets (`store.rs`) and the clothesline that shows them: its state and actions (`clothesline.rs`), views (`line.rs`, `viewer.rs`, `art.rs`), where the prints hang (`layout.rs`), how the row runs (`scroll.rs`), every color, size and spring (`theme.rs`), and the overlay around it (`overlay.rs`) |
 | `src/control/` | Control window: choosing what to share, the shared source with its pairing code or controls, and the region selector. Its tokens and shared pieces are in `style.rs` |
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
@@ -85,9 +86,25 @@ Rules that are easy to break:
   capture, so Snipping Tool, OBS and video calls don't show the drawing either. On macOS the recorder
   leaves out this app's windows. The control window is excluded from captures too, as it has
   thumbnails of everything there is to share.
+- **Known limit: two snapshot pictures do show in captures.** The save dialog, and the picture under the
+  pointer while a print is dragged out, are windows of the system, and Rune offers no way to leave them
+  out.
 - **Screenshots never capture the screen again.** The tablet paints the strokes on a transparent canvas
-  of the picture's size and sends one binary message on `/ink`: byte 0 is the action (0 is copy), the
-  rest is a PNG. `Picture::with_drawing` puts it over the latest picture.
+  of the picture's size and sends one binary message on `/ink`: byte 0 is the action (0 is copy, 1 is
+  snapshot), the rest is a PNG. `Picture::with_drawing` puts it over the latest picture.
+- **Copy and Snapshot never change the drawing.** People take several while they draw, and clear it
+  themselves.
+- **The clothesline is a piece that another view embeds.** `Clothesline` holds its state and needs
+  only a `Host` to post changes and to close. Keep the viewer and what can be done with a snapshot
+  in it, and everything about where it shows in `overlay.rs`, which a bar on the computer will
+  replace. Open and close it with `LineOverlay::set_open` or `toggle`.
+- **The view is bound to where a print is** (`Print`, set in `Clothesline::load`), so that what moves
+  the prints can change without touching the view, and moving them doesn't build it again. Call `load`
+  after anything that changes which prints exist or where they are.
+- **The clothesline must not cost a click or a frame.** Its overlay is hidden while the line is away,
+  takes input only where the line is, and draws nothing once still.
+- **Overlay changes made from outside its window need `Tx::animated`**, or Rune applies them without
+  motion. `LineOverlay::update` does it.
 - **Record only while a tablet is connected and something is shared.** With no tablet the app should
   use no CPU, except to follow a shared window, so that the outline stays on it.
 - **Over Wi-Fi the page is not a secure context**, so `pointerrawupdate` and the wake lock are missing
@@ -146,6 +163,10 @@ Don't add tests by default. Most changes need none.
    something else brings nothing back.
 3. **Live screen** (`live_screen`): the first picture arrives whole, then only changes, each one after the
    previous acknowledgment. The pictures are simulated, so recording the real screen is not covered.
+4. **Snapshots** (`snapshots`): a snapshot is stored with the drawing over the picture, answered and
+   counted for the tablets that join, and a drawing of another size is refused.
+
+`src/snapshots/scroll.rs` has a unit test: the row always comes to rest within its ends.
 
 The tablet page has no automated tests. Try it in Chrome.
 
@@ -189,6 +210,15 @@ CI has two independent workflows, and each one starts only when its files change
   An overlay that moves to a display with another scale can be one pixel too large, because Rune
   sizes it before it moves it.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
+- **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it reached
+  other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace with a
+  143 Hz display. After scrolling, the app used no frames and 0.4% of one core for a minute. 40
+  snapshots of 4K with little detail took about 140 MB. A print dragged into an Explorer folder
+  arrived as a PNG file once; later scripted tries left the folder empty, with the build that had
+  worked too, so try it by hand. A print dragged onto a page in Edge made the browser write a copy
+  into `%TEMP%`, still there after Edge was stopped, and the page never got the drop. The toolbar
+  button was checked with headless Chrome and a simulated computer. Not tried
+  with the real tablet. Copying and saving a print have not been tried on a real desktop.
 - **USB:** never tried.
 
 Possible next steps, none of them started:

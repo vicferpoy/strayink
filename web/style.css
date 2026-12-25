@@ -176,7 +176,22 @@ svg.caret { width: 12px; height: 12px; stroke-width: 2.5; }
 #visibility[aria-pressed="false"]:focus-visible { outline-color: #542a00; }
 
 #dock #copy { inline-size: 86px; }
-#copy svg { width: 19px; height: 19px; }
+#dock #snapshot { inline-size: 142px; border: 1px solid #6c7076; background-color: #303438; }
+#copy svg, #snapshot svg { width: 19px; height: 19px; }
+#snapshot-count {
+  display: grid;
+  place-items: center;
+  min-width: 23px;
+  height: 23px;
+  padding: 0 3px;
+  border-radius: 6px;
+  background: #1a1d20;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) and (pointer: fine) {
+  #dock #snapshot:hover { background-color: #41464b; }
+}
 
 #dock #zoom {
   flex-direction: column;
@@ -241,6 +256,7 @@ svg.caret { width: 12px; height: 12px; stroke-width: 2.5; }
   #dock #current-color { inline-size: 48px; }
   #dock #visibility { inline-size: 116px; gap: 6px; }
   #dock #copy { inline-size: 76px; gap: 5px; }
+  #dock #snapshot { inline-size: 132px; gap: 5px; }
 }
 
 @media (981px <= width <= 1100px) and (orientation: landscape) {
@@ -269,6 +285,9 @@ svg.caret { width: 12px; height: 12px; stroke-width: 2.5; }
   .sep { margin-inline: 2px; }
   #dock .selector { inline-size: 48px; }
   #dock .quick:nth-of-type(4) { display: none; }
+  #dock #visibility { inline-size: 110px; }
+  #dock #copy { inline-size: 74px; gap: 5px; }
+  #dock #snapshot { inline-size: 130px; gap: 5px; }
 }
 
 @media (width < 460px) {

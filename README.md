@@ -28,6 +28,9 @@ computer's screen live to draw on.
   The outline has its own switch.
 - While a tablet is connected, the app's window can also hide the drawing, clear it and stop sharing.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
+- The snapshot button keeps such a screenshot on the computer. Neither button changes the drawing, so
+  several can show it step by step. Snapshots hang on a clothesline at the top of the main display,
+  which the Snapshots button at the top of the app's window opens and closes.
 
 Early prototype: it has only been run on Windows.
 
@@ -53,6 +56,15 @@ adb reverse tcp:7420 tcp:7420
 ```
 
 Under **Over USB**, the app shows this command and the address to open on the tablet.
+
+## Snapshots
+
+The line runs from the oldest snapshot to the newest. Run it with the wheel, a trackpad, or by
+dragging the bare cord. Each print can be copied, saved, dragged into another app, or opened full
+size. With the keyboard: arrows, `Home` and `End` move along it, `Enter` opens, `Delete` removes,
+`Ctrl+Z` brings back the last removal, `Ctrl+C` copies, `Ctrl+S` saves and `Esc` closes.
+
+Snapshots are kept in memory only: quitting the app loses whatever was not copied or saved.
 
 ## Screenshots and screen sharing on Windows
 

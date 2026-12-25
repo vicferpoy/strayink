@@ -5,7 +5,7 @@ mod connected;
 mod pair;
 mod picker;
 mod session;
-mod style;
+pub(crate) mod style;
 
 use std::time::Duration;
 
@@ -18,6 +18,7 @@ use xcap::image::RgbaImage;
 
 use crate::server::Canvas;
 use crate::sharing::{Sharing, Status};
+use crate::snapshots::LineOverlay;
 use crate::source::{self, Choice, Source};
 use picker::Pickers;
 
@@ -41,6 +42,8 @@ pub struct Control {
     pub tablets: watch::Receiver<usize>,
     pub runtime: Handle,
     pub sharing: Sharing,
+    /// The snapshots taken from tablets.
+    pub line: LineOverlay,
 }
 
 /// What the window shows.
@@ -144,6 +147,7 @@ pub struct State {
     /// The title of a source that went away, until another one is chosen.
     lost: Option<String>,
     connected: usize,
+    snapshots: usize,
     /// Whether the drawing is hidden on this computer.
     hidden: bool,
     /// Whether there is anything drawn.
@@ -298,7 +302,11 @@ impl State {
         let connected = *self.control.tablets.borrow();
         let hidden = !*self.control.canvas.visibility().borrow();
         let inked = *self.control.canvas.inked().borrow();
-        let touched = connected != self.connected || hidden != self.hidden || inked != self.inked;
+        let snapshots = self.control.line.snapshots.kept().len();
+        let touched = connected != self.connected
+            || hidden != self.hidden
+            || inked != self.inked
+            || snapshots != self.snapshots;
         if touched {
             // A tablet did it, not an input here, and it moves all the same.
             tx.animated();
@@ -307,7 +315,7 @@ impl State {
         if connected > self.connected {
             self.pair(false);
         }
-        (self.connected, self.hidden, self.inked) = (connected, hidden, inked);
+        (self.connected, self.hidden, self.inked, self.snapshots) = (connected, hidden, inked, snapshots);
 
         let status = self.control.sharing.status().borrow().clone();
         let area = |status: &Status| status.area().map(|area| area.size());
@@ -334,8 +342,11 @@ impl State {
 pub fn install(app: App<State>, control: Control) -> App<State> {
     let handle = app.handle();
     let pickers = Pickers::new(handle.clone());
-    let sharing = control.sharing.clone();
-    let follow = move |_: &rune::DisplayEvent, displays: &[rune::Display]| sharing.set_displays(displays.to_vec());
+    let (sharing, line) = (control.sharing.clone(), control.line.clone());
+    let follow = move |_: &rune::DisplayEvent, displays: &[rune::Display]| {
+        sharing.set_displays(displays.to_vec());
+        line.set_displays(displays);
+    };
     app.on_displays(follow).init(move || State {
         control,
         handle,
@@ -349,6 +360,7 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         preview: None,
         lost: None,
         connected: 0,
+        snapshots: 0,
         hidden: false,
         inked: false,
         adding: false,
@@ -368,6 +380,7 @@ pub fn app() -> App<State> {
             let mut status = state.control.sharing.status();
             let mut visibility = state.control.canvas.visibility();
             let mut inked = state.control.canvas.inked();
+            let mut snapshots = state.control.line.snapshots.changes();
             state.control.runtime.spawn(async move {
                 loop {
                     let changed = tokio::select! {
@@ -375,6 +388,7 @@ pub fn app() -> App<State> {
                         changed = status.changed() => changed,
                         changed = visibility.changed() => changed,
                         changed = inked.changed() => changed,
+                        changed = snapshots.changed() => changed,
                     };
                     if changed.is_err() {
                         break;
@@ -429,9 +443,6 @@ fn header(state: &State) -> El {
     let shared = state.status.area().is_some();
     // Adding one needs something to share.
     let tablets = shared.then(|| tablets(state));
-    let divider = tablets
-        .is_some()
-        .then(|| el().key("divider").w(1.0).h(18.0).mx(6.0).fill(style::paint(style::RULE)));
     row()
         .key("header")
         .h(HEADER)
@@ -442,13 +453,27 @@ fn header(state: &State) -> El {
         .window_drag()
         .child(style::lockup(128.0))
         .child(spacer())
+        .child(snapshots(state))
         .children(tablets)
-        .children(divider)
+        .child(el().key("divider").w(1.0).h(18.0).mx(6.0).fill(style::paint(style::RULE)))
         .child(
             style::icon_button("close", "Close window", &style::CLOSE, 21.0)
                 .help("Close window")
                 .on_press(|_: &mut State, tx: &mut Tx| tx.close_window()),
         )
+}
+
+/// Opens and closes the snapshots taken from tablets, and says how many there are.
+fn snapshots(state: &State) -> El {
+    let count = state.snapshots;
+    let name = if count == 0 { "Snapshots".to_string() } else { format!("Snapshots, {count}") };
+    let button = row().h(36.0).min_w(36.0).px(7.0).gap(6.0).center().radius(7.0);
+    style::pressable(button, "snapshots", name)
+        .help("Snapshots")
+        .hover_fill(style::paint(style::HOVER))
+        .child(style::glyph(&style::SNAPSHOTS, 21.0, style::PAPER))
+        .children((count > 0).then(|| style::label(count.to_string(), style::SMALL, style::PAPER)))
+        .on_press(|state: &mut State, _: &mut Tx| state.control.line.toggle())
 }
 
 /// Whether tablets are connected, and the way to connect one.

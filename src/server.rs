@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch};
 
 use crate::ink::{Command, Ink, Step, Stroke};
-use crate::screen::{Picture, Screen};
+use crate::screen::{self, Picture, Screen};
+use crate::snapshots::Snapshots;
 
 pub const PORT: u16 = 7420;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -28,6 +29,7 @@ const INVALID_TOKEN: u16 = 4401;
 /// A binary message on `/ink` is an action byte followed by a PNG of the drawing, which the tablet
 /// paints at the size of the picture of the screen.
 const COPY: u8 = 0;
+const SNAPSHOT: u8 = 1;
 
 /// The drawing every tablet and the control window share. The computer owns it.
 #[derive(Clone)]
@@ -38,6 +40,8 @@ pub struct Canvas {
     visible: watch::Sender<bool>,
     /// Whether anything is drawn, for the control window to follow.
     inked: watch::Sender<bool>,
+    /// The tablet that began the latest stroke. Read and written under the ink's lock.
+    author: Arc<AtomicU64>,
 }
 
 #[derive(Clone)]
@@ -52,7 +56,7 @@ impl Canvas {
         let visible = watch::Sender::new(ink.visible());
         let inked = watch::Sender::new(false);
         let changes = broadcast::Sender::new(CHANGE_BACKLOG);
-        Self { ink: Arc::new(Mutex::new(ink)), changes, visible, inked }
+        Self { ink: Arc::new(Mutex::new(ink)), changes, visible, inked, author: Arc::default() }
     }
 
     pub fn visibility(&self) -> watch::Receiver<bool> {
@@ -97,10 +101,22 @@ impl Canvas {
         self.record(&mut self.lock(), origin, command);
     }
 
+    /// Ends the stroke a leaving tablet was drawing. One begun since goes on, such as one the same
+    /// device began over a new connection before the old one was given up.
+    fn leave(&self, tablet: u64) {
+        let mut ink = self.lock();
+        if self.author.load(Ordering::Relaxed) == tablet {
+            self.record(&mut ink, Some(tablet), Command::End);
+        }
+    }
+
     /// Applies a change and relays it. Sending under the lock keeps every tablet's order of
     /// changes the same as the ink's.
     fn record(&self, ink: &mut Ink, origin: Option<u64>, command: Command) {
         ink.apply(command.clone());
+        if let (Command::Begin { .. }, Some(tablet)) = (&command, origin) {
+            self.author.store(tablet, Ordering::Relaxed);
+        }
         let drawn = !ink.strokes().is_empty();
         self.inked.send_if_modified(|inked| std::mem::replace(inked, drawn) != drawn);
         if let Command::Visibility { visible } = command {
@@ -112,14 +128,15 @@ impl Canvas {
     }
 
     /// The drawing as it is now and the changes that follow it.
-    fn join(&self) -> (Reply, broadcast::Receiver<Change>) {
+    fn join(&self, snapshots: u64) -> (Reply, broadcast::Receiver<Change>) {
         // The drawing is sent as finished strokes, so whatever is being drawn ends here.
         self.apply(None, Command::End);
         let ink = self.lock();
         let strokes = ink.strokes().to_vec();
         let (undo, redo) = ink.history();
         let (undo, redo) = (undo.to_vec(), redo.to_vec());
-        let ready = Reply::Ready { screen: ink.screen(), strokes, undo, redo, visible: ink.visible() };
+        let ready =
+            Reply::Ready { screen: ink.screen(), strokes, undo, redo, visible: ink.visible(), snapshots };
         (ready, self.changes.subscribe())
     }
 
@@ -133,6 +150,7 @@ pub struct Session {
     pub token: Arc<str>,
     pub canvas: Canvas,
     pub screen: Screen,
+    pub snapshots: Snapshots,
     /// How many tablets are connected.
     pub tablets: watch::Sender<usize>,
 }
@@ -157,7 +175,7 @@ impl<'a> Tablet<'a> {
 
 impl Drop for Tablet<'_> {
     fn drop(&mut self) {
-        self.apply(Command::End);
+        self.session.canvas.leave(self.id);
         self.apply(Command::Hover { at: None });
         self.session.tablets.send_modify(|count| *count -= 1);
     }
@@ -181,9 +199,19 @@ enum Request {
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Reply {
     /// The drawing and its history, so that a tablet that joins can undo and redo too.
-    Ready { screen: Option<[f32; 2]>, strokes: Vec<Stroke>, undo: Vec<Step>, redo: Vec<Step>, visible: bool },
+    /// `snapshots` is how many were taken since the app started.
+    Ready {
+        screen: Option<[f32; 2]>,
+        strokes: Vec<Stroke>,
+        undo: Vec<Step>,
+        redo: Vec<Step>,
+        visible: bool,
+        snapshots: u64,
+    },
     Pong { sent: f64 },
     Copied { ok: bool },
+    /// `count` is how many snapshots were taken since the app started.
+    Snapshot { saved: bool, count: u64 },
 }
 
 /// The address other devices on the network reach this computer at.
@@ -239,7 +267,7 @@ where
 }
 
 async fn serve_ink(mut socket: WebSocket, session: Session) {
-    let (ready, mut changes) = session.canvas.join();
+    let (ready, mut changes) = session.canvas.join(session.snapshots.taken());
     if !send(&mut socket, &ready).await {
         return;
     }
@@ -289,14 +317,26 @@ async fn answer(socket: &mut WebSocket, request: Request) -> bool {
 }
 
 async fn receive_drawing(socket: &mut WebSocket, session: &Session, data: Bytes) -> bool {
-    if data.first() != Some(&COPY) {
+    let Some(&action @ (COPY | SNAPSHOT)) = data.first() else {
         eprintln!("ignored a binary message with an unknown action");
         return true;
-    }
-    let screen = session.screen.clone();
-    let copy = move || screen.copy(&data[1..]).map_err(|error| eprintln!("copy failed: {error}")).is_ok();
-    let ok = tokio::task::spawn_blocking(copy).await.unwrap_or(false);
-    send(socket, &Reply::Copied { ok }).await
+    };
+    let (screen, snapshots) = (session.screen.clone(), session.snapshots.clone());
+    let keep = move || {
+        let kind = screen.kind();
+        let image = screen.annotated(&data[1..])?;
+        match action {
+            COPY => screen::copy_image(image),
+            _ => snapshots.add(image, kind).map(drop),
+        }
+    };
+    let keep = move || keep().map_err(|error| eprintln!("could not keep the picture: {error}")).is_ok();
+    let ok = tokio::task::spawn_blocking(keep).await.unwrap_or(false);
+    let reply = match action {
+        COPY => Reply::Copied { ok },
+        _ => Reply::Snapshot { saved: ok, count: session.snapshots.taken() },
+    };
+    send(socket, &reply).await
 }
 
 async fn serve_screen(mut socket: WebSocket, session: Session) {
