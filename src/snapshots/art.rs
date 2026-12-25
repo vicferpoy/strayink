@@ -5,39 +5,12 @@ use rune::{Cursor, El, Icon, LineCap, Shadow, Shape, canvas, el, icon, row};
 use super::Kind;
 use super::theme::{self, color};
 
-macro_rules! icons {
-    ($($name:ident => $body:literal),* $(,)?) => {
-        $(pub static $name: Icon = Icon {
-            name: stringify!($name),
-            view: 24.0,
-            body: concat!(
-                r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">"#,
-                $body,
-                "</g>",
-            ),
-        };)*
-    };
-}
-
-icons! {
-    CLOSE => r#"<path d="M6 6l12 12M18 6L6 18"/>"#,
-    LEFT => r#"<path d="M15 5l-7 7 7 7"/>"#,
-    RIGHT => r#"<path d="M9 5l7 7-7 7"/>"#,
-    COPY => r#"<path d="M9 9h11v12H9zM5 15H3V3h11v2"/>"#,
-    SAVE => r#"<path d="M12 3v12m-5-5l5 5 5-5M4 15v5h16v-5"/>"#,
-    TRASH => r#"<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>"#,
-    UNDO => r#"<path d="M8 4L3 9l5 5M3 9h12a5 5 0 0 1 0 10h-4"/>"#,
-    CHECK => r#"<path d="M5 12.5l4.5 4.5L19 7.5"/>"#,
-    ALERT => r#"<path d="M12 4l9 16H3zM12 10v4M12 17.2v.1"/>"#,
-    SCREEN => r#"<path d="M2 4h20v13H2zM12 17v4M7 21h10"/>"#,
-    WINDOW => r#"<path d="M3 4h18v16H3zM3 9h18M7 6.5h.2"/>"#,
-    REGION => r#"<path d="M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5"/>"#,
-    CAMERA => r#"<path d="M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/>"#,
-}
+pub use crate::icons::{ALERT, CAMERA, CHECK, CLOSE, COPY, LEFT, RIGHT, SAVE, TRASH, UNDO};
+use crate::icons::{DISPLAY, REGION, WINDOW};
 
 pub fn kind_icon(kind: Kind) -> &'static Icon {
     match kind {
-        Kind::Screen => &SCREEN,
+        Kind::Screen => &DISPLAY,
         Kind::Window => &WINDOW,
         Kind::Region => &REGION,
     }
