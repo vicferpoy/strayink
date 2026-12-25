@@ -41,6 +41,7 @@ it, or updates it. It also describes parts that are not built yet.
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
 | `web/ink.js` | What each stroke looks like on the tablet, and what the eraser touches |
 | `web/toolbar.js` | The toolbar and its panels: the choice of tool, color and style, remembered in the browser |
+| `web/text.js` | The panel where a text is written before it is placed |
 | `assets/logo/` | The logo and app icons. `build.rs` puts the Windows one in the `.exe` |
 | `assets/fonts/` | The font of the interface, embedded in the binary too |
 
@@ -55,6 +56,11 @@ Rules that are easy to break:
   whole when it joins. Sharing something else (`Share`) drops the drawing and that history.
 - **`src/paint.rs` and `web/ink.js` draw the same thing**, with the same names in the same order, and
   repeat the sizes, which are in points of the computer's screen. Change them together.
+- **A text is one stroke, made by one command** (`Command::Text`), placed by the left end and the middle
+  of its first line. Lines break only where they were typed: each side draws them one at a time, from
+  the same font, so it never decides a break of its own. What the computer accepts (`is_text` and
+  `TEXT_SIZES` in `src/ink.rs`) is repeated in `web/text.js` and `web/index.html`. Characters the font
+  lacks come from each system, so their width can differ a little.
 - **A see-through layer never darkens where it overlaps itself.** The overlay fades a whole element,
   the one around the canvas and as small as the stroke; the tablet fills one path, or a canvas of its
   own.

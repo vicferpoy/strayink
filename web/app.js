@@ -512,6 +512,8 @@ function snapshotTaken(saved) {
 
 /** Takes the colour of the next point of the screen the pen touches, if it is wanted. */
 let sampler = null;
+/** Whether the pen came down to write a text, which the panel asks for once it lifts. */
+let writing = false;
 
 const clamp = (value) => Math.min(Math.max(value, 0), 1);
 // Fingers never draw, so a resting palm is harmless.
@@ -615,7 +617,8 @@ canvas.addEventListener("pointerdown", (event) => {
   dropTouches();
   // Read before the toolbar changes anything, or reading would wait for the styles to be worked out.
   const sample = isOnScreen(event) ? toSample(event) : null;
-  toolbar.contact();
+  const covered = toolbar.contact();
+  writing = false;
   // A second pen is ignored.
   if (pen || !sample) return;
   if (sampler) {
@@ -623,8 +626,19 @@ canvas.addEventListener("pointerdown", (event) => {
     sampler = null;
     return;
   }
-  canvas.setPointerCapture(event.pointerId);
   const style = toolbar.style();
+  if (style.tool === "text") {
+    const { color, size, text } = style;
+    // Without a text there is nothing to place. A tap that only closed a panel asks for none.
+    if (!text) {
+      writing = !covered;
+      return;
+    }
+    issue({ type: "text", id: Math.floor(Math.random() * 2 ** 53), color, size, at: sample.slice(0, 2), text });
+    toolbar.placed();
+    return;
+  }
+  canvas.setPointerCapture(event.pointerId);
   if (style.tool === "eraser") {
     pen = { pointer: event.pointerId, erased: new Set(), at: sample, contact: [event.clientX, event.clientY], swept: false };
     // A tap takes only the stroke in front of those under it.
@@ -636,6 +650,12 @@ canvas.addEventListener("pointerdown", (event) => {
   send({ type: "hover", at: null });
   issue({ type: "begin", id, ...style });
   issue({ type: "points", points: [sample] });
+});
+
+// Only a click, after the pen lifts, may bring up the keyboard.
+canvas.addEventListener("click", (event) => {
+  if (writing && isPen(event)) toolbar.write();
+  writing = false;
 });
 
 // `pointerrawupdate` skips the wait for the next frame, but only exists in secure contexts.
