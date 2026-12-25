@@ -516,10 +516,18 @@ body[data-state="idle"] canvas { visibility: hidden; }
   #dock :is(.selector, #eraser)[aria-pressed="true"],
   #dock #visibility[aria-pressed="false"],
   .choices button[aria-pressed="true"],
+  #shape-list button[aria-pressed="true"],
   #constrain[aria-pressed="true"] {
     background: Highlight;
     color: HighlightText;
     forced-color-adjust: none;
   }
   #visibility[aria-pressed="false"] small { color: HighlightText; }
+  /* The system drops gradients, and a track is nothing but one. */
+  input[type="range"]::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, Highlight var(--filled), CanvasText var(--filled));
+    forced-color-adjust: none;
+  }
+  /* The rings that mark the ink keep the color of the dot, so they name a system color. */
+  #current-color .dot, .swatches button[aria-pressed="true"] .dot, #expand .dot { outline-color: CanvasText; }
 }
