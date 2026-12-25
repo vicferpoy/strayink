@@ -557,7 +557,7 @@ const crossed = (from, to) => shown().filter((stroke) => hits(stroke, from, to, 
 
 const loupe = byId("loupe").getContext("2d");
 
-/** Shows the loupe above a finger, or below one at the top of the window. */
+/** Shows the loupe above a finger. With no room there it goes beside it, as the hand is below. */
 function placeLoupe({ clientX, clientY }, size) {
   const element = loupe.canvas;
   const pixels = Math.round(size * devicePixelRatio);
@@ -566,9 +566,10 @@ function placeLoupe({ clientX, clientY }, size) {
     element.width = element.height = pixels;
     element.style.width = element.style.height = `${size}px`;
   }
-  const left = Math.min(Math.max(clientX - size / 2, 4), innerWidth - size - 4);
   const above = clientY - LOUPE_GAP - size;
-  element.style.translate = `${left}px ${above < 4 ? clientY + LOUPE_GAP : above}px`;
+  const beside = clientX < innerWidth / 2 ? clientX + LOUPE_GAP : clientX - LOUPE_GAP - size;
+  const left = Math.min(Math.max(above < 4 ? beside : clientX - size / 2, 4), innerWidth - size - 4);
+  element.style.translate = `${left}px ${Math.max(above, 4)}px`;
 }
 
 /** Fills the loupe with the picture around the end of the shape under the finger. */
@@ -1079,8 +1080,9 @@ function connect() {
         // What was under the pen and the fingers is not there any more, so their gestures end. A new
         // size keeps what the pen did; something else drops it.
         if (message.type === "screen") {
-          // A color half picked is not taken from a picture that changed under the finger.
-          liftPen(pen?.sampling);
+          // A color half picked is not taken from a picture that changed under the finger, nor does a
+          // finger that has not moved yet leave a mark.
+          liftPen(Boolean(pen?.sampling || pen?.held));
         } else {
           dropPen();
           // What a panel or a notice was about is gone.

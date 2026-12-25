@@ -75,7 +75,8 @@ Rules that are easy to break:
   also in portrait, where `park` in `web/app.js` moves it down to the picture. Its panels, notices and
   hints lie over the canvas only for a moment. A pen that touches the screen removes them at once and
   draws (`toolbar.contact()`): no animation may delay it, one that is leaving takes no input, and only
-  `transform` and `opacity` move.
+  `transform` and `opacity` move. The one thing over it during a stroke is
+  `#loupe`, which shows what a finger hides while it drags a shape or picks a color.
 - **`web/toolbar.js` never touches the canvas or the socket.** It asks `web/app.js` for things through
   the actions it is created with, and `web/app.js` reads and updates it through what `createToolbar`
   returns.
