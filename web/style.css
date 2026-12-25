@@ -203,7 +203,9 @@ svg.caret { width: 12px; height: 12px; stroke-width: 2.5; }
 .collapsed #expand { display: flex !important; }
 #dock.collapsed #expand { inline-size: auto; gap: 12px; padding-inline: 14px; }
 #expand .dot { width: 20px; height: 20px; outline: 2px solid var(--text); outline-offset: 2px; }
-.collapsed #undo { position: relative; margin-inline: 14px; }
+/* One order for either hand, so the dividers of undo stay between its neighbors. */
+.collapsed #undo { order: 1; position: relative; margin-inline: 14px; }
+.collapsed #visibility { order: 2; }
 .collapsed #undo::before, .collapsed #undo::after {
   content: "";
   position: absolute;
@@ -262,7 +264,7 @@ svg.caret { width: 12px; height: 12px; stroke-width: 2.5; }
 }
 
 @media (width < 460px) {
-  #dock.collapsed #zoom { position: static; }
+  #dock.collapsed #zoom { order: 3; position: static; }
 }
 
 /* ---- Panels and notices --------------------------------------------------- */
