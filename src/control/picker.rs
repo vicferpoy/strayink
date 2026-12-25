@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use rune::{
     AppHandle, Color, Cursor, Cx, DisplayTarget, El, Key, KeyEvent, KeyPolicy, OverlayHandle,
-    OverlayInput, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, Phase, Tx, col, el,
-    row, text,
+    OverlayInput, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, Phase, Shadow, Tx,
+    col, el, row,
 };
 
-use super::style::{self, STRONG, TEXT, Weight};
+use super::style::{self, Weight};
 use super::{State, pixels};
 use crate::screen;
 use crate::source::{self, Area, Rect, Source};
@@ -18,8 +18,7 @@ use crate::source::{self, Area, Rect, Source};
 const MIN_SIDE: f32 = 40.0;
 /// How close to an edge of the selection a press takes hold of it, in points.
 const REACH: f32 = 12.0;
-const HANDLE: f32 = 10.0;
-const TOOLBAR: [f32; 2] = [312.0, 48.0];
+const HANDLE: f32 = 12.0;
 /// How long the dimmed layers take to leave the screen before it is captured.
 const HIDE_DELAY: Duration = Duration::from_millis(200);
 
@@ -139,9 +138,11 @@ impl Picker {
             let Some(display) = source::display_at(origin) else { return app.focus() };
             let source = Source::Region(display, rect);
             let preview = source::preview(source);
-            app.update(move |state, _| {
+            app.update(move |state, tx| {
                 let detail = format!("{} × {}", rect.width, rect.height);
-                state.share(source, "Screen region".to_owned(), detail, preview.map(pixels));
+                // From another window, so no input of this one asks for the motion.
+                tx.animated();
+                state.share(source, "Region".to_owned(), detail, preview.map(pixels));
             });
             app.focus();
         });
@@ -250,7 +251,9 @@ fn key(picker: &mut Picker, event: &KeyEvent, _: &mut Tx) -> bool {
 
 fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
     let (width, height) = cx.window_size();
-    let dim = Color::srgb(0x05060a).alpha(0.55);
+    cx.help_look(style::help_look());
+    // Lighter while there is nothing selected, to leave more of what there is to choose from.
+    let dim = Color::srgb(0x121316).alpha(if picker.selection.is_some() { 0.5 } else { 0.47 });
     let shade = |key: &str, x: f32, y: f32, w: f32, h: f32| {
         el().key(key).pin(Some(x), Some(y), None, None).size(w.max(0.0), h.max(0.0)).fill(dim)
     };
@@ -258,6 +261,7 @@ fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
         .w_full()
         .h_full()
         .key("layer")
+        .label(format!("Select region, screen {}", picker.index + 1))
         .hit()
         .cursor(Cursor::Crosshair)
         .on_drag(|picker: &mut Picker, drag, tx: &mut Tx| {
@@ -265,22 +269,31 @@ fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
             picker.drag(drag.phase, [drag.start_x, drag.start_y], [drag.x, drag.y]);
         });
     let Some([x, y, w, h]) = picker.selection else {
-        return root.child(shade("all", 0.0, 0.0, width, height)).child(hint(width, height));
+        let hint = style::label("Drag to select", style::CONTROL, style::PAPER).label("Drag to select a region");
+        return root
+            .child(shade("all", 0.0, 0.0, width, height))
+            .child(toolbar(48.0, width, [Some(hint), Some(cancel()), None]));
     };
 
-    let accent = Color::srgb(STRONG);
     let root = root
         .child(shade("top", 0.0, 0.0, width, y))
         .child(shade("bottom", 0.0, y + h, width, height - y - h))
         .child(shade("left", 0.0, y, x, h))
         .child(shade("right", x + w, y, width - x - w, h))
         .child(
+            // A dark hairline around the white one, so that it reads over any content.
+            el().key("edge")
+                .pin(Some(x - 1.0), Some(y - 1.0), None, None)
+                .size(w + 2.0, h + 2.0)
+                .border(1.0, Color::BLACK),
+        )
+        .child(
             // Not quite clear, so that it takes the pointer everywhere.
             el().key("selection")
                 .pin(Some(x), Some(y), None, None)
                 .size(w, h)
                 .fill(Color::WHITE.alpha(0.004))
-                .border(1.5, accent)
+                .border(2.0, Color::WHITE)
                 .cursor(Cursor::Move),
         );
     let handles = [
@@ -299,96 +312,66 @@ fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
             el().key(format!("handle-{index}"))
                 .pin(Some(cx - HANDLE / 2.0), Some(cy - HANDLE / 2.0), None, None)
                 .size(HANDLE, HANDLE)
-                .radius(3.0)
+                .radius(2.0)
                 .fill(Color::WHITE)
-                .border(1.5, accent)
+                .border(1.0, Color::srgb(0x303235))
                 .cursor(cursor),
         )
     });
-    root.child(readout(picker, [x, y, w, h])).child(toolbar([x, y, w, h], width, height))
+    let root = root.child(readout(picker, [x, y, w, h]));
+    // Out of the way while the selection is being dragged.
+    if picker.drag.is_some() {
+        return root;
+    }
+    // Under the selection, or over it when there is no room.
+    let top = if y + h + 71.0 < height { y + h + 10.0 } else { (y - 65.0).max(5.0) };
+    let share = style::button("confirm", "Share region", "Share", None, Weight::Light)
+        .help("Enter")
+        .on_press(|picker: &mut Picker| picker.confirm());
+    root.child(toolbar(top, width, [None, Some(cancel()), Some(share)]))
 }
 
-/// What to do, while nothing is selected.
-fn hint(width: f32, height: f32) -> El {
-    col()
-        .key("hint")
-        .pin(Some(0.0), Some(height * 0.16), None, None)
-        .w(width)
-        .items_center()
-        .child(
-            row()
-                .gap(14.0)
-                .pl(18.0)
-                .pr(8.0)
-                .h(52.0)
-                .items_center()
-                .radius(14.0)
-                .fill(Color::srgb(style::SURFACE))
-                .border(1.0, style::wash(0.12))
-                .shadow(10.0, 32.0, Color::BLACK.alpha(0.45))
-                .hit()
-                .cursor(Cursor::Default)
-                .child(text("Drag to select a region").font(style::HEADING).color(Color::srgb(TEXT)))
-                .child(
-                    style::button("cancel", "Cancel  Esc", None, Weight::Secondary)
-                        .on_press(|picker: &mut Picker| picker.cancel()),
-                ),
-        )
-}
-
-/// The size of the selection in pixels, above its top left corner.
+/// The size of the selection in pixels, inside its top left corner.
 fn readout(picker: &Picker, [x, y, width, height]: Selection) -> El {
     let pixels = |points: f32| (points * picker.scale).round() as u32;
-    let size = format!("{} × {}", pixels(width), pixels(height));
-    // Inside the selection when there is no room above it.
-    let top = if y >= 36.0 { y - 32.0 } else { y + 10.0 };
-    let left = if y >= 36.0 { x } else { x + 10.0 };
+    let (width, height) = (pixels(width), pixels(height));
     row()
         .key("size")
-        .pin(Some(left), Some(top), None, None)
-        .h(24.0)
-        .px(9.0)
-        .items_center()
-        .radius(7.0)
-        .fill(Color::srgb(style::SURFACE))
-        .border(1.0, style::wash(0.12))
+        .pin(Some(x + 4.0), Some(y + 4.0), None, None)
+        .px(8.0)
+        .py(3.0)
+        .radius(4.0)
+        .fill(style::paint(style::GROUND))
+        .label(format!("{width} by {height} pixels"))
         // The app's default features don't reach a layer created while it runs.
-        .child(text(size).font(style::LABEL.features("'tnum' 1")).color(Color::srgb(TEXT)))
+        .child(style::label(format!("{width} × {height}"), style::SMALL.features("'tnum' 1"), style::PAPER))
 }
 
-/// Confirm or cancel, under the selection, or wherever there is room.
-fn toolbar([x, y, width, height]: Selection, screen_width: f32, screen_height: f32) -> El {
-    let [bar_width, bar_height] = TOOLBAR;
-    let left = (x + width - bar_width).clamp(8.0, (screen_width - bar_width - 8.0).max(8.0));
-    let below = y + height + 12.0;
-    let above = y - bar_height - 12.0;
-    let top = if below + bar_height <= screen_height - 8.0 {
-        below
-    } else if above >= 8.0 {
-        above
-    } else {
-        y + height - bar_height - 12.0
-    };
-    row()
+fn cancel() -> El {
+    style::button("cancel", "Cancel", "Cancel", None, Weight::Plain)
+        .help("Esc")
+        .on_press(|picker: &mut Picker| picker.cancel())
+}
+
+/// The floating bar with what to do, in the middle of the display at `top`.
+fn toolbar(top: f32, width: f32, contents: [Option<El>; 3]) -> El {
+    let shadow = |y: f32, blur: f32| Shadow { y, blur, color: Color::BLACK.alpha(0.2), ..Shadow::default() };
+    let bar = row()
         .key("toolbar")
-        .pin(Some(left), Some(top), None, None)
-        .size(bar_width, bar_height)
-        .gap(6.0)
+        .pl(16.0)
+        .pr(8.0)
+        .py(6.0)
+        .gap(14.0)
+        .min_h(48.0)
         .items_center()
-        .justify_center()
-        .radius(14.0)
-        .fill(Color::srgb(style::SURFACE))
-        .border(1.0, style::wash(0.12))
-        .shadow(10.0, 32.0, Color::BLACK.alpha(0.45))
+        .radius(11.0)
+        .fill(style::paint(style::SURFACE))
+        .border(1.0, Color::WHITE.alpha(0.14))
+        .box_shadow(shadow(8.0, 24.0))
+        .box_shadow(shadow(1.0, 4.0))
         .hit()
         .cursor(Cursor::Default)
-        .label("Selection")
-        .child(
-            style::button("cancel", "Cancel  Esc", None, Weight::Quiet)
-                .on_press(|picker: &mut Picker| picker.cancel()),
-        )
-        .child(
-            style::button("confirm", "Share region  Enter", Some(&style::CHECK), Weight::Primary)
-                .on_press(|picker: &mut Picker| picker.confirm()),
-        )
+        .label("Region actions")
+        .children(contents.into_iter().flatten());
+    col().key("place").pin(Some(0.0), Some(top), None, None).w(width).items_center().child(bar)
 }

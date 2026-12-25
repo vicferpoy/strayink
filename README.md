@@ -9,7 +9,7 @@ Draw on top of any computer screen from a tablet with a stylus. The computer sho
 overlay that lets every click through; the tablet only needs a browser, where it shows the
 computer's screen live to draw on.
 
-- Share a whole display, an application window or a region you drag on the screen. A thin outline
+- Share a whole screen, an application window or a region you drag on the screen. A thin outline
   shows what is shared, and can be switched off. A window is followed as it moves and changes size,
   and whatever covers it is shared too.
 - Eight brushes with their own thickness and opacity, from a pressure-sensitive pen to a
@@ -51,7 +51,7 @@ keeps the tablet awake. Enable USB debugging on the tablet, then:
 adb reverse tcp:7420 tcp:7420
 ```
 
-Open the USB address the app shows next to the QR code.
+Under **Over USB**, the app shows this command and the address to open on the tablet.
 
 ## Screenshots and screen sharing on Windows
 

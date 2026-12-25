@@ -26,7 +26,7 @@ pub struct Shared {
 
 #[derive(Clone)]
 pub enum Status {
-    /// Nothing was chosen yet.
+    /// Nothing was chosen yet, or sharing was stopped.
     Idle,
     Sharing(Shared),
     /// What was being shared, with this title, was closed or minimized.
@@ -135,6 +135,17 @@ impl Sharing {
                 self.status.send_replace(Status::Lost(shared.title));
             }
         }
+    }
+
+    /// Stops sharing: the tablets are told that there is nothing to see.
+    pub fn stop(&self) {
+        let _screens = self.lock();
+        if self.status.borrow().area().is_none() {
+            return;
+        }
+        self.overlay.hide();
+        self.canvas.unshare();
+        self.status.send_replace(Status::Idle);
     }
 
     /// The displays connected now.

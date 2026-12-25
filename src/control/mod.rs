@@ -4,10 +4,14 @@ mod choose;
 mod connected;
 mod pair;
 mod picker;
+mod session;
 mod style;
 
-use rune::{App, AppHandle, AppSpec, Color, Cx, El, Pixels, Transition, Tx, col, el, row, spacer, text};
-use rune_kit_core::Kit;
+use std::time::Duration;
+
+use rune::{
+    App, AppHandle, AppSpec, Cx, El, Pixels, Titlebar, Transition, Tx, col, el, row, spacer,
+};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use xcap::image::RgbaImage;
@@ -16,10 +20,15 @@ use crate::server::Canvas;
 use crate::sharing::{Sharing, Status};
 use crate::source::{self, Choice, Source};
 use picker::Pickers;
-use style::{FAINT, MUTED, SUCCESS, WARNING};
 
 const SIZE: (f32, f32) = (940.0, 680.0);
 const MIN_SIZE: (f32, f32) = (820.0, 640.0);
+/// The band with the logo, which is the window's title bar.
+const HEADER: f32 = 76.0;
+/// The room left and right of what the window shows.
+const SIDE: f32 = 36.0;
+/// How long the copy button says that it copied.
+const COPIED_FOR: Duration = Duration::from_millis(1500);
 
 pub struct Control {
     /// The address tablets on the network pair with.
@@ -45,9 +54,40 @@ enum Page {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
-    Display,
+    Screen,
     Window,
     Region,
+}
+
+impl Mode {
+    /// In the order of their tabs.
+    const ALL: [Mode; 3] = [Mode::Screen, Mode::Window, Mode::Region];
+
+    fn of(source: Source) -> Self {
+        match source {
+            Source::Display(_) => Mode::Screen,
+            Source::Window(_) => Mode::Window,
+            Source::Region(..) => Mode::Region,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Mode::Screen => "Screen",
+            Mode::Window => "Window",
+            Mode::Region => "Region",
+        }
+    }
+
+    /// What the tablet gets to see of a source of this kind.
+    fn privacy(self) -> &'static str {
+        match self {
+            Mode::Screen => "Only what you choose is shared.",
+            // The window is cut out of its display, so whatever covers it is shared too.
+            Mode::Window => "Anything on top of this window is shared too.",
+            Mode::Region => "Everything inside the region is shared.",
+        }
+    }
 }
 
 /// A source in the list, ready to draw.
@@ -71,15 +111,23 @@ fn pixels(image: RgbaImage) -> Pixels {
     Pixels::from_rgba(width, height, image.into_raw())
 }
 
+/// Ties together the picture of a source in the list and in the session, so that it travels
+/// from one place to the other.
+fn picture_id(source: Source) -> String {
+    format!("picture-{source:?}")
+}
+
 pub struct State {
     control: Control,
     handle: AppHandle<State>,
     pickers: Pickers,
-    kit: Kit,
     page: Page,
     mode: Mode,
+    /// Which way the tabs were last switched, -1 or 1, for the contents to follow. 0 if the list
+    /// was opened some other way.
+    direction: f32,
     /// The displays and windows to pick from, `None` until they are listed.
-    displays: Option<Vec<Card>>,
+    screens: Option<Vec<Card>>,
     windows: Option<Vec<Card>>,
     status: Status,
     /// What the shared source looked like when it was chosen.
@@ -89,10 +137,15 @@ pub struct State {
     connected: usize,
     /// Whether the drawing is hidden on this computer.
     hidden: bool,
-    /// Show the pairing code although a tablet is connected.
-    show_code: bool,
+    /// Whether there is anything drawn.
+    inked: bool,
+    /// Show how to connect a tablet although one is connected.
+    adding: bool,
+    /// Show how to connect over USB in place of the QR code.
+    usb: bool,
     /// The key of the button whose text was just copied.
     copied: Option<&'static str>,
+    copies: u64,
 }
 
 impl State {
@@ -104,21 +157,34 @@ impl State {
         }
         let handle = self.handle.clone();
         std::thread::spawn(move || {
-            let choices = if mode == Mode::Display { source::displays() } else { source::windows() };
+            let choices = if mode == Mode::Screen { source::displays() } else { source::windows() };
             handle.update(move |state, _| {
                 let cards = Some(choices.into_iter().map(Card::from).collect());
                 match mode {
-                    Mode::Display => state.displays = cards,
+                    Mode::Screen => state.screens = cards,
                     _ => state.windows = cards,
                 }
             });
         });
     }
 
+    /// Lists again from nothing, so that it shows.
+    fn refresh(&mut self) {
+        match self.mode {
+            Mode::Screen => self.screens = None,
+            _ => self.windows = None,
+        }
+        self.list();
+    }
+
     fn choose(&mut self, mode: Mode) {
+        let at = |mode| Mode::ALL.iter().position(|other| *other == mode).unwrap_or(0) as f32;
+        self.direction = match self.page {
+            Page::Choose => (at(mode) - at(self.mode)).clamp(-1.0, 1.0),
+            Page::Session => 0.0,
+        };
         self.page = Page::Choose;
         self.mode = mode;
-        self.copied = None;
         self.list();
     }
 
@@ -126,7 +192,7 @@ impl State {
         if self.control.sharing.start(source, title, detail) {
             self.preview = preview;
             self.lost = None;
-            self.show_code = false;
+            self.pair(false);
             self.page = Page::Session;
             self.status = self.control.sharing.status().borrow().clone();
         } else {
@@ -135,8 +201,47 @@ impl State {
         }
     }
 
+    fn stop(&mut self) {
+        self.control.sharing.stop();
+        self.status = Status::Idle;
+        self.preview = None;
+        self.lost = None;
+        self.pair(false);
+        self.choose(Mode::Screen);
+    }
+
+    /// Shows how to connect a tablet, or goes back to the controls.
+    fn pair(&mut self, adding: bool) {
+        self.adding = adding;
+        self.usb = false;
+        self.copied = None;
+    }
+
+    fn escape(&mut self) {
+        match self.page {
+            Page::Choose if self.status.area().is_some() => self.page = Page::Session,
+            Page::Choose => {}
+            Page::Session => self.pair(false),
+        }
+    }
+
     fn is_shared(&self, source: Source) -> bool {
         matches!(&self.status, Status::Sharing(shared) if shared.source == source)
+    }
+
+    fn copy(&mut self, key: &'static str, content: String, tx: &mut Tx) {
+        tx.copy(content);
+        self.copied = Some(key);
+        self.copies += 1;
+        let (handle, copies) = (self.handle.clone(), self.copies);
+        std::thread::spawn(move || {
+            std::thread::sleep(COPIED_FOR);
+            handle.update(move |state, _| {
+                if state.copies == copies {
+                    state.copied = None;
+                }
+            });
+        });
     }
 
     /// Lets the person drag a rectangle on any display.
@@ -151,19 +256,24 @@ impl State {
     }
 
     /// Takes in what changed elsewhere. Returns whether there is anything new to show.
-    fn update(&mut self) -> bool {
+    fn update(&mut self, tx: &mut Tx) -> bool {
         let connected = *self.control.tablets.borrow();
-        if connected > self.connected {
-            self.show_code = false;
-        }
-        let mut changed = std::mem::replace(&mut self.connected, connected) != connected;
         let hidden = !*self.control.canvas.visibility().borrow();
-        changed |= std::mem::replace(&mut self.hidden, hidden) != hidden;
+        let inked = *self.control.canvas.inked().borrow();
+        let touched = connected != self.connected || hidden != self.hidden || inked != self.inked;
+        if touched {
+            // A tablet did it, not an input here, and it moves all the same.
+            tx.animated();
+        }
+        if connected > self.connected {
+            self.pair(false);
+        }
+        (self.connected, self.hidden, self.inked) = (connected, hidden, inked);
 
         let status = self.control.sharing.status().borrow().clone();
         let area = |status: &Status| status.area().map(|area| area.size());
         let lost = matches!(status, Status::Lost(_)) && !matches!(self.status, Status::Lost(_));
-        changed |= lost || area(&status) != area(&self.status);
+        let changed = touched || lost || area(&status) != area(&self.status);
         if let (true, Status::Lost(title)) = (lost, &status) {
             self.lost = Some(title.clone());
             self.preview = None;
@@ -186,18 +296,21 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         control,
         handle,
         pickers,
-        kit: style::kit(),
         page: Page::Choose,
-        mode: Mode::Display,
-        displays: None,
+        mode: Mode::Screen,
+        direction: 0.0,
+        screens: None,
         windows: None,
         status: Status::Idle,
         preview: None,
         lost: None,
         connected: 0,
         hidden: false,
-        show_code: false,
+        inked: false,
+        adding: false,
+        usb: false,
         copied: None,
+        copies: 0,
     })
 }
 
@@ -210,12 +323,14 @@ pub fn app() -> App<State> {
             let mut tablets = state.control.tablets.clone();
             let mut status = state.control.sharing.status();
             let mut visibility = state.control.canvas.visibility();
+            let mut inked = state.control.canvas.inked();
             state.control.runtime.spawn(async move {
                 loop {
                     let changed = tokio::select! {
                         changed = tablets.changed() => changed,
                         changed = status.changed() => changed,
                         changed = visibility.changed() => changed,
+                        changed = inked.changed() => changed,
                     };
                     if changed.is_err() {
                         break;
@@ -225,11 +340,13 @@ pub fn app() -> App<State> {
             });
             state.list();
         }),
-        poll: Some(|state: &mut State, _, _: &mut Tx| state.update()),
+        poll: Some(|state: &mut State, _, tx: &mut Tx| state.update(tx)),
         min_size: Some(MIN_SIZE),
         ..AppSpec::without_init("Inkpane", SIZE, view)
     };
     App::new(spec)
+        // The header is the title bar, with a close button of its own.
+        .titlebar(Titlebar::new(HEADER).controls(false))
         // It has thumbnails of everything there is to share, which a shared display would show.
         .exclude_from_capture(crate::screen::HIDE_OVERLAY)
         // Figures of one width, so that sizes and counts don't move as they change.
@@ -237,60 +354,75 @@ pub fn app() -> App<State> {
 }
 
 fn view(state: &State, cx: &mut Cx<State>) -> El {
-    let (width, _) = cx.window_size();
-    cx.help_look(rune::HelpLook::system(true).font(style::SMALL));
+    let (width, height) = cx.window_size();
+    cx.help_look(style::help_look());
+    let room = [width, height - HEADER];
     let (name, page) = match state.page {
-        Page::Choose => ("choose", choose::view(state, width)),
-        Page::Session if state.connected == 0 || state.show_code => ("pair", pair::view(state)),
-        Page::Session => ("connected", connected::view(state)),
+        Page::Choose => ("choose", choose::view(state, room)),
+        Page::Session => ("session", session::view(state, room)),
     };
-    // The list to choose from draws its own margin, so that nothing of its cards is clipped.
-    let body = col()
+    // Pages lie on each other, so that the one leaving doesn't push the one arriving.
+    let page = page
         .key(name)
-        .grow(1.0)
-        .min_h(0.0)
-        .transition(Transition::offset(0.0, 10.0).combined(Transition::opacity()))
-        .transition_motion(style::arrival(), rune::Spring::NONE)
-        .child(page);
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity()))
+        .transition_motion(style::DETAILS_ARRIVE, style::fade(0.125));
     col()
         .w_full()
         .h_full()
-        .fill(Color::srgb(style::BACKGROUND))
-        .px(28.0)
-        .pb(28.0)
-        .on_escape(|state: &mut State, _: &mut Tx| match state.page {
-            Page::Choose if state.status.area().is_some() => state.page = Page::Session,
-            Page::Choose => {}
-            Page::Session => state.show_code = false,
-        })
+        .fill(style::paint(style::GROUND))
+        .on_escape(|state: &mut State, _: &mut Tx| state.escape())
         .child(header(state))
-        .child(body)
+        .child(el().grow(1.0).min_h(0.0).child(page))
 }
 
 fn header(state: &State) -> El {
-    let (light, label) = match (&state.status, state.connected) {
-        (Status::Sharing(_), 0) => (WARNING, "Waiting for a tablet".to_owned()),
-        (Status::Sharing(_), 1) => (SUCCESS, "1 tablet connected".to_owned()),
-        (Status::Sharing(_), count) => (SUCCESS, format!("{count} tablets connected")),
-        _ => (FAINT, "Not sharing".to_owned()),
-    };
+    let shared = state.status.area().is_some();
+    let tablets = (shared || state.connected > 0).then(|| tablets(state));
+    let divider = tablets
+        .is_some()
+        .then(|| el().key("divider").w(1.0).h(18.0).mx(6.0).fill(style::paint(style::RULE)));
     row()
-        .h(76.0)
-        .px(4.0)
+        .key("header")
+        .h(HEADER)
+        .pl(34.0)
+        .pr(23.0)
+        .gap(6.0)
         .items_center()
-        .gap(10.0)
-        .child(style::lockup(28.0))
+        .window_drag()
+        .child(style::lockup(128.0))
         .child(spacer())
+        .children(tablets)
+        .children(divider)
         .child(
-            row()
-                .h(28.0)
-                .px(10.0)
-                .gap(8.0)
-                .items_center()
-                .radius(14.0)
-                .border(1.0, style::wash(0.09))
-                .role("status")
-                .child(style::dot(light))
-                .child(el().child(text(label).font(style::SMALL).color(Color::srgb(MUTED)))),
+            style::icon_button("close", "Close window", &style::CLOSE, 21.0)
+                .help("Close window")
+                .on_press(|_: &mut State, tx: &mut Tx| tx.close_window()),
         )
+}
+
+/// Whether tablets are connected, and the way to connect one.
+fn tablets(state: &State) -> El {
+    let connected = state.connected;
+    let count = format!("{connected} devices connected");
+    let (name, hint) = match connected {
+        0 => ("Connect device", "Connect device"),
+        1 => ("Connect another device", "Add device"),
+        _ => (count.as_str(), count.as_str()),
+    };
+    let symbol = if connected == 0 { &style::TABLET_WAITING } else { &style::TABLET_CONNECTED };
+    let button = row().h(36.0).min_w(36.0).px(7.0).gap(6.0).center().radius(7.0);
+    style::pressable(button, "tablets", name)
+        .help(hint)
+        .hover_fill(style::paint(style::HOVER))
+        .child(style::glyph(symbol, 21.0, style::PAPER))
+        .children((connected > 1).then(|| style::label(connected.to_string(), style::SMALL, style::PAPER)))
+        .on_press(|state: &mut State, _: &mut Tx| {
+            if state.status.area().is_some() {
+                state.pair(true);
+                state.page = Page::Session;
+            }
+        })
 }

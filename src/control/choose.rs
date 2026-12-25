@@ -1,264 +1,295 @@
 //! The first screen: what to share.
 
-use rune::{Color, El, Shape, ScrollSpec, Tx, canvas, col, el, icon, row, spacer, text};
-use rune_kit_core::SegmentedControl;
+use rune::{
+    El, FocusGroupAxis, ScrollSpec, Shape, Transition, Tx, canvas, col, el, row, spacer,
+};
 
-use super::style::{self, FAINT, MUTED, ON_STRONG, STRONG, TEXT, WARNING, Weight};
-use super::{Card, Mode, Page, State};
+use super::style::{self, Weight};
+use super::{Card, HEADER, Mode, Page, SIDE, State, picture_id};
 use crate::sharing::Status;
 
-const MODES: [Mode; 3] = [Mode::Display, Mode::Window, Mode::Region];
-/// Cards are at least this wide.
-const CARD_WIDTH: f32 = 270.0;
+/// The room around the scrolling list, inside the window's margins. The corners that mark a card
+/// and its focus ring reach into it, so that nothing is ever cut off or starts to scroll when
+/// they show.
+const MARK_ROOM: f32 = 14.0;
+/// How far outside a picture its corners are.
+const CORNER_REACH: f32 = 9.0;
+const SCREEN_COLUMNS: usize = 2;
+const WINDOW_COLUMNS: usize = 3;
 
-pub fn view(state: &State, width: f32) -> El {
-    let selected = MODES.iter().position(|mode| *mode == state.mode);
-    let control = SegmentedControl::new(&["Display", "Window", "Region"], selected)
-        .key("mode")
+pub fn view(state: &State, [width, height]: [f32; 2]) -> El {
+    // The design tightens the space above when the window is at its lowest.
+    let short = height + HEADER < 660.0;
+    col()
+        .px(SIDE - MARK_ROOM)
+        .pt(if short { 0.0 } else { 12.0 })
+        .pb(if short { 16.0 } else { 26.0 })
+        .child(tabs(state))
+        .child(panes(state, width - 2.0 * SIDE, short))
+        .children(footer(state))
+}
+
+fn tabs(state: &State) -> El {
+    let list = row()
+        .key("tabs")
+        .gap(32.0)
+        .role("tablist")
         .label("What to share")
-        .icon(0, &style::DISPLAY)
-        .icon(1, &style::WINDOW)
-        .icon(2, &style::REGION)
-        .icon_size(16.0)
-        .segment_size(112.0, 34.0)
-        .on_pick(|state: &mut State, index, _: &mut Tx| state.choose(MODES[index]));
-    let strong = (0..MODES.len()).fold(control, |control, index| {
-        control
-            .segment_active_fill(index, Color::srgb(STRONG))
-            .segment_active_ink(index, Color::srgb(ON_STRONG))
-    });
-    let modes = strong.build(&state.kit);
-
+        .focus_group()
+        .focus_group_axis(FocusGroupAxis::Horizontal)
+        .focus_group_wrap(true)
+        // The whole list is one stop for Tab, on the selected tab.
+        .focus_group_active(state.mode.name())
+        .on_focus_group_move(|state: &mut State, to, _: &mut Tx| {
+            if let Some(mode) = Mode::ALL.get(to.index) {
+                state.choose(*mode);
+            }
+        })
+        .children(Mode::ALL.map(|mode| tab(state, mode)));
     let refresh = (state.mode != Mode::Region).then(|| {
-        style::button("refresh", "Refresh", Some(&style::REFRESH), Weight::Quiet)
-            .on_press(|state: &mut State| state.list())
+        style::icon_button("refresh", "Refresh list", &style::REFRESH, 21.0)
+            .help("Refresh")
+            .on_press(|state: &mut State| state.refresh())
     });
-    let columns = ((width - 64.0) / CARD_WIDTH).floor().clamp(2.0, 4.0);
-    let content = match state.mode {
-        Mode::Display => {
-            // Two or three large cards, whatever the width.
-            let count = state.displays.as_ref().map_or(2, Vec::len).clamp(2, 3);
-            grid(state, state.displays.as_deref(), count as f32, 660.0 / count as f32 - 60.0, &style::DISPLAY)
-        }
-        Mode::Window => grid(state, state.windows.as_deref(), columns, 140.0, &style::WINDOW),
-        Mode::Region => col().key("region").grow(1.0).padding(4.0).child(region()),
-    };
-
-    col()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(14.0)
-        .child(
-            col()
-                .key("intro")
-                .px(4.0)
-                .gap(18.0)
-                .child(style::heading(
-                    "What do you want to share?",
-                    "Your tablet sees only this, and what you draw on it shows up in the same place.",
-                ))
-                .children(state.lost.as_deref().map(lost))
-                // As tall with the button as without it, so that nothing moves between modes.
-                .child(row().h(38.0).gap(12.0).items_center().child(modes).child(spacer()).children(refresh)),
-        )
-        .child(content)
-        .children(footer(state).map(|footer| footer.key("footer").px(4.0)))
-}
-
-/// Says that what was shared is gone.
-fn lost(title: &str) -> El {
     row()
-        .key("lost")
-        .gap(10.0)
-        .px(14.0)
-        .py(10.0)
+        .key("bar")
+        .h(44.0)
+        .mb(8.0)
+        .px(MARK_ROOM)
         .items_center()
-        .radius(10.0)
-        .fill(Color::srgb(WARNING).alpha(0.10))
-        .border(1.0, Color::srgb(WARNING).alpha(0.28))
-        .role("alert")
-        .child(icon(&style::ALERT, 16.0).color(Color::srgb(WARNING)))
-        .child(
-            text(format!("{title} is gone or minimized, so sharing stopped. Choose what to share."))
-                .font(style::BODY)
-                .color(Color::srgb(TEXT))
-                .grow(1.0)
-                .w(0.0)
-                // A long title must not cut off what happened.
-                .wrap(),
-        )
+        .child(list)
+        .child(spacer())
+        .children(refresh)
 }
 
-fn grid(state: &State, cards: Option<&[Card]>, columns: f32, height: f32, symbol: &'static rune::Icon) -> El {
-    let columns = columns as usize;
-    let rows: Vec<El> = match cards {
-        // Empty cards hold the place while the thumbnails are captured.
-        None => vec![row_of(columns, (0..columns).map(|index| placeholder(index, height)))],
-        Some([]) => {
-            let empty = match state.mode {
-                Mode::Display => empty("No displays to share", "Connect one, then refresh the list."),
-                _ => empty("No windows to share", "Open one, then refresh the list."),
-            };
-            return col().key("empty").grow(1.0).padding(4.0).child(empty);
-        }
-        Some(cards) => cards
-            .chunks(columns)
-            .enumerate()
-            .map(|(index, chunk)| {
-                let first = index * columns;
-                let chunk = chunk.iter().enumerate();
-                let cards = chunk.map(|(at, card)| source_card(state, first + at, card, height, symbol));
-                row_of(columns, cards).key(format!("row-{index}"))
-            })
-            .collect(),
+fn tab(state: &State, mode: Mode) -> El {
+    let selected = state.mode == mode;
+    let color = if selected { style::PAPER } else { style::SECONDARY };
+    // One stroke for the whole list: it travels to the tab that gets it.
+    let stroke = selected.then(|| {
+        style::tab_stroke()
+            .key("stroke")
+            .matched("tab-stroke")
+            .matched_motion(style::TAB_TRAVEL)
+            .transition(Transition::none())
+            .pin(Some(0.0), Some(40.0), Some(0.0), None)
+            .h(6.0)
+    });
+    style::pressable(row().h(44.0).items_center().radius(7.0), mode.name(), mode.name())
+        .role("tab")
+        .a11y_selected(selected)
+        .hover_group()
+        .child(style::label(mode.name(), style::TAB, color).group_color(style::paint(style::PAPER)))
+        .children(stroke)
+        .on_press(move |state: &mut State| {
+            if state.mode != mode {
+                state.choose(mode);
+            }
+        })
+}
+
+/// The contents of the tabs. The one arriving comes from the side away from the new tab and the
+/// one leaving goes on to it.
+fn panes(state: &State, width: f32, short: bool) -> El {
+    let travel = 26.0 * state.direction;
+    let slide = |x: f32| Transition::offset(x, 0.0).combined(Transition::opacity());
+    let content = match state.mode {
+        Mode::Screen => screens(state, width),
+        Mode::Window => windows(state, width, short),
+        Mode::Region => region(),
     };
-    col()
-        .key("sources")
-        .grow(1.0)
-        .min_h(0.0)
+    let pane = col()
+        .key(state.mode.name())
+        .role("tabpanel")
+        .label(state.mode.name())
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .transition(slide(-travel))
+        .transition_motion(style::TAB_TRAVEL, style::TAB_LEAVE)
         .child(
             col()
                 .key("scroll")
                 .grow(1.0)
                 .min_h(0.0)
-                // Room for the focus ring and the border of the selected card.
-                .padding(4.0)
-                .gap(14.0)
+                .px(MARK_ROOM)
+                .pb(MARK_ROOM)
                 .scroll(ScrollSpec::default())
-                .scroll_edge_fade(20.0)
-                .children(rows),
-        )
-}
-
-/// Cards of the same width, leaving the rest of a short row empty.
-fn row_of(columns: usize, cards: impl ExactSizeIterator<Item = El>) -> El {
-    let missing = columns - cards.len();
-    let empty = (0..missing).map(|_| el().grow(1.0).w(0.0));
-    row().gap(14.0).items_stretch().children(cards).children(empty)
-}
-
-fn source_card(state: &State, index: usize, card: &Card, height: f32, symbol: &'static rune::Icon) -> El {
-    let shared = state.is_shared(card.source);
-    let border = if shared { Color::srgb(STRONG) } else { style::wash(0.07) };
-    let (source, title, detail) = (card.source, card.title.clone(), card.detail.clone());
-    let preview = card.thumbnail.clone();
-    let badge = shared.then(|| {
-        row()
-            .gap(4.0)
-            .px(7.0)
-            .h(20.0)
-            .items_center()
-            .radius(10.0)
-            .fill(Color::srgb(STRONG).alpha(0.18))
-            .child(icon(&style::CHECK, 12.0).color(Color::srgb(STRONG)))
-            .child(text("Sharing").font(style::SMALL).color(Color::srgb(STRONG)))
-    });
-    let base = style::panel()
+                // A card reached with the keyboard stops with its focus ring in view.
+                .scroll_margin(MARK_ROOM)
+                .child(
+                    style::label(state.mode.privacy(), style::PROSE, style::SECONDARY)
+                        .mt(if short { 6.0 } else { 14.0 }),
+                )
+                .child(content),
+        );
+    el().key("panes")
         .grow(1.0)
-        .w(0.0)
-        .padding(8.0)
-        .gap(10.0)
-        .border(if shared { 2.0 } else { 1.0 }, border);
-    style::pressable(base, format!("source-{index}"), format!("{}, {}", card.title, card.detail))
-        .child(style::thumbnail(card.thumbnail.as_ref(), symbol, height))
+        .min_h(0.0)
+        .child_exit(slide(travel))
+        .child_exit_motion(style::TAB_LEAVE)
+        .child(pane)
+}
+
+/// What takes the place of a list: in the middle of the room it would have.
+fn centered(key: &str) -> El {
+    col().key(key.to_owned()).grow(1.0).center().gap(18.0).py(24.0)
+}
+
+fn loading() -> El {
+    centered("loading").child(el().size(205.0, 115.0).radius(4.0).fill(style::paint(style::SURFACE)).label("Loading"))
+}
+
+fn empty(content: &str) -> El {
+    centered("empty").child(style::label(content, style::PROSE, style::PAPER))
+}
+
+fn screens(state: &State, width: f32) -> El {
+    let Some(cards) = state.screens.as_deref() else { return loading() };
+    if cards.is_empty() {
+        return empty("No screens. Connect one, then refresh.");
+    }
+    let gap = 26.0;
+    let card_width = ((width - gap) / SCREEN_COLUMNS as f32).floor();
+    let size = [card_width, (card_width * 9.0 / 16.0).round()];
+    let rows = cards.chunks(SCREEN_COLUMNS).map(|chunk| {
+        let cards = chunk.iter().map(|card| source_card(state, card, size, 16.0));
+        // A single screen sits in the middle.
+        row().key(format!("{:?}", chunk[0].source)).gap(gap).justify_center().children(cards)
+    });
+    col().key("sources").grow(1.0).justify_center().py(24.0).gap(gap).children(rows)
+}
+
+fn windows(state: &State, width: f32, short: bool) -> El {
+    let Some(cards) = state.windows.as_deref() else { return loading() };
+    if cards.is_empty() {
+        return empty("No open windows. Open one, then refresh.");
+    }
+    // While something is shared the footer takes some of the height, so the cards are lower.
+    let (gap, row_gap, aspect) = match footer_note(state) {
+        Some(_) => (34.0, 18.0, 1.0 / 2.0),
+        None => (23.0, 19.0, 9.0 / 16.0),
+    };
+    let card_width = ((width - gap * (WINDOW_COLUMNS - 1) as f32) / WINDOW_COLUMNS as f32).floor();
+    let size = [card_width, (card_width * aspect).round()];
+    let rows = cards.chunks(WINDOW_COLUMNS).map(|chunk| {
+        let cards = chunk.iter().map(|card| source_card(state, card, size, 11.0));
+        row().key(format!("{:?}", chunk[0].source)).gap(gap).items_start().children(cards)
+    });
+    col()
+        .key("sources")
+        .mt(if short { 5.0 } else { 8.0 })
+        .pt(12.0)
+        .gap(row_gap)
+        .children(rows)
+}
+
+fn source_card(state: &State, card: &Card, [width, height]: [f32; 2], title_gap: f32) -> El {
+    let shared = state.is_shared(card.source);
+    let id = picture_id(card.source);
+    // A window's title can be all there is to know about it.
+    let detail = (card.detail != card.title).then_some(card.detail.as_str());
+    let name = [Some(card.title.as_str()), detail, shared.then_some("currently shared")];
+    let name = name.into_iter().flatten().collect::<Vec<_>>().join(", ");
+
+    let corners = style::corners([width, height], CORNER_REACH)
+        .key("corners")
+        .group_opacity(if shared { 1.0 } else { 0.0 }, 1.0)
+        .scale(if shared { 1.0 } else { 0.965 })
+        .group_scale(if shared { 1.0 } else { 1.0 / 0.965 })
+        .group_motion(style::fade(0.16), style::fade(0.16));
+    let picture = style::picture(card.thumbnail.as_ref(), [width, height])
+        .key(id.clone())
+        .matched(id)
+        .matched_motion(style::SOURCE_TRAVEL);
+
+    let (source, title, full_detail) = (card.source, card.title.clone(), card.detail.clone());
+    let preview = card.thumbnail.clone();
+    let base = col().w(width).radius(7.0).hover_group();
+    let base = style::pressable(base, format!("{:?}", card.source), name)
+        // A card is large: it doesn't shrink under the press.
+        .press_scale(1.0)
+        .child(el().size(width, height).child(picture).child(corners))
         .child(
             row()
-                .px(6.0)
-                .pb(4.0)
-                .gap(10.0)
+                .mt(title_gap)
+                .gap(12.0)
                 .items_center()
                 .child(
-                    col()
+                    style::label(card.title.as_str(), style::SOURCE_NAME, style::PAPER)
                         .grow(1.0)
                         .w(0.0)
-                        .gap(2.0)
-                        .child(text(card.title.as_str()).font(style::LABEL).color(Color::srgb(TEXT)).truncate())
-                        .child(text(card.detail.as_str()).font(style::SMALL).color(Color::srgb(MUTED)).truncate()),
+                        .truncate()
+                        .help_when_truncated(card.title.as_str()),
                 )
-                .children(badge),
+                .children(shared.then(|| style::glyph(&style::CHECK, 18.0, style::PAPER))),
         )
+        .children(detail.map(|detail| {
+            style::label(detail, style::SMALL, style::SECONDARY)
+                .mt(4.0)
+                .truncate()
+                .help_when_truncated(detail)
+        }))
         .on_press(move |state: &mut State| {
-            state.share(source, title.clone(), detail.clone(), preview.clone());
-        })
-}
-
-fn placeholder(index: usize, height: f32) -> El {
-    let bar = |width: f32| el().w(width).h(9.0).radius(4.5).fill(style::wash(0.07));
-    style::panel()
-        .key(format!("loading-{index}"))
-        .grow(1.0)
-        .w(0.0)
-        .padding(8.0)
-        .gap(10.0)
-        .label("Loading")
-        .child(style::thumbnail(None, &style::REFRESH, height))
-        .child(col().px(6.0).pb(4.0).h(42.0).gap(9.0).justify_center().child(bar(110.0)).child(bar(70.0)))
-}
-
-fn empty(title: &str, detail: &str) -> El {
-    style::panel()
-        .grow(1.0)
-        .center()
-        .gap(6.0)
-        .child(text(title).font(style::HEADING).color(Color::srgb(TEXT)))
-        .child(text(detail).font(style::BODY).color(Color::srgb(MUTED)))
+            state.share(source, title.clone(), full_detail.clone(), preview.clone());
+        });
+    if shared { base.help("Currently shared") } else { base }
 }
 
 fn region() -> El {
-    style::panel()
-        .grow(1.0)
-        .center()
-        .gap(16.0)
-        .child(canvas(illustration()).size(220.0, 128.0).label("A selection on a screen"))
+    centered("region")
+        .child(canvas(illustration()).size(206.0, 206.0 * 135.0 / 210.0).a11y_hidden())
         .child(
-            col()
-                .gap(4.0)
-                .items_center()
-                .child(text("Share part of a screen").font(style::HEADING).color(Color::srgb(TEXT)))
-                .child(
-                    text("Drag a rectangle on any display, adjust it and confirm. Esc cancels.")
-                        .font(style::BODY)
-                        .color(Color::srgb(MUTED)),
-                ),
-        )
-        .child(
-            style::button("select", "Select a region", Some(&style::REGION), Weight::Primary)
+            style::button("select", "Select region", "Select region", None, Weight::Light)
                 .on_press(|state: &mut State, tx: &mut Tx| state.select_region(tx)),
         )
 }
 
-/// A selection with its handles, over a screen with a few windows.
+/// A selection with its handles, over the drawing of a screen.
 fn illustration() -> Shape {
-    let gray = style::wash(0.07);
-    let accent = Color::srgb(STRONG);
-    let shape = Shape::new()
-        .rounded_rect([0.0, 0.0, 220.0, 128.0], 10.0, Color::srgb(style::WELL))
-        .rounded_rect([14.0, 14.0, 96.0, 62.0], 5.0, gray)
-        .rounded_rect([124.0, 14.0, 82.0, 100.0], 5.0, gray)
-        .rounded_rect([14.0, 86.0, 96.0, 28.0], 5.0, gray)
-        .rounded_rect([52.0, 34.0, 118.0, 66.0], 3.0, accent.alpha(0.16));
-    let [left, top, right, bottom] = [52.0, 34.0, 170.0, 100.0];
-    let corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
-    let shape = shape.stroke_with(corners.to_vec(), true, 1.5, rune::LineCap::Round, accent);
-    corners.into_iter().fold(shape, |shape, [x, y]| {
-        shape
-            .rounded_rect([x - 4.5, y - 4.5, 9.0, 9.0], 2.5, accent)
-            .rounded_rect([x - 3.0, y - 3.0, 6.0, 6.0], 1.5, Color::WHITE)
-    })
+    let line = style::paint(0x96999d);
+    let chosen = style::paint(style::PAPER);
+    let stroke = |shape: Shape, path: &str, color| shape.stroke_svg(path, 1.7, rune::LineCap::Butt, color);
+    let screen = "M19 12H185Q190 12 190 17V113Q190 118 185 118H19Q14 118 14 113V17Q14 12 19 12Z";
+    let shape = stroke(Shape::new(), screen, line);
+    let shape = stroke(shape, "M88 128H116M102 118V128M15 39H189M44 39V117", line);
+    let shape = shape.rect([75.0, 28.0, 126.0, 67.0], style::paint(0x35373a));
+    let shape = stroke(shape, "M75 28H201V95H75Z", chosen);
+    let handles = [[75.0, 28.0], [201.0, 28.0], [75.0, 95.0], [201.0, 95.0]];
+    let shape = handles
+        .into_iter()
+        .fold(shape, |shape, [x, y]| shape.rounded_rect([x - 3.0, y - 3.0, 6.0, 6.0], 1.0, chosen));
+    shape.view_box(210.0, 135.0)
 }
 
-/// While something is shared, says what and offers to keep it.
+/// What the footer has to say: that the shared source went away, or that one is still shared.
+fn footer_note(state: &State) -> Option<String> {
+    match &state.status {
+        Status::Sharing(shared) => Some(format!("Sharing {}. Changing the source clears the ink.", shared.title)),
+        _ => state.lost.as_ref().map(|title| format!("{title} closed or minimized. Sharing stopped.")),
+    }
+}
+
 fn footer(state: &State) -> Option<El> {
-    let Status::Sharing(shared) = &state.status else { return None };
-    let note = format!("Still sharing {} until you choose something else.", shared.title);
+    let note = footer_note(state)?;
+    let shared = state.status.area().is_some();
+    let cancel = shared.then(|| {
+        style::button("cancel", "Cancel changing what is shared", "Cancel", None, Weight::Raised)
+            .on_press(|state: &mut State| state.page = Page::Session)
+    });
+    let note = style::label(note, style::SMALL, style::SECONDARY)
+        .grow(1.0)
+        .w(0.0)
+        // A long title must not cut off what happened.
+        .wrap();
     Some(
         row()
-            .gap(12.0)
+            .key("footer")
+            .min_h(42.0)
+            .px(MARK_ROOM)
+            .gap(15.0)
             .items_center()
-            .child(text(note).font(style::SMALL).color(Color::srgb(FAINT)).grow(1.0).w(0.0).truncate())
-            .child(
-                style::button("keep", "Keep sharing it", None, Weight::Secondary)
-                    .on_press(|state: &mut State| state.page = Page::Session),
-            ),
+            .child(if shared { note } else { note.role("alert") })
+            .children(cancel),
     )
 }

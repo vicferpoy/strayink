@@ -1,36 +1,62 @@
-//! Colors, type, icons and the small pieces every screen of the control window shares.
+//! Colors, type, icons, motion and the small pieces every screen of the control window shares.
+//! The values are the ones of DESIGN.md.
 
 use rune::{
-    Color, Cursor, El, Icon, LineCap, Pixels, Shape, Spring, SurfaceFit, TextStyle, canvas, col, el,
-    icon, row, text,
+    Color, Cursor, Curve, Easing, El, HelpLook, Icon, Pixels, Shadow, Shape, Spring, SurfaceFit,
+    TextStyle, canvas, canvas_with, el, icon, row, text,
 };
-use rune_kit_core::{Kit, PaletteSeed};
 
-pub const BACKGROUND: u32 = 0x0f1011;
-pub const SURFACE: u32 = 0x18191b;
-/// The dark backdrop of a thumbnail.
-pub const WELL: u32 = 0x0a0a0b;
-pub const TEXT: u32 = 0xf3f5f7;
-pub const MUTED: u32 = 0xa8acb3;
-pub const FAINT: u32 = 0x777b83;
-/// Marks what is selected and fills the main button, with `ON_STRONG` on top.
-pub const STRONG: u32 = 0xf3f5f7;
-pub const ON_STRONG: u32 = 0x181a1d;
-/// Only for the logo and the ink.
-const RED: u32 = 0xe5484d;
-pub const SUCCESS: u32 = 0x3dd68c;
-pub const WARNING: u32 = 0xffb224;
+pub const GROUND: u32 = 0x17181a;
+pub const SURFACE: u32 = 0x222427;
+pub const HOVER: u32 = 0x333539;
+pub const RULE: u32 = 0x45484d;
+/// Text, the selected tab, focus and the main button.
+pub const PAPER: u32 = 0xf6f5f1;
+pub const SECONDARY: u32 = 0xbcbec2;
+/// Says that the ink is hidden on this computer.
+pub const HIDDEN_INK: u32 = 0xffcc87;
+/// Behind a picture that doesn't fill its box, and in place of one that couldn't be taken.
+const PICTURE_GROUND: u32 = 0x101113;
+const TRACK_OFF: u32 = 0x858a91;
+const PAPER_HOVER: u32 = 0xdededa;
+
+pub fn paint(color: u32) -> Color {
+    Color::srgb(color)
+}
 
 /// The only family of the interface. `assets/fonts` says why the file calls it so.
 pub const FAMILY: &str = "Studio Latin 09";
 pub const FONT: &[u8] = include_bytes!("../../assets/fonts/museo-moderno.ttf");
 
 // Nothing goes below 13 points, where this font's "rn" reads as "m".
-pub const TITLE: TextStyle = TextStyle::new(25.0, 650.0);
-pub const HEADING: TextStyle = TextStyle::new(16.0, 600.0);
-pub const BODY: TextStyle = TextStyle::new(14.0, 550.0).lh(20.0);
-pub const LABEL: TextStyle = TextStyle::new(14.0, 600.0).lh(18.0);
-pub const SMALL: TextStyle = TextStyle::new(13.0, 550.0).lh(18.0);
+pub const TAB: TextStyle = TextStyle::new(19.0, 550.0).lh(26.0).tracking(-0.4);
+pub const SOURCE_NAME: TextStyle = TextStyle::new(16.0, 580.0).lh(21.0);
+pub const SESSION_NAME: TextStyle = TextStyle::new(18.0, 575.0).lh(24.0).tracking(-0.3);
+pub const LEAD: TextStyle = TextStyle::new(17.0, 530.0).lh(26.0);
+pub const SETTING: TextStyle = TextStyle::new(16.0, 495.0).lh(21.0);
+pub const CONTROL: TextStyle = TextStyle::new(14.0, 530.0).lh(20.0);
+pub const PROSE: TextStyle = TextStyle::new(14.0, 480.0).lh(21.0);
+pub const SMALL: TextStyle = TextStyle::new(13.0, 460.0).lh(19.0);
+
+// Movement runs on springs, so that an interrupted one keeps its velocity. Rune takes a spring's
+// undamped period, which is 2π divided by the design's ω, or the design's time for the rest.
+// Fades run on the design's "settle" curve.
+const SETTLE: Easing = Easing::cubic(0.2, 0.0, 0.0, 1.0);
+
+pub const PRESS: Spring = Spring::new(0.085, 0.0);
+/// The stroke under the tabs, and the contents arriving with it: ω 34.
+pub const TAB_TRAVEL: Spring = Spring::new(0.185, 0.0);
+/// The contents of the tab that was left: ω 49.
+pub const TAB_LEAVE: Spring = Spring::new(0.128, 0.0);
+/// A source picture on its way to its place in the next state: ω 28.
+pub const SOURCE_TRAVEL: Spring = Spring::new(0.224, 0.0);
+pub const THUMB: Spring = Spring::new(0.22, 0.0);
+pub const ARRIVE: Spring = Spring::new(0.24, 0.0);
+pub const DETAILS_ARRIVE: Spring = Spring::new(0.2, 0.0);
+
+pub const fn fade(seconds: f32) -> Curve {
+    Curve::tween(seconds, SETTLE)
+}
 
 macro_rules! icons {
     ($($name:ident => $body:literal),* $(,)?) => {
@@ -38,7 +64,7 @@ macro_rules! icons {
             name: stringify!($name),
             view: 24.0,
             body: concat!(
-                r#"<g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">"#,
+                r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">"#,
                 $body,
                 "</g>",
             ),
@@ -47,128 +73,203 @@ macro_rules! icons {
 }
 
 icons! {
-    DISPLAY => r#"<rect x="3" y="4" width="18" height="12.5" rx="2"/><path d="M8.5 20.5h7M12 16.5v4"/>"#,
-    WINDOW => r#"<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M6.5 6.8h.01M9 6.8h.01"/>"#,
-    REGION => r#"<path d="M4 8V6a2 2 0 0 1 2-2h2M11 4h2M16 4h2a2 2 0 0 1 2 2v2M20 11v2M20 16v2a2 2 0 0 1-2 2h-2M13 20h-2M8 20H6a2 2 0 0 1-2-2v-2M4 13v-2"/>"#,
-    REFRESH => r#"<path d="M19.5 9.5A8 8 0 0 0 5 8.5M4.5 14.5A8 8 0 0 0 19 15.5M5 4v4.5h4.5M19 20v-4.5h-4.5"/>"#,
-    COPY => r#"<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>"#,
-    CHECK => r#"<path d="M5 12.5l4.5 4.5L19 7"/>"#,
-    ERASER => r#"<path d="M7 20h12M5.5 16.5l-1-1a2 2 0 0 1 0-2.8l8.2-8.2a2 2 0 0 1 2.8 0l3.5 3.5a2 2 0 0 1 0 2.8L11 18.8a4 4 0 0 1-5.5-2.3zM8.5 9l6.5 6.5"/>"#,
-    TABLET => r#"<rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M11 17.5h2"/>"#,
-    ALERT => r#"<path d="M12 4.5l8.5 14.5h-17zM12 10v4M12 16.8h.01"/>"#,
+    CLOSE => r#"<path d="M6 6l12 12M18 6 6 18"/>"#,
+    REFRESH => r#"<path d="M20 9a8 8 0 1 0 0 6M20 4v5h-5"/>"#,
+    CHECK => r#"<path d="M3 13l6 6L21 5"/>"#,
+    COPY => r#"<path d="M9 10q0-2 2-2h8q2 0 2 2v9q0 2-2 2h-8q-2 0-2-2ZM15 8V5q0-2-2-2H5q-2 0-2 2v8q0 2 2 2h4"/>"#,
+    ERASE => r#"<path d="M3 16Q2 15 3 14L13 4Q14 3 15 4L21 10Q22 11 21 12L13 20H7ZM7 10L16 19M13 20H22"/>"#,
+    STOP => r#"<path fill="currentColor" d="M6 4h12q2 0 2 2v12q0 2-2 2H6q-2 0-2-2V6Q4 4 6 4Z"/>"#,
+    HIDDEN => r#"<path d="m3 3 18 18M9 5q8-2 13 7l-3 4M6 7l-4 5q6 9 14 6m-7-9a4 4 0 0 0 6 6"/>"#,
+    TABLET_WAITING => r#"<path d="M2 12V7Q2 4 5 4H13M22 12V17Q22 20 19 20H11M17 4H19Q22 4 22 7V8M7 20H5Q2 20 2 17V16"/>"#,
+    TABLET_CONNECTED => r#"<rect x="2" y="4" width="20" height="16" rx="3"/><path d="M5.5 14Q10 7 11 11T18.5 9" stroke-width="2.1"/>"#,
 }
 
-/// The mark with the name of the app, as `lockup-on-dark.svg` draws them. This is the drawing for
-/// heights above 24 px.
-pub fn lockup(height: f32) -> El {
+pub fn glyph(symbol: &'static Icon, size: f32, color: u32) -> El {
+    icon(symbol, size).color(paint(color))
+}
+
+pub fn label(content: impl Into<String>, style: TextStyle, color: u32) -> El {
+    text(content.into()).font(style).color(paint(color))
+}
+
+/// The mark with the name of the app, `width` points wide. The only drawing of it in the window: it
+/// is read from the file, whose first path is the corners, the second the ink and the rest the name.
+pub fn lockup(width: f32) -> El {
     const SVG: &str = include_str!("../../assets/logo/lockup-on-dark.svg");
-    const VIEW: (f32, f32) = (377.0, 96.0);
-    // The three paths of the drawing, in order: the corners, the ink and the name.
-    let mut paths = SVG.split(r#" d=""#).skip(1).filter_map(|rest| rest.split('"').next());
-    let [corners, ink, name] = std::array::from_fn(|_| paths.next().unwrap_or_default());
+    const LIGHT: u32 = 0xf3f5f7;
+    const RED: u32 = 0xe5484d;
+    let values = |attribute| SVG.split(attribute).skip(1).filter_map(|rest| rest.split('"').next());
+    let mut view = values(r#"viewBox=""#).flat_map(str::split_whitespace).skip(2).filter_map(|side| side.parse().ok());
+    let [view_width, view_height]: [f32; 2] = std::array::from_fn(|_| view.next().expect("the logo has a view box"));
+    let mut paths = values(r#" d=""#);
+    let [corners, ink] = std::array::from_fn(|_| paths.next().expect("the logo has corners and ink"));
+    let scale = width / view_width;
     let mark = Shape::new()
         // The view box scales the paths but not the width of a stroke.
-        .stroke_svg(corners, 10.0 * height / VIEW.1, LineCap::Round, Color::srgb(TEXT))
-        .fill_svg(ink, Color::srgb(RED))
-        .fill_svg(name, Color::srgb(TEXT))
-        .view_box(VIEW.0, VIEW.1);
-    canvas(mark).size(height * VIEW.0 / VIEW.1, height).label("Inkpane")
+        .stroke_svg(corners, 10.0 * scale, rune::LineCap::Round, paint(LIGHT))
+        .fill_svg(ink, paint(RED))
+        .fill_svg(&paths.collect::<Vec<_>>().join(" "), paint(LIGHT))
+        .view_box(view_width, view_height);
+    canvas(mark).size(width, view_height * scale).label("Inkpane")
 }
 
-pub fn kit() -> Kit {
-    let seed = PaletteSeed {
-        bg: Color::srgb(BACKGROUND),
-        fg: Color::srgb(TEXT),
-        accent: Color::srgb(STRONG),
-    };
-    let mut kit = Kit::from_palette(seed);
-    // The labels of the segmented control.
-    kit.ty.ui = LABEL;
-    kit.c.border_focus = Color::srgb(STRONG);
-    // The track of a switch that is on is light, so its knob can't be white.
-    kit.c.knob_on = Color::srgb(ON_STRONG);
-    kit
+/// The stroke under the selected tab, tapered at both ends.
+pub fn tab_stroke() -> El {
+    canvas_with(|[width, height], _| {
+        // Curves of the design's drawing, in a box of 100 by 6: control point, then end.
+        const CURVES: [[[f32; 2]; 2]; 4] = [
+            [[36.0, 0.5], [99.0, 2.0]],
+            [[101.0, 3.0], [98.0, 4.0]],
+            [[76.0, 4.0], [2.0, 6.0]],
+            [[-1.0, 6.0], [1.0, 3.0]],
+        ];
+        let mut from = [1.0, 3.0];
+        let mut points = Vec::new();
+        for [control, to] in CURVES {
+            for step in 1..=6 {
+                let t = step as f32 / 6.0;
+                let at = |axis: usize| {
+                    (1.0 - t) * (1.0 - t) * from[axis] + 2.0 * (1.0 - t) * t * control[axis] + t * t * to[axis]
+                };
+                points.push([at(0) * width / 100.0, at(1) * height / 6.0]);
+            }
+            from = to;
+        }
+        Shape::new().fill(points, paint(PAPER))
+    })
 }
 
-/// A color of white at `opacity`, for borders and washes on dark surfaces.
-pub fn wash(opacity: f32) -> Color {
-    Color::WHITE.alpha(opacity)
+/// How hints look: ink on paper, after a moment over something, or at once with the keyboard.
+pub fn help_look() -> HelpLook {
+    let shadow = Shadow { y: 2.0, blur: 6.0, color: Color::BLACK.alpha(0.13), ..Shadow::default() };
+    HelpLook::system(true)
+        .fill(paint(PAPER))
+        .ink(paint(GROUND))
+        .ring(0.0, Color::TRANSPARENT)
+        .radius(5.0)
+        .padding(10.0, 6.0)
+        .font(TextStyle::new(13.0, 530.0).lh(19.0))
+        .max_width(Some(330.0))
+        .gap(7.0)
+        .margin(6.0)
+        .delay(0.48)
+        .on_focus(true)
+        .fade(0.09, 0.09, 1.0)
+        .shadows([shadow])
 }
 
-/// Something to press, with its hover, press and keyboard focus looks.
-pub fn pressable(element: El, key: impl Into<String>, label: impl Into<String>) -> El {
+/// Something to press: it takes the keyboard, and shrinks a little while it is held.
+pub fn pressable(element: El, key: impl Into<String>, name: impl Into<String>) -> El {
     element
         .key(key.into())
         .role("button")
-        .label(label)
+        .label(name)
         .focusable(true)
         .press_on_return()
-        .focus_ring(2.0, 2.0, Color::srgb(STRONG))
+        .focus_ring(2.0, 3.0, paint(PAPER))
         .cursor(Cursor::Pointer)
-        .hover(wash(0.06))
-        .press(Color::BLACK.alpha(0.18))
+        .press_scale(0.955)
+        .press_motion(PRESS, PRESS)
 }
 
-/// How much a button stands out.
+/// The looks of a button with a label.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Weight {
-    Primary,
-    Secondary,
+    /// The one thing to do: paper.
+    Light,
+    /// Beside a source: raised.
+    Raised,
+    /// An action of the session: a surface.
+    Control,
+    /// A way to something else: only words.
     Quiet,
+    /// The way out of something floating.
+    Plain,
 }
 
-/// The look of a button with a label. Add its handler with `on_press`.
-pub fn button(key: &str, label: &str, symbol: Option<&'static Icon>, weight: Weight) -> El {
-    let (fill, border, ink) = match weight {
-        Weight::Primary => (Color::srgb(STRONG), Color::TRANSPARENT, Color::srgb(ON_STRONG)),
-        Weight::Secondary => (wash(0.06), wash(0.09), Color::srgb(TEXT)),
-        Weight::Quiet => (Color::TRANSPARENT, Color::TRANSPARENT, Color::srgb(MUTED)),
+/// A button with a label. Add its handler with `on_press`.
+pub fn button(key: &str, name: &str, content: &str, symbol: Option<(&'static Icon, f32)>, weight: Weight) -> El {
+    let (fill, hover, ink, height, pad) = match weight {
+        Weight::Light => (paint(PAPER), PAPER_HOVER, GROUND, 40.0, 18.0),
+        Weight::Raised => (paint(HOVER), HOVER, PAPER, 36.0, 10.0),
+        Weight::Control => (paint(SURFACE), HOVER, PAPER, 40.0, 10.0),
+        Weight::Quiet => (Color::TRANSPARENT, HOVER, SECONDARY, 36.0, 10.0),
+        Weight::Plain => (Color::TRANSPARENT, HOVER, PAPER, 36.0, 10.0),
     };
-    let base = row().h(36.0).px(14.0).gap(8.0).center().radius(10.0).fill(fill).border(1.0, border);
-    let base = pressable(base, key, label);
-    // A light button darkens under the pointer, as a light wash wouldn't show.
-    let base = if weight == Weight::Primary { base.hover(Color::BLACK.alpha(0.08)) } else { base };
-    base.children(symbol.map(|symbol| icon(symbol, 16.0).color(ink)))
-        .child(text(label).font(LABEL).color(ink))
+    let style = match weight {
+        Weight::Light => TextStyle::new(14.0, 610.0).lh(20.0),
+        _ => CONTROL,
+    };
+    let base = row().h(height).px(pad).gap(8.0).center().radius(7.0).fill(fill).hover_fill(paint(hover));
+    pressable(base, key, name)
+        .children(symbol.map(|(symbol, size)| glyph(symbol, size, ink)))
+        .child(label(content, style, ink))
 }
 
-/// A thumbnail on its dark backdrop, or `symbol` while there is none.
-pub fn thumbnail(pixels: Option<&Pixels>, symbol: &'static Icon, height: f32) -> El {
-    let well = el().w_full().h(height).radius(10.0).fill(Color::srgb(WELL)).center();
-    match pixels {
-        Some(pixels) => well.child(el().w_full().h_full().radius(10.0).pixels_fit(pixels, SurfaceFit::Fit)),
-        None => well.child(icon(symbol, 28.0).color(Color::srgb(FAINT))),
-    }
+/// A button that is only an icon, with its name as its hint.
+pub fn icon_button(key: &str, name: &str, symbol: &'static Icon, size: f32) -> El {
+    let base = row().size(36.0, 36.0).center().radius(7.0).hover_fill(paint(HOVER));
+    pressable(base, key, name).child(glyph(symbol, size, PAPER))
 }
 
-/// A title with its explanation under it.
-pub fn heading(title: &str, detail: &str) -> El {
-    titled(title, text(detail).font(BODY).color(Color::srgb(MUTED)).wrap())
+/// A picture of a source in a box of `[width, height]`, fitted whole.
+pub fn picture(pixels: Option<&Pixels>, [width, height]: [f32; 2]) -> El {
+    let ground = el().size(width, height).radius(5.0).fill(paint(PICTURE_GROUND));
+    ground.children(pixels.map(|pixels| el().w_full().h_full().radius(5.0).pixels_fit(pixels, SurfaceFit::Fit)))
 }
 
-/// A heading with something else than plain text under its title.
-pub fn titled(title: &str, detail: El) -> El {
-    col().gap(6.0)
-        .child(text(title).font(TITLE).color(Color::srgb(TEXT)).role("heading"))
-        .child(detail)
+/// The two opposite corners that mark a source around its picture, `reach` points outside a box
+/// of `[width, height]`. They take no room of their own.
+pub fn corners([width, height]: [f32; 2], reach: f32) -> El {
+    let shape = canvas_with(|[width, height], _| {
+        let (long, short, radius, line) = (25.0, 13.0, 6.0, 2.0);
+        let inset = line / 2.0 + 1.0;
+        let corner = |x: f32, y: f32, way: f32| {
+            format!(
+                "M{x} {}V{}Q{x} {y} {} {y}H{}",
+                y + way * short,
+                y + way * radius,
+                x + way * radius,
+                x + way * long,
+            )
+        };
+        Shape::new()
+            .stroke_svg(&corner(inset, inset, 1.0), line, rune::LineCap::Butt, paint(PAPER))
+            .stroke_svg(&corner(width - inset, height - inset, -1.0), line, rune::LineCap::Butt, paint(PAPER))
+    });
+    shape.pin(Some(-reach), Some(-reach), None, None).size(width + 2.0 * reach, height + 2.0 * reach)
 }
 
-/// A rounded surface that groups what belongs together.
-pub fn panel() -> El {
-    col().radius(14.0).fill(Color::srgb(SURFACE)).border(1.0, wash(0.07))
-}
-
-/// A status light. It stays still, so that waiting costs no CPU.
-pub fn dot(color: u32) -> El {
-    let color = Color::srgb(color);
-    el().size(14.0, 14.0)
-        .center()
-        .radius(7.0)
-        .fill(color.alpha(0.18))
-        .child(el().size(8.0, 8.0).radius(4.0).fill(color))
-}
-
-/// The curve screens and notices arrive on.
-pub fn arrival() -> Spring {
-    Spring::new(0.45, 0.0)
+/// The track and thumb of a switch. The row around it takes the press, as a `press_group`.
+pub fn switch_track(on: bool) -> El {
+    // While held, the thumb widens towards the middle of the track.
+    let widen = if on { -2.5 } else { 2.5 };
+    el().size(40.0, 22.0)
+        .radius(6.0)
+        .fill(paint(TRACK_OFF))
+        .child(
+            el().key("paper")
+                .pin(Some(0.0), Some(0.0), None, None)
+                .size(40.0, 22.0)
+                .radius(6.0)
+                .fill(paint(PAPER))
+                .opacity(if on { 1.0 } else { 0.0 })
+                .opacity_motion(fade(0.16)),
+        )
+        .child(
+            el().key("thumb")
+                .pin(Some(3.0), Some(3.0), None, None)
+                .size(16.0, 16.0)
+                .offset(if on { 18.0 } else { 0.0 }, 0.0)
+                .offset_motion(THUMB)
+                .child(
+                    el().size(16.0, 16.0)
+                        .radius(4.0)
+                        .fill(paint(GROUND))
+                        .group_press()
+                        .press_scale_xy(1.32, 1.0)
+                        .press_offset(widen, 0.0)
+                        .press_motion(Spring::new(0.08, 0.0), THUMB),
+                ),
+        )
 }
