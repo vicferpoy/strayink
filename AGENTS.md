@@ -33,6 +33,7 @@ and how to run it. "Inkpane" is a provisional name.
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
 | `web/ink.js` | What each stroke looks like on the tablet, and what the eraser touches |
+| `web/toolbar.js` | The toolbar and its panels: the choice of tool, color and style, remembered in the browser |
 | `assets/logo/` | The logo and app icons. `build.rs` puts the Windows one in the `.exe` |
 
 Rules that are easy to break:
@@ -56,7 +57,12 @@ Rules that are easy to break:
   pointer included, and tablets keep showing everything. The outline has its own switch.
 - **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
   canvas: trace through it, and send positions relative to the screen. Fingers only move the view.
-  Nothing may cover the canvas, or it loses its low latency.
+- **Nothing may stay over the canvas,** or it loses its low latency. The toolbar takes its own space,
+  also in portrait, where `park` in `web/app.js` moves it down to the picture. Its panels and notices
+  lie over the canvas only for a moment, and a pen that touches the screen closes them and draws.
+- **`web/toolbar.js` never touches the canvas or the socket.** It asks `web/app.js` for things through
+  the actions it is created with, and `web/app.js` reads and updates it through what `createToolbar`
+  returns.
 - **What is shared is part of one display** (`source::Area`): the recorder crops to it, the overlay
   covers it and `Ink` has its size in points. Change it through `Sharing`, which keeps the three
   together. Sharing something else drops the drawing; resizing a window keeps it. A shared window's
@@ -165,8 +171,8 @@ CI has two independent workflows, and each one starts only when its files change
 
 - **Windows:** works. The first version was tried on the real tablet over Wi-Fi, with round trips below
   100 ms. The current one adds the live screen, shapes and the shared drawing. It passed checks with
-  simulated tablets and was run once by the owner, without detailed feedback yet. The new brushes,
-  shapes, eraser and redo have no buttons yet, and have only been checked headless.
+  simulated tablets and was run once by the owner, without detailed feedback yet. The toolbar, the new
+  brushes and shapes, the eraser and redo have only been checked headless.
 - **Choosing what to share:** on a Windows desktop with two displays (125% and 100%), the overlay and
   the recorded picture matched the chosen area, and a shared window was followed as it moved, changed
   size and was minimized. The region selector covered both displays and worked with the keyboard.

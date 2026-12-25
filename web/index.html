@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#101113">
+<meta name="theme-color" content="#111315">
 <title>Inkpane</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
@@ -11,62 +11,116 @@
 </head>
 <body data-state="connecting">
 
-<header>
-  <div id="toolbar" role="toolbar" focusgroup="toolbar wrap" aria-label="Drawing" aria-controls="canvas">
-    <div role="group" aria-label="Tool">
-      <button type="button" data-tool="pen" aria-pressed="true" aria-label="Pen" title="Pen">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19 4 20zM14 6.5l3.5 3.5"/></svg>
-      </button>
-      <button type="button" data-tool="arrow" aria-pressed="false" aria-label="Arrow" title="Arrow">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5M9.5 5H19v9.5"/></svg>
-      </button>
-      <button type="button" data-tool="rectangle" aria-pressed="false" aria-label="Rectangle" title="Rectangle">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="1"/></svg>
-      </button>
-      <button type="button" data-tool="ellipse" aria-pressed="false" aria-label="Ellipse" title="Ellipse">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="7.5"/></svg>
-      </button>
+<!-- The dock sits above the canvas, never on it: the palm rests below, and nothing may cover a
+     desynchronized canvas without giving up its low latency. -->
+<div id="dock" role="group" aria-label="Drawing controls">
+  <button type="button" id="expand"><svg data-icon="pen"></svg><span class="dot"></span><svg data-icon="down" class="caret"></svg></button>
+  <div class="row">
+    <div class="cluster">
+      <button type="button" id="brushes" class="selector" popovertarget="brushes-panel"><svg data-icon="pen"></svg><svg data-icon="down" class="caret"></svg></button>
+      <button type="button" id="shapes" class="selector" popovertarget="shapes-panel"><svg data-icon="arrow"></svg><svg data-icon="down" class="caret"></svg></button>
+      <button type="button" id="eraser" aria-label="Stroke eraser" title="Stroke eraser"><svg data-icon="eraser"></svg></button>
     </div>
-    <span role="separator" aria-orientation="vertical"></span>
-    <div role="group" aria-label="Color">
-      <button type="button" data-color="#e5484d" aria-pressed="true" aria-label="Red" title="Red"></button>
-      <button type="button" data-color="#ffb224" aria-pressed="false" aria-label="Amber" title="Amber"></button>
-      <button type="button" data-color="#30a46c" aria-pressed="false" aria-label="Green" title="Green"></button>
-      <button type="button" data-color="#0090ff" aria-pressed="false" aria-label="Blue" title="Blue"></button>
+    <span class="sep"></span>
+    <div class="cluster">
+      <button type="button" id="current-color" popovertarget="color-panel"><span class="dot"></span></button>
+      <button type="button" class="quick"><span class="dot"></span></button>
+      <button type="button" class="quick"><span class="dot"></span></button>
+      <button type="button" class="quick"><span class="dot"></span></button>
     </div>
-    <span role="separator" aria-orientation="vertical"></span>
-    <div role="group" aria-label="Drawing actions">
-      <button type="button" id="undo" aria-label="Undo" title="Undo">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9"/></svg>
-      </button>
-      <button type="button" id="clear" aria-label="Clear drawing" title="Clear drawing">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5.5M14 11v5.5"/></svg>
-      </button>
-      <button type="button" id="copy" aria-label="Copy screenshot to the computer" title="Copy screenshot to the computer">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5v-3a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/></svg>
-      </button>
+    <span class="sep"></span>
+    <div class="cluster">
+      <button type="button" id="undo" aria-label="Undo" title="Undo"><svg data-icon="undo"></svg></button>
+      <button type="button" id="redo" aria-label="Redo" title="Redo"><svg data-icon="redo"></svg></button>
+      <button type="button" id="clear" aria-label="Clear drawing" title="Clear drawing"><svg data-icon="clear"></svg></button>
     </div>
-    <span role="separator" aria-orientation="vertical"></span>
-    <button type="button" id="hide" aria-pressed="false" aria-label="Hide drawing on the computer" title="Hide drawing on the computer">
-      <svg viewBox="0 0 24 24" aria-hidden="true" class="off"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>
-      <svg viewBox="0 0 24 24" aria-hidden="true" class="on"><path d="M9.5 5.8A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4M6 7.5A16.4 16.4 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4-.9M9.9 9.9a3 3 0 0 0 4.2 4.2M4 4l16 16"/></svg>
-    </button>
-    <button type="button" id="fullscreen" aria-pressed="false" aria-label="Full screen" title="Full screen">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>
-    </button>
   </div>
-  <div id="connection">
-    <p id="notice" role="status"></p>
-    <span id="hidden-state" hidden>Hidden on computer</span>
-    <button type="button" id="zoom" title="Show the whole screen" hidden></button>
-    <span id="latency" title="Round trip to the computer"></span>
+  <span class="sep between"></span>
+  <div class="row">
+    <div class="cluster">
+      <button type="button" id="visibility"><svg data-icon="visibility"></svg><span><small>Computer</small><span id="ink-state"></span></span></button>
+      <button type="button" id="copy" aria-label="Copy screenshot to computer clipboard" title="Copy screenshot to computer clipboard"><svg data-icon="copy"></svg>Copy</button>
+    </div>
+    <span class="sep"></span>
+    <div class="cluster">
+      <button type="button" id="fullscreen"><svg data-icon="full"></svg></button>
+      <button type="button" id="zoom" aria-label="Reset zoom to 100%" title="Reset zoom to 100%" hidden><span id="zoom-level"></span><svg data-icon="close"></svg></button>
+      <button type="button" id="more" popovertarget="more-panel" aria-label="More · Connected" title="More · Connected"><svg data-icon="more"></svg><span class="signal"></span></button>
+      <button type="button" id="collapse" aria-label="Collapse toolbar" title="Collapse toolbar"><svg data-icon="up"></svg></button>
+    </div>
   </div>
-</header>
+</div>
 
 <main>
   <canvas id="canvas" aria-label="Your computer's screen, to draw on"></canvas>
   <div id="message" role="status"></div>
 </main>
+
+<div id="brushes-panel" class="panel" popover role="dialog" aria-label="Brushes">
+  <header>
+    <h2>Brushes</h2><span class="dot"></span>
+    <button type="button" class="close" popovertarget="brushes-panel" popovertargetaction="hide" aria-label="Close"><svg data-icon="close"></svg></button>
+  </header>
+  <div id="brush-list" class="choices" role="group" aria-label="Brush"></div>
+  <hr>
+  <label class="meter"><span>Thickness</span><input type="range" id="brush-width" min="1" aria-label="Thickness"><output></output></label>
+  <label class="meter"><span>Opacity</span><input type="range" id="brush-opacity" min="1" max="100" aria-label="Opacity"><output></output></label>
+</div>
+
+<div id="shapes-panel" class="panel" popover role="dialog" aria-label="Shapes">
+  <header>
+    <h2>Shapes</h2><span id="shape-name"></span>
+    <button type="button" class="close" popovertarget="shapes-panel" popovertargetaction="hide" aria-label="Close"><svg data-icon="close"></svg></button>
+  </header>
+  <div id="shape-list" class="choices" role="group" aria-label="Shape"></div>
+  <hr>
+  <h3 id="fill-title">Fill for closed shapes</h3>
+  <div class="choices fill" role="group" aria-labelledby="fill-title">
+    <button type="button" data-fill="outline"><i></i>Outline</button>
+    <button type="button" data-fill="tint"><i></i>Tint</button>
+    <button type="button" data-fill="solid"><i></i>Solid</button>
+  </div>
+  <label class="meter"><span>Thickness</span><input type="range" id="shape-width" min="1" max="20" aria-label="Thickness"><output></output></label>
+  <button type="button" id="constrain" class="wide">Constrain shapes<span id="constrain-state"></span></button>
+  <p>Hold at the end for a square, circle or 45° angle. Turn on to snap every time.</p>
+</div>
+
+<div id="color-panel" class="panel" popover role="dialog" aria-label="Ink color">
+  <header>
+    <h2>Ink color</h2><span class="dot"></span>
+    <button type="button" class="close" popovertarget="color-panel" popovertargetaction="hide" aria-label="Close"><svg data-icon="close"></svg></button>
+  </header>
+  <div id="palette" class="swatches" role="group" aria-label="Colors"></div>
+  <section id="recent">
+    <h3>Recent</h3>
+    <div id="recents" class="swatches" role="group" aria-label="Recent colors"></div>
+  </section>
+  <hr>
+  <h3>Custom</h3>
+  <div id="area" role="slider" tabindex="0" aria-label="Saturation and brightness" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+  <input type="range" id="hue" min="0" max="359" aria-label="Hue"><output hidden></output>
+  <div class="entry">
+    <input type="text" id="hex" aria-label="Hex color" maxlength="7" spellcheck="false" autocapitalize="characters" autocomplete="off" enterkeyhint="done">
+    <button type="button" id="sample" aria-label="Sample shared screen"><svg data-icon="drop"></svg>Sample</button>
+  </div>
+</div>
+
+<div id="more-panel" class="panel" popover role="dialog" aria-label="More">
+  <header>
+    <svg class="logo" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2 5V4Q2 2 4 2H7 M14 11V12Q14 14 12 14H9"/>
+      <path d="M1 9.5C3 6.75 7 4 10.25 4C12.25 4 12.75 5.7 11.25 7L7.5 10.25Q12.25 8.5 15.5 5C14 8.5 9.25 12 6.25 12C4.25 12 3.85 10.3 5.25 9L8.75 5.75Q5 7 2.5 10.75C1.7 11.95 0 10.875 1 9.5Z"/>
+    </svg>
+    <h2>Inkpane</h2>
+    <button type="button" class="close" popovertarget="more-panel" popovertargetaction="hide" aria-label="Close"><svg data-icon="close"></svg></button>
+  </header>
+  <p class="status"><span class="signal"></span>Connected<span id="latency" title="Round trip to the computer"></span></p>
+  <hr>
+  <button type="button" id="swap" class="wide"><svg data-icon="flip"></svg><span></span></button>
+  <button type="button" id="fullscreen-row" class="wide"><svg data-icon="full"></svg><span></span></button>
+</div>
+
+<div id="notice" role="status"></div>
 
 </body>
 </html>

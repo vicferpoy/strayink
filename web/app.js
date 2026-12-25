@@ -1,10 +1,10 @@
 import { appendable, bounds, changed, draws, hits, isBrush, paint, reaches } from "./ink.js";
+import { createToolbar } from "./toolbar.js";
 
 const PING_INTERVAL_MS = 250;
 const PING_HISTORY = 20;
 const CONNECTION_TIMEOUT_MS = 5000;
 const RETRY_MS = 1000;
-const NOTICE_MS = 3000;
 const INVALID_TOKEN = 4401;
 /** First byte of a binary message on /ink, as in src/server.rs. */
 const COPY = 0;
@@ -30,9 +30,13 @@ const CONSTRAINABLE = [...EVEN_SHAPES, "line", "arrow", "doublearrow"];
 const SHARP_PIXELS = 4;
 /** Picture pixels beyond a change whose look on the canvas it can affect. */
 const SMOOTHING_REACH = 4;
+/** Space left between the dock and the picture it is parked above, in CSS pixels. */
+const PARK_GAP = 25;
 
 const byId = (id) => document.getElementById(id);
 const stage = document.querySelector("main");
+const dock = byId("dock");
+const portrait = matchMedia("(orientation: portrait)");
 const canvas = byId("canvas");
 const surround = getComputedStyle(document.documentElement).getPropertyValue("--background");
 
@@ -71,6 +75,8 @@ let previewRequest = 0;
 let view = { scale: 1, x: 0.5, y: 0.5 };
 /** Where the whole screen falls on the canvas, in device pixels. Zoomed, it reaches beyond it. */
 let area = { left: 0, top: 0, width: 1, height: 1 };
+/** How far above the middle of the canvas a screen that fits rests, in device pixels. */
+let lift = 0;
 /** The `area` the finished strokes were traced for. */
 let traced = area;
 /** What `live` holds: a stroke, how many of its samples, and the `area` they were traced for. */
@@ -186,7 +192,27 @@ function redraw(box = null) {
   present(box);
 }
 
+/**
+ * In portrait, parks the dock just above the picture, within reach of the hand. Nothing may cover the
+ * canvas, so the canvas starts below the dock, and the picture stays where it was.
+ */
+function park() {
+  dock.style.marginTop = "";
+  lift = 0;
+  if (!portrait.matches) return;
+  const style = getComputedStyle(dock);
+  const [top, bottom] = [parseFloat(style.marginTop), parseFloat(style.marginBottom)];
+  const body = getComputedStyle(document.body);
+  const height = document.body.clientHeight - parseFloat(body.paddingTop) - parseFloat(body.paddingBottom);
+  const reserved = top + dock.offsetHeight + bottom;
+  const picture = Math.min((stage.clientWidth * screen[1]) / screen[0], height - reserved);
+  const margin = Math.max((height + reserved - picture) / 2 - PARK_GAP - dock.offsetHeight, top);
+  dock.style.marginTop = `${margin}px`;
+  lift = ((margin - top) / 2) * devicePixelRatio;
+}
+
 function fit() {
+  park();
   // Without a size there is nothing to draw, and the view would be lost to divisions by zero.
   if (!stage.clientWidth || !stage.clientHeight) return;
   for (const surface of [canvas, finished.canvas, live.canvas, composed.canvas]) {
@@ -210,10 +236,14 @@ function setView({ scale, x, y }) {
     const half = Math.min(shown / size, 1) / 2;
     return Math.min(Math.max(center, half), 1 - half);
   };
-  view = { scale, x: limit(x, canvas.width, width), y: limit(y, canvas.height, height) };
+  // A screen that fits rests above the middle while the dock is parked. A taller one covers the canvas.
+  const rest = canvas.height / 2 - lift;
+  const room = canvas.height - height;
+  const top = Math.min(Math.max(rest - (room < 0 ? y : 0.5) * height, Math.min(room, 0)), Math.max(room, 0));
+  view = { scale, x: limit(x, canvas.width, width), y: (rest - top) / height };
   area = {
     left: Math.round(canvas.width / 2 - view.x * width),
-    top: Math.round(canvas.height / 2 - view.y * height),
+    top: Math.round(top),
     width,
     height,
   };
@@ -268,7 +298,7 @@ function zoomAround(anchor, [x, y], scale) {
   move({
     scale,
     x: anchor[0] + (canvas.width / 2 - x) / (screen[0] * fitted),
-    y: anchor[1] + (canvas.height / 2 - y) / (screen[1] * fitted),
+    y: anchor[1] + (canvas.height / 2 - lift - y) / (screen[1] * fitted),
   });
 }
 
@@ -593,14 +623,22 @@ function liftPen(cancelled = false) {
   if (last?.id === id) toolbar.used(last.color);
 }
 
-for (const type of ["pointerup", "pointercancel"]) {
+// The capture is also lost after a `pointerup`, when the stroke has already ended.
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
   canvas.addEventListener(type, (event) => {
-    if (pen?.pointer === event.pointerId) liftPen(type === "pointercancel");
+    if (pen?.pointer === event.pointerId) liftPen(type !== "pointerup");
   });
 }
 canvas.addEventListener("pointerleave", (event) => {
   if (isPen(event)) send({ type: "hover", at: null });
 });
+// While the pen draws, a press on the dock would resize the canvas or lose the stroke. This also
+// stops the keyboard shortcuts that press its buttons.
+addEventListener("click", (event) => {
+  if (!pen) return;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
 // The S Pen side button opens a context menu.
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
 
@@ -703,101 +741,13 @@ const actions = {
   clear: () => issue({ type: "clear" }),
   setVisible: (visible) => issue({ type: "visibility", visible }),
   copy: () => sendDrawing(COPY),
-  resetZoom: showAll,
+  // Moving the view under the pen would break its stroke.
+  resetZoom: () => {
+    if (!pen) showAll();
+  },
   /** Gives `callback` the colour under the next contact of the pen; `null` gives up. */
   sample: (callback) => (sampler = callback),
 };
-
-/** Wires the toolbar of the page to `actions` and holds its current choice. */
-function createToolbar(actions) {
-  let tool = "pen";
-  let color = 0xe5484d;
-  let noticeTimer = 0;
-
-  /** Makes `buttons` mutually exclusive and calls `select` with the one pressed. */
-  function choice(buttons, select) {
-    for (const button of buttons) {
-      button.addEventListener("click", () => {
-        for (const other of buttons) other.ariaPressed = String(other === button);
-        select(button);
-      });
-    }
-  }
-
-  function notify(text, ms = NOTICE_MS) {
-    byId("notice").textContent = text;
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => (byId("notice").textContent = ""), ms);
-  }
-
-  choice(document.querySelectorAll("[data-tool]"), (button) => (tool = button.dataset.tool));
-
-  const swatches = document.querySelectorAll("[data-color]");
-  for (const swatch of swatches) swatch.style.setProperty("--swatch", swatch.dataset.color);
-  choice(swatches, (button) => {
-    color = parseInt(button.dataset.color.slice(1), 16);
-    document.documentElement.style.setProperty("--ink", button.dataset.color);
-  });
-
-  for (const type of ["undo", "clear"]) {
-    byId(type).addEventListener("click", ({ currentTarget }) => {
-      if (currentTarget.ariaDisabled !== "true") actions[type]();
-    });
-  }
-  byId("copy").addEventListener("click", actions.copy);
-  byId("hide").addEventListener("click", () => {
-    const visible = byId("hide").ariaPressed === "true";
-    actions.setVisible(visible);
-    if (visible) notify("Shown on computer");
-  });
-  byId("zoom").addEventListener("click", actions.resetZoom);
-
-  byId("fullscreen").hidden = !document.fullscreenEnabled;
-  byId("fullscreen").addEventListener("click", () => {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else document.documentElement.requestFullscreen();
-  });
-  document.addEventListener("fullscreenchange", () => {
-    byId("fullscreen").ariaPressed = String(Boolean(document.fullscreenElement));
-  });
-
-  // Browsers without `focusgroup` need a script to make the toolbar a single tab stop.
-  if (!("focusGroup" in HTMLElement.prototype)) {
-    const toolbar = byId("toolbar");
-    const buttons = [...toolbar.querySelectorAll("button:not([hidden])")];
-    const makeTabStop = (stop) => {
-      for (const button of buttons) button.tabIndex = button === stop ? 0 : -1;
-    };
-    makeTabStop(buttons[0]);
-    toolbar.addEventListener("focusin", ({ target }) => makeTabStop(target));
-    toolbar.addEventListener("keydown", (event) => {
-      const index = buttons.indexOf(event.target);
-      const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: -1 }[event.key];
-      if (next === undefined) return;
-      event.preventDefault();
-      buttons.at(next % buttons.length).focus();
-    });
-  }
-
-  return {
-    style: () => ({ tool, color, width: tool === "pen" ? 5 : 4, opacity: 1, fill: "outline" }),
-    constrain: () => false,
-    update({ canUndo, empty, visible, zoom, latency }) {
-      byId("undo").ariaDisabled = String(!canUndo);
-      byId("clear").ariaDisabled = String(empty);
-      byId("hide").ariaPressed = String(!visible);
-      // A notice would cover the label and may say the opposite of it.
-      if (!visible && byId("hidden-state").hidden) notify("");
-      byId("hidden-state").hidden = visible;
-      byId("zoom").hidden = zoom === 1;
-      byId("zoom").textContent = `${Math.round(zoom * 100)}%`;
-      byId("latency").textContent = latency === null ? "" : `${latency} ms`;
-    },
-    notify,
-    dismiss() {},
-    used() {},
-  };
-}
 
 const toolbar = createToolbar(actions);
 
@@ -809,7 +759,8 @@ function refresh() {
     empty: !strokes.length && !current,
     visible: shownOnComputer,
     zoom: view.scale,
-    connected: Boolean(socket),
+    // Nor is there anything to act on while nothing is shared.
+    connected: document.body.dataset.state === "ready",
     latency,
   });
 }
@@ -825,6 +776,7 @@ function setState(state, title = "", detail = "") {
   const heading = Object.assign(document.createElement("strong"), { textContent: title });
   const text = Object.assign(document.createElement("span"), { textContent: detail });
   byId("message").replaceChildren(...(title ? [heading, text] : []));
+  refresh();
 }
 
 function connect() {
@@ -870,7 +822,6 @@ function connect() {
     for (const opened of sockets) opened.close();
     socket = null;
     latency = null;
-    refresh();
     if (code === INVALID_TOKEN) {
       setState("expired", "This code has expired", "Scan the one Inkpane shows on your computer now.");
     } else {
@@ -924,8 +875,13 @@ function connect() {
       case "screen":
         // What was under the pen and the fingers is not there any more, so their gestures end. A new
         // size keeps what the pen did; something else drops it.
-        if (message.type === "screen") liftPen();
-        else dropPen();
+        if (message.type === "screen") {
+          liftPen();
+        } else {
+          dropPen();
+          // A notice may offer to undo what is dropped here.
+          toolbar.dismiss();
+        }
         dropTouches();
         share(message);
         break;

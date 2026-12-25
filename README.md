@@ -12,13 +12,18 @@ computer's screen live to draw on.
 - Share a whole display, an application window or a region you drag on the screen. A thin outline
   shows what is shared, and can be switched off. A window is followed as it moves and changes size,
   and whatever covers it is shared too.
-- Pen with pressure, arrows, rectangles and ellipses. Fingers never draw, so the palm can rest.
-  Hold the pen still before lifting it to make a rectangle or ellipse as wide as it is tall, or to
-  turn an arrow to the nearest 45°.
+- Eight brushes with their own thickness and opacity, from a pressure-sensitive pen to a
+  highlighter, fifteen shapes with outline, tint or solid fills, and a stroke eraser. Fingers never
+  draw, so the palm can rest.
+- Hold the pen still before lifting it to make a rectangle or ellipse as wide as it is tall, or to
+  turn a line or arrow to the nearest 45°. A switch in the shapes panel does it without waiting.
+- Twelve colors, the latest ones used, any other one, or one picked from the shared screen.
+- The toolbar folds away, and its drawing tools can move to the other side for the left hand. With a
+  keyboard: `Ctrl+Z` undoes, `Ctrl+Shift+Z` redoes and `0` shows the whole screen.
 - Pinch with two fingers to zoom in up to 800% and draw on small details. Tap the percentage to
   see the whole screen again. With a mouse or trackpad, hold `Ctrl` and use the wheel.
-- The drawing lives on the computer. Every tablet shows the same one, and undoing or clearing it
-  anywhere does so everywhere. Undo also brings back a cleared drawing.
+- The drawing lives on the computer. Every tablet shows the same one, and undoing, redoing or
+  clearing it anywhere does so everywhere. Undo also brings back a cleared drawing.
 - The eye button hides the drawing on the computer. Tablets keep showing it, and can go on drawing.
   The outline has its own switch, and the app's window says that the drawing is hidden.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
