@@ -64,7 +64,10 @@ Rules that are easy to break:
 - **Visibility is part of the shared drawing.** While it is off, the overlay paints none of it, the
   pointer included, and tablets keep showing everything. The outline has its own switch.
 - **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
-  canvas: trace through it, and send positions relative to the screen. Fingers only move the view.
+  canvas: trace through it, and send positions relative to the screen.
+- **A finger draws only on a device where no pen was ever seen** (`penDevice` in `web/app.js`).
+  Otherwise fingers only move the view. A drawing finger goes the way of the pen, but sends nothing
+  until it has moved or lifted, so that the start of a pinch leaves no mark anywhere.
 - **Nothing may stay over the canvas,** or it loses its low latency. The toolbar takes its own space,
   also in portrait, where `park` in `web/app.js` moves it down to the picture. Its panels, notices and
   hints lie over the canvas only for a moment. A pen that touches the screen removes them at once and

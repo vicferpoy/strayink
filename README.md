@@ -13,8 +13,9 @@ computer's screen live to draw on.
   shows what is shared, and can be switched off. A window is followed as it moves and changes size,
   and whatever covers it is shared too.
 - Eight brushes with their own thickness and opacity, from a pressure-sensitive pen to a
-  highlighter, fifteen shapes with outline, tint or solid fills, and a stroke eraser. Fingers never
-  draw, so the palm can rest.
+  highlighter, fifteen shapes with outline, tint or solid fills, and a stroke eraser.
+- Without a pen, one finger draws. From the first time the page sees a pen, fingers only move the
+  view, so the palm can rest, and the device remembers it.
 - Hold the pen still before lifting it to make a rectangle or ellipse as wide as it is tall, or to
   turn a line or arrow to the nearest 45°. A switch in the shapes panel does it without waiting.
 - A grid of 165 tones, the latest colors used, any other one, or one picked from the shared screen.
