@@ -47,6 +47,8 @@ export function createText() {
   const lift = () => {
     if (!panel.matches(":popover-open")) return;
     const { offsetTop, height } = visualViewport;
+    // Never taller than what is in sight, so that large text leaves its buttons to be scrolled to.
+    panel.style.maxHeight = `${height - 16}px`;
     const bottom = Math.min(offsetTop + height, innerHeight / 2) - 8;
     const below = byId("dock").getBoundingClientRect().bottom + 9;
     panel.style.setProperty("--top", `${Math.max(Math.min(below, bottom - panel.offsetHeight), offsetTop + 8)}px`);

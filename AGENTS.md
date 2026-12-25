@@ -96,12 +96,25 @@ Rules that are easy to break:
 - **Visibility is part of the shared drawing.** While it is off, the overlay paints none of it, the
   pointer included, and tablets keep showing everything. The outline has its own switch.
 - **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
-  canvas: trace through it, and send positions relative to the screen. Fingers only move the view.
+  canvas: trace through it, and send positions relative to the screen.
+- **A finger draws only on a device where no pen was ever seen, or where "Draw with finger" is on**
+  (`fingerDraws` in `web/app.js`). The switch is in "More" once a pen has been seen, and the pen never
+  turns it off. Otherwise fingers only move the view. A thumb that rests beside the picture takes no
+  part. A drawing finger goes the way of the pen, but sends nothing until it has moved or lifted, so
+  that the start of a pinch leaves no mark anywhere. With the text tool it places the note, or asks
+  for one, on lifting after a short tap, where the pen does on contact. A finger's tap that closes a panel
+  draws nothing; every contact of the pen counts.
+- **The phone layout is one media query,** the same in `web/style.css` and `web/toolbar.js` (`PHONE`):
+  narrow, or as short as a phone on its side. There the toolbar leaves Collapse to "More", undo, redo
+  and Clear change rows, panels are sheets and the color grid is coarser. Where Clear and Full screen
+  don't both fit, Full screen is in "More" too, and so is Copy while the zoom button has its place.
+  Below 360 wide a second pair (`tight`) puts the actions on two lines.
 - **Nothing may stay over the canvas,** or it loses its low latency. The toolbar takes its own space,
   also in portrait, where `park` in `web/app.js` moves it down to the picture. Its panels, notices and
   hints lie over the canvas only for a moment. A pen that touches the screen removes them at once and
   draws (`toolbar.contact()`): no animation may delay it, one that is leaving takes no input, and only
-  `transform` and `opacity` move.
+  `transform` and `opacity` move. The one thing over it during a stroke is
+  `#loupe`, which shows what a finger hides while it drags a shape or picks a color.
 - **`web/toolbar.js` never touches the canvas or the socket.** It asks `web/app.js` for things through
   the actions it is created with, and `web/app.js` reads and updates it through what `createToolbar`
   returns.
@@ -288,6 +301,8 @@ CI has two independent workflows, and each one starts only when its files change
   with the real tablet, and dragging a picture out of the viewer, which now closes it, has not been
   tried on a real desktop. Copying and saving a print have not been tried on a real desktop.
 - **USB:** never tried.
+- **Phones and drawing with a finger:** checked only in headless Chrome with simulated touch and pen,
+  never on a real phone.
 
 Possible next steps, none of them started:
 
