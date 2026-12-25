@@ -143,9 +143,10 @@ impl Picker {
                 // From another window, so no input of this one asks for the motion.
                 tx.animated();
                 state.share(source, "Region".to_owned(), detail, preview.map(pixels), tx);
-                // Confirmed with a key over there, which this window doesn't know.
-                if by_keys && state.page == Page::Session {
-                    tx.focus("change", true);
+                // This window is still minimized, so the focus has to wait until it draws. It also
+                // doesn't know whether a key confirmed over there.
+                if state.page == Page::Session {
+                    tx.focus_when_shown("change", by_keys);
                 }
             });
             app.focus();
