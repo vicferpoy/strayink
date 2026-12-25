@@ -5,8 +5,10 @@ use rune::{
 };
 
 use super::style::{self, Weight};
-use super::{Card, HEADER, Mode, Page, SIDE, State, picture_id};
+use super::{Card, HEADER, Mode, Page, SIDE, State, drawer, picture_id};
 use crate::sharing::Status;
+use crate::source::Source;
+use crate::spring::mix;
 
 /// The room around the scrolling list, inside the window's margins. The corners that mark a card
 /// and its focus ring reach into it, so that nothing is ever cut off or starts to scroll when
@@ -16,17 +18,57 @@ const MARK_ROOM: f32 = 14.0;
 const CORNER_REACH: f32 = 9.0;
 const SCREEN_COLUMNS: usize = 2;
 const WINDOW_COLUMNS: usize = 3;
+/// How far from the middle each of two screens is.
+const SCREEN_HALF_GAP: f32 = 13.0;
+/// The room under a screen's picture for its names.
+const NAMES: f32 = 44.0;
+/// The drawing of the region tab, and how high its button is with the gap to it.
+const DRAWING: [f32; 2] = [206.0, 132.0];
+const UNDER_DRAWING: f32 = 54.0;
+
+/// Where things are at each depth of the line of snapshots, from the top of the room under the
+/// header.
+#[derive(Clone, Copy)]
+struct Frame {
+    /// The design tightens the space above when the window is at its lowest.
+    short: bool,
+    height: f32,
+    footer: f32,
+}
+
+impl Frame {
+    fn tabs(self, depth: f32) -> f32 {
+        mix(if self.short { 0.0 } else { 12.0 }, 8.0, drawer::portion(depth))
+    }
+
+    /// Where the line about privacy is.
+    fn privacy(self, depth: f32) -> f32 {
+        self.tabs(depth) + 52.0 + mix(if self.short { 6.0 } else { 14.0 }, 4.0, drawer::portion(depth))
+    }
+
+    /// Where the contents of a tab start, under it.
+    fn top(self, depth: f32) -> f32 {
+        self.privacy(depth) + 21.0
+    }
+
+    /// Where they end.
+    fn bottom(self, depth: f32) -> f32 {
+        self.height - depth - self.footer
+    }
+
+    /// What is in the middle of the closed page sits a little above the middle of its room.
+    fn lift(self, depth: f32) -> f32 {
+        (1.0 - drawer::portion(depth)) * if self.short { 15.0 } else { 20.0 }
+    }
+}
 
 pub fn view(state: &State, [width, height]: [f32; 2]) -> El {
-    // The design tightens the space above when the window is at its lowest.
-    let short = height + HEADER < 660.0;
-    col()
-        .px(SIDE - MARK_ROOM)
-        .pt(if short { 0.0 } else { 12.0 })
-        .pb(if short { 16.0 } else { 26.0 })
-        .child(tabs(state))
-        .child(panes(state, width - 2.0 * SIDE, short))
-        .children(footer(state))
+    let footer = footer_note(state).map_or(0.0, |_| (state.footer + 12.0).max(54.0));
+    let frame = Frame { short: height + HEADER < 660.0, height, footer };
+    let (at, offset) = state.shelf.moves.place(move |depth| [SIDE - MARK_ROOM, depth + frame.tabs(depth)]);
+    el().child(tabs(state).absolute(at[0], at[1]).w(width - 2.0 * (SIDE - MARK_ROOM)).live_offset(&offset))
+        .child(panes(state, [width, height], frame))
+        .children(self::footer(state))
 }
 
 fn tabs(state: &State) -> El {
@@ -54,7 +96,6 @@ fn tabs(state: &State) -> El {
     row()
         .key("bar")
         .h(44.0)
-        .mb(8.0)
         .px(MARK_ROOM)
         .items_center()
         .child(list)
@@ -90,108 +131,146 @@ fn tab(state: &State, mode: Mode) -> El {
 
 /// The contents of the tabs. The one arriving comes from the side away from the new tab and the
 /// one leaving goes on to it.
-fn panes(state: &State, width: f32, short: bool) -> El {
+fn panes(state: &State, room: [f32; 2], frame: Frame) -> El {
     let travel = 26.0 * state.direction;
     let slide = |x: f32| Transition::offset(x, 0.0).combined(Transition::opacity());
-    let content = match state.mode {
-        Mode::Screen => screens(state, width),
-        Mode::Window => windows(state, width, short),
-        Mode::Region => region(),
+    let (at, offset) = state.shelf.moves.place(move |depth| [SIDE, depth + frame.privacy(depth)]);
+    let privacy = style::label(state.mode.privacy(), style::PROSE, style::SECONDARY)
+        .absolute(at[0], at[1])
+        .live_offset(&offset);
+    let contents = match state.mode {
+        Mode::Screen => screens(state, room, frame),
+        Mode::Window => windows(state, room, frame),
+        Mode::Region => region(state, room, frame),
     };
-    let pane = col()
+    let pane = el()
         .key(state.mode.name())
         .role("tabpanel")
         .label(state.mode.name())
         .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
+        .size(room[0], room[1])
         .transition(slide(-travel))
         .transition_motion(style::TAB_TRAVEL, style::TAB_LEAVE)
-        .child(
-            col()
-                .key("scroll")
-                .grow(1.0)
-                .min_h(0.0)
-                .px(MARK_ROOM)
-                .pb(MARK_ROOM)
-                .scroll(ScrollSpec::default())
-                // A card reached with the keyboard stops with its focus ring in view.
-                .scroll_margin(MARK_ROOM)
-                .child(
-                    style::label(state.mode.privacy(), style::PROSE, style::SECONDARY)
-                        .mt(if short { 6.0 } else { 14.0 }),
-                )
-                .child(content),
-        );
+        .child(privacy)
+        .children(contents);
     el().key("panes")
-        .grow(1.0)
-        .min_h(0.0)
+        .absolute(0.0, 0.0)
+        .size(room[0], room[1])
         .child_exit(slide(travel))
         .child_exit_motion(style::TAB_LEAVE)
         .child(pane)
 }
 
-/// What takes the place of a list: in the middle of the room it would have.
-fn centered(key: &str) -> El {
-    col().key(key.to_owned()).grow(1.0).center().gap(18.0).py(24.0)
-}
-
-fn loading() -> El {
-    centered("loading").child(el().size(205.0, 115.0).radius(4.0).fill(style::paint(style::SURFACE)).label("Loading"))
-}
-
-fn empty(content: &str) -> El {
-    centered("empty").child(style::label(content, style::PROSE, style::PAPER))
-}
-
-fn screens(state: &State, width: f32) -> El {
-    let Some(cards) = state.screens.as_deref() else { return loading() };
-    if cards.is_empty() {
-        return empty("No screens. Connect one, then refresh.");
-    }
-    let gap = 26.0;
-    let card_width = ((width - gap) / SCREEN_COLUMNS as f32).floor();
-    let size = [card_width, (card_width * 9.0 / 16.0).round()];
-    let rows = cards.chunks(SCREEN_COLUMNS).map(|chunk| {
-        let cards = chunk.iter().map(|card| source_card(state, card, size, 16.0));
-        // A single screen sits in the middle.
-        row().key(format!("{:?}", chunk[0].source)).gap(gap).justify_center().children(cards)
+/// What takes the place of a list, `[width, height]` in the middle of the room it would have.
+fn centered(state: &State, key: &str, width: f32, frame: Frame, [w, h]: [f32; 2]) -> El {
+    let (at, offset) = state.shelf.moves.place(move |depth| {
+        let middle = (frame.top(depth) + frame.bottom(depth)) / 2.0 - frame.lift(depth);
+        [(width - w) / 2.0, depth + middle - h / 2.0]
     });
-    col().key("sources").grow(1.0).justify_center().py(24.0).gap(gap).children(rows)
+    col().key(key.to_owned()).absolute(at[0], at[1]).size(w, h).center().live_offset(&offset)
 }
 
-fn windows(state: &State, width: f32, short: bool) -> El {
-    let Some(cards) = state.windows.as_deref() else { return loading() };
+fn loading(state: &State, width: f32, frame: Frame) -> El {
+    centered(state, "loading", width, frame, [205.0, 115.0])
+        .child(el().size(205.0, 115.0).radius(4.0).fill(style::paint(style::SURFACE)).label("Loading"))
+}
+
+fn empty(state: &State, width: f32, frame: Frame, content: &str) -> El {
+    centered(state, "empty", width, frame, [width - 2.0 * SIDE, 21.0])
+        .child(style::label(content, style::PROSE, style::PAPER))
+}
+
+/// A list that scrolls, from under the tabs to the bottom of the room.
+fn list(state: &State, width: f32, frame: Frame, rows: El) -> El {
+    let start = if frame.short { 5.0 } else { 8.0 };
+    let (at, offset) = state.shelf.moves.place(move |depth| [SIDE - MARK_ROOM, depth + frame.top(depth) + start]);
+    // It gets lower once the line is at rest, and until then ends under the window's edge.
+    let laid = state.shelf.moves.laid();
+    col()
+        .key("scroll")
+        .absolute(at[0], at[1])
+        .size(width - 2.0 * (SIDE - MARK_ROOM), frame.bottom(laid) - frame.top(laid) - start)
+        .px(MARK_ROOM)
+        .pb(MARK_ROOM)
+        .scroll(ScrollSpec::default())
+        // A card reached with the keyboard stops with its focus ring in view.
+        .scroll_margin(MARK_ROOM)
+        .live_offset(&offset)
+        .child(rows.pt(12.0))
+}
+
+fn screens(state: &State, [width, height]: [f32; 2], frame: Frame) -> Option<El> {
+    let Some(cards) = state.screens.as_deref() else { return Some(loading(state, width, frame)) };
     if cards.is_empty() {
-        return empty("No open windows. Open one, then refresh.");
+        return Some(empty(state, width, frame, "No screens. Connect one, then refresh."));
+    }
+    let gap = 2.0 * SCREEN_HALF_GAP;
+    let full = ((width - 2.0 * SIDE - gap) / SCREEN_COLUMNS as f32).floor();
+    let big = (full * 9.0 / 16.0).round();
+    // More than a row of them scrolls, at their own size.
+    if cards.len() > SCREEN_COLUMNS {
+        let rows = cards.chunks(SCREEN_COLUMNS).map(|chunk| {
+            let cards = chunk.iter().map(|card| source_card(state, card, [full, big], 16.0));
+            row().key(format!("{:?}", chunk[0].source)).gap(gap).justify_center().children(cards)
+        });
+        return Some(list(state, width, frame, col().key("sources").gap(gap).children(rows)));
+    }
+    // Lower with the line out, so that they keep clear of the tabs.
+    let low = big.min(height - drawer::OPEN - frame.footer - 85.0 - UNDER_DRAWING - 36.0);
+    let picture = move |depth: f32| mix(big, low, drawer::portion(depth)) - drawer::past(depth);
+    let names = move |depth: f32| mix(16.0, 10.0, drawer::portion(depth));
+    let top = move |depth: f32| {
+        let free = frame.bottom(depth) - frame.top(depth) - picture(depth) - names(depth) - NAMES;
+        frame.top(depth) + free / 2.0 - frame.lift(depth)
+    };
+    let count = cards.len();
+    let cards = cards.iter().enumerate().map(|(index, card)| {
+        let moves = &state.shelf.moves;
+        let (at, offset) = moves.place(move |depth| {
+            let wide = full * picture(depth) / big;
+            let x = match (count, index) {
+                (1, _) => width / 2.0 - wide / 2.0,
+                (_, 0) => width / 2.0 - SCREEN_HALF_GAP - wide,
+                _ => width / 2.0 + SCREEN_HALF_GAP,
+            };
+            [x, depth + top(depth)]
+        });
+        let (high, scale) = moves.size(picture);
+        let wide = (full * high / big).round();
+        let (below, under) = moves.place(move |depth| [0.0, picture(depth) + names(depth)]);
+        let laid = moves.laid();
+        let picture = picture_box(state, card, [wide, high]).origin(0.0, 0.0).live_scale(&scale);
+        let base = el().w(wide).h(high + names(laid) + NAMES).absolute(at[0], at[1]).radius(7.0).live_offset(&offset);
+        pressable(state, card, base.hover_group())
+            .child(picture.absolute(0.0, 0.0))
+            .child(self::names(state, card).absolute(below[0], below[1]).w(wide).live_offset(&under))
+    });
+    Some(el().key("sources").absolute(0.0, 0.0).size(width, height).children(cards.collect::<Vec<_>>()))
+}
+
+fn windows(state: &State, [width, _]: [f32; 2], frame: Frame) -> Option<El> {
+    let Some(cards) = state.windows.as_deref() else { return Some(loading(state, width, frame)) };
+    if cards.is_empty() {
+        return Some(empty(state, width, frame, "No open windows. Open one, then refresh."));
     }
     // While something is shared the footer takes some of the height, so the cards are lower.
     let (gap, row_gap, aspect) = match footer_note(state) {
         Some(_) => (34.0, 18.0, 1.0 / 2.0),
         None => (23.0, 19.0, 9.0 / 16.0),
     };
-    let card_width = ((width - gap * (WINDOW_COLUMNS - 1) as f32) / WINDOW_COLUMNS as f32).floor();
+    let card_width = ((width - 2.0 * SIDE - gap * (WINDOW_COLUMNS - 1) as f32) / WINDOW_COLUMNS as f32).floor();
     let size = [card_width, (card_width * aspect).round()];
     let rows = cards.chunks(WINDOW_COLUMNS).map(|chunk| {
         let cards = chunk.iter().map(|card| source_card(state, card, size, 11.0));
         row().key(format!("{:?}", chunk[0].source)).gap(gap).items_start().children(cards)
     });
-    col()
-        .key("sources")
-        .mt(if short { 5.0 } else { 8.0 })
-        .pt(12.0)
-        .gap(row_gap)
-        .children(rows)
+    Some(list(state, width, frame, col().key("sources").gap(row_gap).children(rows)))
 }
 
-fn source_card(state: &State, card: &Card, [width, height]: [f32; 2], title_gap: f32) -> El {
+/// A source's picture, with the corners that mark it.
+fn picture_box(state: &State, card: &Card, [width, height]: [f32; 2]) -> El {
     let shared = state.is_shared(card.source);
     let id = picture_id(card.source);
-    // A window's title can be all there is to know about it.
-    let detail = (card.detail != card.title).then_some(card.detail.as_str());
-    let name = [Some(card.title.as_str()), detail, shared.then_some("currently shared")];
-    let name = name.into_iter().flatten().collect::<Vec<_>>().join(", ");
-
     let corners = style::corners([width, height], CORNER_REACH)
         .key("corners")
         .group_opacity(if shared { 1.0 } else { 0.0 }, 1.0)
@@ -202,17 +281,21 @@ fn source_card(state: &State, card: &Card, [width, height]: [f32; 2], title_gap:
         .key(id.clone())
         .matched(id)
         .matched_motion(style::SOURCE_TRAVEL);
+    el().size(width, height).child(picture).child(corners)
+}
 
-    let (source, title, full_detail) = (card.source, card.title.clone(), card.detail.clone());
-    let preview = card.thumbnail.clone();
-    let base = col().w(width).radius(7.0).hover_group();
-    let base = style::pressable(base, format!("{:?}", card.source), name)
-        // A card is large: it doesn't shrink under the press.
-        .press_scale(1.0)
-        .child(el().size(width, height).child(picture).child(corners))
+/// A window's title can be all there is to know about it.
+fn detail(card: &Card) -> Option<&str> {
+    (card.detail != card.title).then_some(card.detail.as_str())
+}
+
+/// A source's title and what else is known about it.
+fn names(state: &State, card: &Card) -> El {
+    let shared = state.is_shared(card.source);
+    let detail = detail(card);
+    col()
         .child(
             row()
-                .mt(title_gap)
                 .gap(12.0)
                 .items_center()
                 .child(
@@ -230,19 +313,57 @@ fn source_card(state: &State, card: &Card, [width, height]: [f32; 2], title_gap:
                 .truncate()
                 .help_when_truncated(detail)
         }))
+}
+
+/// Makes `base` the button that shares a source.
+fn pressable(state: &State, card: &Card, base: El) -> El {
+    let shared = state.is_shared(card.source);
+    let name = [Some(card.title.as_str()), detail(card), shared.then_some("currently shared")];
+    let name = name.into_iter().flatten().collect::<Vec<_>>().join(", ");
+    let (source, title, full_detail): (Source, _, _) = (card.source, card.title.clone(), card.detail.clone());
+    let preview = card.thumbnail.clone();
+    let base = style::pressable(base, format!("{:?}", card.source), name)
+        // A card is large: it doesn't shrink under the press.
+        .press_scale(1.0)
         .on_press(move |state: &mut State, tx: &mut Tx| {
             state.share(source, title.clone(), full_detail.clone(), preview.clone(), tx);
         });
     if shared { base.help("Currently shared") } else { base }
 }
 
-fn region() -> El {
-    centered("region")
-        .child(canvas(illustration()).size(206.0, 206.0 * 135.0 / 210.0).a11y_hidden())
-        .child(
-            style::button("select", "Select region", "Select region", None, Weight::Light)
-                .on_press(|state: &mut State, tx: &mut Tx| state.select_region(tx)),
-        )
+fn source_card(state: &State, card: &Card, size: [f32; 2], title_gap: f32) -> El {
+    pressable(state, card, col().w(size[0]).radius(7.0).hover_group())
+        .child(picture_box(state, card, size))
+        .child(names(state, card).mt(title_gap))
+}
+
+fn region(state: &State, [width, height]: [f32; 2], frame: Frame) -> Option<El> {
+    // The drawing gets smaller once the room is short of it and its button.
+    let high = move |depth: f32| {
+        DRAWING[1] * ((frame.bottom(depth) - frame.top(depth) - 78.0) / DRAWING[1]).min(1.0)
+    };
+    let top = move |depth: f32| {
+        frame.top(depth) + (frame.bottom(depth) - frame.top(depth) - high(depth) - UNDER_DRAWING) / 2.0
+    };
+    let moves = &state.shelf.moves;
+    let (at, offset) = moves.place(move |depth| [(width - DRAWING[0]) / 2.0, depth + top(depth)]);
+    let (laid, scale) = moves.size(high);
+    let shape = canvas(illustration()).size(DRAWING[0] * laid / DRAWING[1], laid).a11y_hidden();
+    let drawing = row()
+        .absolute(at[0], at[1])
+        .w(DRAWING[0])
+        .justify_center()
+        .origin(0.5, 0.0)
+        .live_offset(&offset)
+        .live_scale(&scale)
+        .child(shape);
+    let (below, under) =
+        moves.place(move |depth| [(width - DRAWING[0]) / 2.0, depth + top(depth) + high(depth) + 14.0]);
+    let select = row().absolute(below[0], below[1]).w(DRAWING[0]).justify_center().live_offset(&under).child(
+        style::button("select", "Select region", "Select region", None, Weight::Light)
+            .on_press(|state: &mut State, tx: &mut Tx| state.select_region(tx)),
+    );
+    Some(el().key("region").absolute(0.0, 0.0).size(width, height).child(drawing).child(select))
 }
 
 /// A selection with its handles, over the drawing of a screen.
@@ -282,14 +403,29 @@ fn footer(state: &State) -> Option<El> {
         .w(0.0)
         // A long title must not cut off what happened.
         .wrap();
+    let row = row()
+        .min_h(42.0)
+        .px(MARK_ROOM)
+        .gap(15.0)
+        .items_center()
+        .child(if shared { note } else { note.role("alert") })
+        .children(cancel)
+        .on_layout_tx(|state: &mut State, [_, _, _, height], tx: &mut Tx| {
+            if state.footer == height {
+                tx.live_only();
+            } else {
+                state.footer = height;
+            }
+        });
+    // It stays at the foot of the window, over a list that goes on under it while the line moves.
     Some(
-        row()
+        col()
             .key("footer")
-            .min_h(42.0)
-            .px(MARK_ROOM)
-            .gap(15.0)
-            .items_center()
-            .child(if shared { note } else { note.role("alert") })
-            .children(cancel),
+            .pin(Some(SIDE - MARK_ROOM), None, Some(SIDE - MARK_ROOM), Some(0.0))
+            .pt(2.0)
+            .pb(10.0)
+            .fill(style::paint(style::GROUND))
+            .hit()
+            .child(row),
     )
 }

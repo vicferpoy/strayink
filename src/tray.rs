@@ -21,7 +21,8 @@ const MARK_ON_DARK: &[u8] = include_bytes!("../assets/logo/mark-on-dark.svg");
 pub fn new(actions: Actions) -> Result<Tray, TrayError> {
     let spec = TraySpec::new(INSTANCE, NAME, icon())
         .tooltip(NAME)
-        .menu_on_primary_click(true);
+        // Elsewhere a click brings back what was hidden, and the menu is on the other button.
+        .menu_on_primary_click(cfg!(target_os = "macos"));
     Tray::new(spec, move |event| match event {
         TrayEvent::Menu(id) => {
             if let Some((action, _)) = ITEMS.iter().find(|(_, key)| *key == id) {

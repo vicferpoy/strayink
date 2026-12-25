@@ -4,7 +4,8 @@
 //! viewer draws over the print, the bar takes its paper away, and only then does the picture move.
 
 use rune::{
-    App, KeyEvent, KeyPolicy, OverlayHandle, OverlayInput, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, Tx,
+    App, Cx, El, KeyEvent, KeyPolicy, OverlayHandle, OverlayInput, OverlayLevel, OverlayOptions, OverlayPlacement,
+    OverlaySpec, Tx,
 };
 
 use super::{Bar, Handle};
@@ -21,14 +22,24 @@ pub fn install<S>(app: &mut App<S>, bar: Handle) -> OverlayHandle<Viewer> {
         exclude_from_capture: screen::HIDE_OVERLAY,
         ..Default::default()
     };
-    let mut spec = OverlaySpec::new("Strayink viewer", (1280.0, 720.0), viewer::view)
+    let mut spec = OverlaySpec::new("Strayink viewer", (1280.0, 720.0), view)
         .options(options)
-        .on_key(|viewer: &mut Viewer, event: &KeyEvent, tx: &mut Tx| viewer.key(event, tx));
+        .on_key(|viewer: &mut Viewer, event: &KeyEvent, tx: &mut Tx| viewer.key::<Viewer>(event, tx));
     spec.poll = Some(Viewer::tick);
     let tell = move |event| bar.update(move |bar, tx| bar.heard(event, tx));
     let overlay = app.overlay(spec, Viewer::new(tell));
     overlay.set_suspend_during_file_dialog(true);
     overlay
+}
+
+/// The viewer over all of its window, which is over once another window has the focus.
+fn view(viewer: &Viewer, cx: &mut Cx<Viewer>) -> El {
+    let (width, height) = cx.window_size();
+    viewer::view(viewer, [width, height], cx).on_window_focus(|viewer: &mut Viewer, focused, _: &mut Tx| {
+        if !focused {
+            viewer.left();
+        }
+    })
 }
 
 /// The whole of a display of `size` points.
@@ -40,7 +51,7 @@ impl Bar {
     /// What the viewer shows, placed on its display: the bar's window starts `inset` from the
     /// display's corner, and the line under the bar's tools.
     fn scene(&self) -> Option<Scene> {
-        let mut scene = self.line.scene(self.scale)?;
+        let mut scene = self.line.scene()?;
         let place = self.place();
         let line = [self.inset[0] + place.x, self.inset[1] + place.y + place.height];
         for point in [&mut scene.origin.center, &mut scene.origin.peg] {
@@ -92,21 +103,6 @@ impl Bar {
         let Some(overlay) = self.viewer.clone() else { return };
         let mut deleted = None;
         match event {
-            Event::Step(delta) => self.line.look(delta),
-            Event::Copy => {
-                if let Some(id) = self.line.viewing() {
-                    self.line.copy(id);
-                }
-            }
-            Event::Saving => self.line.saving = true,
-            Event::Saved(id, saved) => self.line.saved(id, saved),
-            Event::Delete => {
-                deleted = self.line.remove_viewed();
-                if self.line.viewing().is_none() {
-                    overlay.update(|viewer, tx| viewer.dismiss(tx));
-                }
-            }
-            Event::Undo => self.line.undo_viewed(),
             Event::Close { keys } => {
                 self.line.close_viewer(keys);
                 if let Some(scene) = self.scene() {
@@ -120,10 +116,12 @@ impl Bar {
                 self.drop_viewer();
                 self.handle.take_back();
             }
-        }
-        // The paper that is away is the one of what is shown.
-        if self.line.away.is_some() {
-            self.line.away = self.line.viewing();
+            event => {
+                deleted = self.line.heard(&event);
+                if matches!(event, Event::Delete) && self.line.viewing().is_none() {
+                    overlay.update(|viewer, tx| viewer.dismiss(tx));
+                }
+            }
         }
         self.sync_viewer(deleted);
         self.stale = true;

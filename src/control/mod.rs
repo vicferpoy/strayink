@@ -2,28 +2,31 @@
 
 mod choose;
 mod connected;
+mod drawer;
 mod pair;
 mod picker;
 mod session;
+mod shelf;
 pub(crate) mod style;
 
 use std::time::Duration;
 
 use rune::{
-    App, AppHandle, AppSpec, CloseResponse, Cx, El, Icon, Pixels, Titlebar, Transition, Tray, Tx, col, el, row,
-    spacer,
+    App, AppHandle, AppSpec, CloseResponse, Cx, El, Icon, Pixels, Titlebar, Transition, Tray, Tx, el, row, spacer,
 };
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use xcap::image::RgbaImage;
 
 use crate::actions::{Action, Actions};
+use crate::bar::Owner;
 use crate::server::Canvas;
 use crate::sharing::{BarMode, OnScreen, Sharing, Status};
 use crate::snapshots::Snapshots;
 use crate::source::{self, Choice, Source};
 use crate::{NAME, tray};
 use picker::Pickers;
+use shelf::Shelf;
 
 const SIZE: (f32, f32) = (940.0, 680.0);
 const MIN_SIZE: (f32, f32) = (820.0, 640.0);
@@ -156,6 +159,12 @@ pub struct State {
     /// Whether recording the screen keeps failing.
     stalled: bool,
     snapshots: usize,
+    /// How many Undo would bring back.
+    removed: usize,
+    /// The line of snapshots under the header.
+    shelf: Shelf,
+    /// How high the footer of the chooser was last laid out.
+    footer: f32,
     /// Whether the drawing is hidden on this computer.
     hidden: bool,
     /// Whether there is anything drawn.
@@ -250,8 +259,8 @@ impl State {
             self.list();
         }
         self.handle.open();
-        // Without the icon, this window is the only way to get a hidden bar back.
-        if !self.has_tray() && self.control.sharing.on_screen().borrow().bar == BarMode::Hidden {
+        // What was hidden comes back with the window.
+        if self.status.area().is_some() && self.control.sharing.on_screen().borrow().bar == BarMode::Hidden {
             self.control.actions.run(Action::ShowBar);
         }
     }
@@ -264,9 +273,26 @@ impl State {
     /// Takes the window off the screen. Without the icon next to the clock it couldn't be reached
     /// again, so the app quits instead.
     fn close(&mut self) {
+        // It comes back with the line closed.
+        self.retire_line();
         match self.has_tray() {
             true => self.handle.hide(),
             false => self.control.actions.run(Action::Quit),
+        }
+    }
+
+    /// Takes the window, the bar and the outline off the screen, while everything goes on. Without
+    /// the icon next to the clock the window could only be reached from the taskbar, so it goes there.
+    pub fn minimize(&mut self, tx: &mut Tx) {
+        self.retire_line();
+        if !self.has_tray() {
+            tx.minimize();
+            return;
+        }
+        self.retired = true;
+        self.handle.hide();
+        if self.status.area().is_some() {
+            self.control.actions.run(Action::HideBar);
         }
     }
 
@@ -275,7 +301,10 @@ impl State {
     fn retire(&mut self) {
         if self.connected > 0 && self.status.area().is_some() && !self.retired && self.has_tray() {
             self.retired = true;
-            self.handle.hide();
+            // Not while someone is looking at the snapshots in it.
+            if !self.shelf.open() {
+                self.handle.hide();
+            }
         }
     }
 
@@ -356,6 +385,9 @@ impl State {
     }
 
     fn escape(&mut self, tx: &mut Tx) {
+        if self.escape_line(tx) {
+            return;
+        }
         match self.page {
             Page::Choose if self.status.area().is_some() => self.go(Page::Session, tx),
             Page::Choose => {}
@@ -407,6 +439,12 @@ impl State {
         let hidden = !*self.control.canvas.visibility().borrow();
         let inked = *self.control.canvas.inked().borrow();
         let snapshots = self.control.snapshots.kept().len();
+        let removed = self.control.snapshots.removed();
+        // The bar's button took the line.
+        let taken = *self.control.actions.bar.owner().borrow() == Owner::Bar && self.shelf.line.out();
+        if taken {
+            self.retire_line();
+        }
         let on_screen = *self.control.sharing.on_screen().borrow();
         let touched = on_screen != self.on_screen
             || connected != self.connected
@@ -414,7 +452,8 @@ impl State {
             || stalled != self.stalled
             || hidden != self.hidden
             || inked != self.inked
-            || snapshots != self.snapshots;
+            || snapshots != self.snapshots
+            || removed != self.removed;
         if touched {
             // A tablet did it, not an input here, and it moves all the same.
             tx.animated();
@@ -425,6 +464,7 @@ impl State {
         }
         let joined = connected > 0 && self.connected == 0;
         (self.connected, self.hidden, self.inked, self.snapshots) = (connected, hidden, inked, snapshots);
+        self.removed = removed;
         self.on_screen = on_screen;
         (self.dropped, self.stalled) = (dropped, stalled);
 
@@ -434,7 +474,7 @@ impl State {
         // Something else than this window stopped it.
         let stopped = matches!(status, Status::Idle) && !matches!(self.status, Status::Idle);
         let shared = status.area().is_some() && self.status.area().is_none();
-        let changed = touched || lost || stopped || area(&status) != area(&self.status);
+        let changed = taken || touched || lost || stopped || area(&status) != area(&self.status);
         if let (true, Status::Lost(title)) = (lost, &status) {
             self.lost = Some(title.clone());
             self.preview = None;
@@ -458,6 +498,11 @@ impl State {
         if joined || shared {
             self.retire();
         }
+        self.snapshots_changed(tx);
+        // With no device and nothing to bring back, an empty line has no reason to stay.
+        if self.shelf.open() && self.connected == 0 && self.snapshots == 0 && self.removed == 0 && touched {
+            self.close_line(tx);
+        }
         changed
     }
 }
@@ -470,6 +515,7 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
     let follow = move |_: &rune::DisplayEvent, displays: &[rune::Display]| {
         sharing.set_displays(displays.to_vec());
     };
+    let shelf = Shelf::new(handle.clone(), control.snapshots.clone());
     let app = app
         .on_close_request(|state, _| {
             state.close();
@@ -495,6 +541,9 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         dropped: false,
         stalled: false,
         snapshots: 0,
+        removed: 0,
+        shelf,
+        footer: 0.0,
         hidden: false,
         inked: false,
         on_screen: OnScreen { outline: true, bar: BarMode::Waiting },
@@ -525,6 +574,7 @@ pub fn app() -> App<State> {
             let mut lost = state.control.canvas.lost();
             let mut stalled = state.control.canvas.stalled().subscribe();
             let mut on_screen = state.control.sharing.on_screen();
+            let mut owner = state.control.actions.bar.owner();
             state.control.runtime.spawn(async move {
                 loop {
                     let changed = tokio::select! {
@@ -536,6 +586,7 @@ pub fn app() -> App<State> {
                         changed = lost.changed() => changed,
                         changed = stalled.changed() => changed,
                         changed = on_screen.changed() => changed,
+                        changed = owner.changed() => changed,
                     };
                     if changed.is_err() {
                         break;
@@ -547,6 +598,8 @@ pub fn app() -> App<State> {
             state.list();
         }),
         min_size: Some(MIN_SIZE),
+        poll: Some(|state, now, tx| state.tick(now, tx)),
+        on_key: Some(|state, event, tx| state.line_key(event, tx)),
         ..AppSpec::without_init(NAME, SIZE, view)
     };
     App::new(spec)
@@ -564,6 +617,29 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     let (width, height) = cx.window_size();
     cx.help_look(style::help_look());
     let room = [width, height - HEADER];
+    state.shelf.begin(width);
+    let waiting = state.connected > 0 && state.removed == 0;
+    let line = state.shelf.view(if waiting { "Tap Snapshot on your device." } else { "No snapshots" }, cx);
+    // What the page stands on covers the line behind it, down from a rule that shows as it does.
+    let backdrop = line.is_some().then(|| {
+        let moves = &state.shelf.moves;
+        let (at, offset) = moves.place(|depth| [0.0, depth]);
+        let seam = moves.opacity(|depth| drawer::smooth(depth / 90.0));
+        el().key("backdrop")
+            .absolute(at[0], at[1])
+            .size(room[0], room[1])
+            .fill(style::paint(style::GROUND))
+            .hit()
+            .mount_whole()
+            .transition(Transition::none())
+            .live_offset(&offset)
+            .child(
+                el().absolute(SIDE, 0.0)
+                    .size(room[0] - 2.0 * SIDE, 1.0)
+                    .fill(style::paint(style::RULE))
+                    .live_opacity(&seam),
+            )
+    });
     let (name, page) = match state.page {
         Page::Choose => ("choose", choose::view(state, room)),
         Page::Session => ("session", session::view(state, room)),
@@ -572,11 +648,20 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     let page = page
         .key(name)
         .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
+        .size(room[0], room[1])
         .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity()))
         .transition_motion(style::DETAILS_ARRIVE, style::fade(0.125));
-    let root = col();
+    let page = el().key("page").absolute(0.0, 0.0).size(room[0], room[1]).child(page);
+    let page = if state.shelf.viewing() { page.inert() } else { page };
+    let below = el()
+        .key("below")
+        .absolute(0.0, HEADER)
+        .size(room[0], room[1])
+        .clip_y()
+        .children(line)
+        .children(backdrop)
+        .child(page);
+    let root = el();
     // With Reduce Motion, Rune drops movement but still fades what arrives. The design wants it there
     // at once.
     let root = if cx.is_reduced_motion() { root.instant_changes() } else { root };
@@ -584,17 +669,26 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(style::paint(style::GROUND))
         .on_escape(|state: &mut State, tx: &mut Tx| state.escape(tx))
-        .child(header(state))
-        .child(el().grow(1.0).min_h(0.0).child(page))
+        .on_layout_tx(|state: &mut State, [_, _, width, _], tx: &mut Tx| state.resized(width, tx))
+        .child(below)
+        .children(state.shelf.photo(room, cx))
+        .child(header(state, width))
 }
 
-fn header(state: &State) -> El {
+fn header(state: &State, width: f32) -> El {
     let shared = state.status.area().is_some();
     // Adding one needs something to share.
-    let tablets = shared.then(|| tablets(state));
+    let tablets = shared.then(|| {
+        let tablets = tablets(state);
+        if state.shelf.viewing() { tablets.inert() } else { tablets }
+    });
+    let opener = opener(state);
+    let divider = (tablets.is_some() || opener.is_some())
+        .then(|| el().key("divider").w(1.0).h(18.0).mx(6.0).fill(style::paint(style::RULE)));
     row()
         .key("header")
-        .h(HEADER)
+        .absolute(0.0, 0.0)
+        .size(width, HEADER)
         .pl(36.0)
         .pr(23.0)
         .gap(6.0)
@@ -602,9 +696,15 @@ fn header(state: &State) -> El {
         .window_drag()
         .child(style::lockup(28.0))
         .child(spacer())
-        .child(snapshots(state))
+        .children(state.shelf.extras())
+        .children(opener)
         .children(tablets)
-        .child(el().key("divider").w(1.0).h(18.0).mx(6.0).fill(style::paint(style::RULE)))
+        .children(divider)
+        .child(
+            style::icon_button("minimize", "Minimize", &style::AWAY, 21.0)
+                .help("Minimize")
+                .on_press(|state: &mut State| state.control.actions.run(Action::Minimize)),
+        )
         .child(
             style::icon_button("close", "Close window", &style::CLOSE, 21.0)
                 .help("Close window")
@@ -612,17 +712,25 @@ fn header(state: &State) -> El {
         )
 }
 
-/// Opens and closes the snapshots taken from tablets, and says how many there are.
-fn snapshots(state: &State) -> El {
+/// Lets the snapshots taken from tablets out and takes them back, and says how many there are. It
+/// is there once there are some, or a device to take them.
+fn opener(state: &State) -> Option<El> {
     let count = state.snapshots;
+    if count == 0 && state.removed == 0 && state.connected == 0 && !state.shelf.line.out() {
+        return None;
+    }
     let name = if count == 0 { "Snapshots".to_string() } else { format!("Snapshots, {count}") };
-    let button = row().h(36.0).min_w(36.0).px(7.0).gap(6.0).center().radius(7.0);
-    style::pressable(button, "snapshots", name)
-        .help("Snapshots")
-        .hover_fill(style::paint(style::HOVER))
-        .child(style::glyph(&style::SNAPSHOTS, 21.0, style::PAPER))
-        .children((count > 0).then(|| style::label(count.to_string(), style::SMALL, style::PAPER)))
-        .on_press(|state: &mut State| state.control.actions.run(Action::Snapshots))
+    let open = state.shelf.open();
+    let button = row().h(36.0).min_w(60.0).px(7.0).gap(6.0).center().radius(7.0);
+    let button = style::pressable(button, shelf::OPENER, name).help("Snapshots").expanded(open);
+    let button = if open { button.fill(style::paint(style::PAPER)) } else { button.hover_fill(style::paint(style::HOVER)) };
+    let ink = if open { style::GROUND } else { style::PAPER };
+    Some(
+        button
+            .child(style::glyph(&style::SNAPSHOTS, 21.0, ink))
+            .children((count > 0).then(|| style::label(count.to_string(), style::SMALL, ink)))
+            .on_press(|state: &mut State, tx: &mut Tx| state.toggle_line(tx)),
+    )
 }
 
 /// Whether tablets are connected, and the way to connect one.
