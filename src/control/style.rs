@@ -108,8 +108,8 @@ pub fn lockup(height: f32) -> El {
         .child(drawing(include_str!("../../assets/logo/wordmark-on-dark.svg"), lettering).a11y_hidden())
 }
 
-/// A file of filled paths, `height` points high.
-fn drawing(svg: &str, height: f32) -> El {
+/// A logo file of filled paths, `height` points high.
+pub fn drawing(svg: &str, height: f32) -> El {
     let values = |attribute| svg.split(attribute).skip(1).filter_map(|rest| rest.split('"').next());
     let mut view = values(r#"viewBox=""#).flat_map(str::split_whitespace).skip(2).filter_map(|side| side.parse().ok());
     let [width, tall]: [f32; 2] = std::array::from_fn(|_| view.next().expect("the logo has a view box"));
