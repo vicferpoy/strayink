@@ -4,7 +4,7 @@
 use std::f32::consts::{PI, TAU};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use rune::{Color, El, LineCap, LineJoin, LiveShape, Shape, StrokeStyle, canvas_live, el};
+use rune::{Color, El, LineCap, LiveShape, Shape, canvas_live, el};
 
 use crate::ink::{Fill, Sample, Stroke, Tool};
 use crate::outline;
@@ -465,6 +465,41 @@ fn layers(stroke: &Stroke, screen: Point) -> Vec<Layer> {
     }
 }
 
+/// The triangles of an open line with flat ends and bevelled corners. Rune can work them out too,
+/// but untangles the line first, which takes too long for a long one.
+fn flat_line(points: &[Point], width: f32) -> Vec<Point> {
+    let mut triangles = Vec::with_capacity(18 * points.len());
+    let mut previous: Option<Point> = None;
+    for pair in points.windows(2) {
+        let ([x, y], [u, v]) = (pair[0], pair[1]);
+        let length = distance([x, y], [u, v]);
+        // Moving the layer to its box can round two neighbouring points into one.
+        if length == 0.0 {
+            continue;
+        }
+        let half = width / 2.0 / length;
+        let [mut nx, mut ny] = [(y - v) * half, (u - x) * half];
+        if let Some([mx, my]) = previous {
+            if (mx - nx).abs() + (my - ny).abs() > 0.05 {
+                triangles.extend([[x, y], [x + mx, y + my], [x + nx, y + ny]]);
+                triangles.extend([[x, y], [x - nx, y - ny], [x - mx, y - my]]);
+            } else {
+                // Rune would paint a speck for a bevel this thin. Without one, the corners have to
+                // be the same ones, or a seam shows.
+                [nx, ny] = [mx, my];
+            }
+        }
+        // Split along the middle, so that every edge at a corner is shared and leaves no seam.
+        for side in [1.0, -1.0] {
+            let [ox, oy] = [nx * side, ny * side];
+            triangles.extend([[x, y], [x + ox, y + oy], [u + ox, v + oy]]);
+            triangles.extend([[x, y], [u + ox, v + oy], [u, v]]);
+        }
+        previous = Some([nx, ny]);
+    }
+    triangles
+}
+
 /// Adds everything a layer covers to `shape` in one opaque colour, or one translucent area.
 fn emit(mut shape: Shape, layer: &Layer, color: Color) -> Shape {
     let mut triangles = Vec::new();
@@ -486,17 +521,14 @@ fn emit(mut shape: Shape, layer: &Layer, color: Color) -> Shape {
             Area::Polygon(points) => shape = shape.fill(points.clone(), color),
         }
     }
-    shape = shape.triangles(triangles, [color]);
     for line in &layer.lines {
-        let points = line.points.clone();
-        shape = if layer.flat {
-            let style = StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Bevel);
-            shape.stroke_styled(points, line.closed, layer.width, style, color)
+        if layer.flat {
+            triangles.extend(flat_line(&line.points, layer.width));
         } else {
-            shape.stroke_with(points, line.closed, layer.width, LineCap::Round, color)
-        };
+            shape = shape.stroke_with(line.points.clone(), line.closed, layer.width, LineCap::Round, color);
+        }
     }
-    shape
+    shape.triangles(triangles, [color])
 }
 
 /// Shapes painted together and faded as one, in a box `[left, top, width, height]` of the screen.
