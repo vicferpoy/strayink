@@ -96,7 +96,7 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - Keep one continuous surface. Extend 259 underneath the tools, or 276 with a scrollbar. Lift by the deficit on a low screen and restore the preferred top when closing.
 - Let prints emerge directly from behind the tools. Move the entire rail from −148 to 0 with drawer depth, in addition to the rope motion. Never clip at the title row.
 - Fade the title as the end screws pass 43…61 below the tools. Fade captions and scrubber over the final 12.5% of drawer depth. Use smoothstep u²(3−2u) on clamped progress.
-- Keep the two end screws, hinged pegs, 3 paper rims, original proportions, 26 gaps and level time captions. Center short runs. Empty shows the bare rope and “Tap Snapshot on your device.”
+- Keep the two end screws, hinged pegs, 3 paper rims, original proportions, 26 gaps and level time captions, to the second: several snapshots are often taken in a minute. Center short runs. Empty shows the bare rope and “Tap Snapshot on your device.”
 - Oldest left, newest right. Open at the newest. Continuous bounded travel, no pages or wrap. Show a bottom scrollbar on overflow. Home and End jump, arrows move one.
 - Fine hover or keyboard focus straightens and enlarges to 107.5% in 150, exposing Copy and Save as…. Tap opens a fit viewer. Keep Delete there.
 - Confirm Clear all inline. Undo restores one deletion or the cleared set. Preserve the reader’s place when a snapshot arrives away from the end.

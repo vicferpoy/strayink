@@ -54,7 +54,8 @@ impl Snapshots {
     /// Keeps a picture with its drawing and returns how many were taken so far. Encoding takes a
     /// while, so don't call it on a thread that has to stay responsive.
     pub fn add(&self, image: RgbaImage, kind: Kind) -> Result<u64, Box<dyn Error>> {
-        let time = chrono::Local::now().format("%H:%M").to_string();
+        // To the second: several are often taken in one minute, one after another.
+        let time = chrono::Local::now().format("%H:%M:%S").to_string();
         let mut png = Cursor::new(Vec::new());
         image.write_to(&mut png, ImageFormat::Png)?;
         let (width, height) = image.dimensions();
