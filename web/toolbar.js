@@ -29,6 +29,7 @@ const ICONS = {
   eraser: "m3 13 10-10q1-1 2 0l6 6q1 1 0 2l-9 9H8l-5-5q-1-1 0-2Zm4-4 8 8m-3 3h9",
   undo: "M9 5 3 11l6 6M3 11h11q7 0 7 8",
   redo: "M15 5l6 6-6 6m6-6H10q-7 0-7 8",
+  finger: "M8 14V4.5a2 2 0 0 1 4 0V11a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v3q0 6-6 6-4 0-6-3l-3-5q1-2 3-1l1 1",
   clear: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7",
   visibility: "M2 12q10-16 20 0-10 16-20 0Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   hide: "m3 3 18 18M9 5q8-2 13 7l-3 4M6 7l-4 5q6 9 14 6m-7-9a4 4 0 0 0 6 6",
@@ -234,8 +235,9 @@ function load() {
 
 /**
  * Builds the toolbar. `actions` are what it asks of the page: `undo`, `redo`, `clear`,
- * `setVisible(visible)`, `copy`, `snapshot`, `resetZoom` and `sample(callback)`, which calls back with the color of
- * the next point of the screen the pen touches, or is cancelled with `null`.
+ * `setVisible(visible)`, `setFingerDraws(draws)`, `copy`, `snapshot`, `resetZoom` and
+ * `sample(callback)`, which calls back with the color of the next point of the screen the pen
+ * touches, or is cancelled with `null`.
  */
 export function createToolbar(actions) {
   const settings = load();
@@ -262,7 +264,7 @@ export function createToolbar(actions) {
   let cell = 0;
   /** The drag going on in the color panel, and what to go back to if it is cancelled. */
   let held = null;
-  const state = { canUndo: false, canRedo: false, empty: true, visible: true, zoom: 1, connected: false, latency: null, snapshots: 0 };
+  const state = { canUndo: false, canRedo: false, empty: true, visible: true, zoom: 1, connected: false, latency: null, snapshots: 0, penDevice: false, fingerChosen: false };
 
   const dock = byId("dock");
   const panels = [...document.querySelectorAll(".panel")];
@@ -466,7 +468,10 @@ export function createToolbar(actions) {
 
   /** Shows what the page says about the drawing, the view and the connection. */
   function renderState() {
-    const { canUndo, canRedo, empty, visible, zoom, connected, latency, snapshots } = state;
+    const { canUndo, canRedo, empty, visible, zoom, connected, latency, snapshots, penDevice, fingerChosen } = state;
+    // Without a pen a finger draws anyway.
+    byId("finger-draw").hidden = !penDevice;
+    byId("finger-draw").ariaChecked = String(fingerChosen);
     byId("undo").disabled = !canUndo;
     byId("redo").disabled = !canRedo;
     byId("clear").disabled = byId("clear-row").disabled = empty;
@@ -619,6 +624,7 @@ export function createToolbar(actions) {
     announce("Ink cleared");
   });
   byId("visibility").addEventListener("click", () => actions.setVisible(!state.visible));
+  byId("finger-draw").addEventListener("click", () => actions.setFingerDraws(!state.fingerChosen));
   byId("copy").addEventListener("click", () => actions.copy());
   byId("snapshot").addEventListener("click", () => actions.snapshot());
   byId("zoom").addEventListener("click", () => actions.resetZoom());

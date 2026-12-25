@@ -65,10 +65,12 @@ Rules that are easy to break:
   pointer included, and tablets keep showing everything. The outline has its own switch.
 - **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
   canvas: trace through it, and send positions relative to the screen.
-- **A finger draws only on a device where no pen was ever seen** (`penDevice` in `web/app.js`).
-  Otherwise fingers only move the view. A drawing finger goes the way of the pen, but sends nothing
-  until it has moved or lifted, so that the start of a pinch leaves no mark anywhere. A finger's tap
-  that closes a panel draws nothing; every contact of the pen counts.
+- **A finger draws only on a device where no pen was ever seen, or where "Draw with finger" is on**
+  (`fingerDraws` in `web/app.js`). The switch is in "More" once a pen has been seen, and the pen never
+  turns it off. Otherwise fingers only move the view. A thumb that rests beside the picture takes no
+  part. A drawing finger goes the way of the pen, but sends nothing until it has moved or lifted, so
+  that the start of a pinch leaves no mark anywhere. A finger's tap that closes a panel draws
+  nothing; every contact of the pen counts.
 - **The phone layout is one media query,** the same in `web/style.css` and `web/toolbar.js` (`PHONE`):
   narrow, or as short as a phone on its side. There the toolbar leaves Clear and Collapse to "More",
   undo and redo change rows, panels are sheets and the color grid is coarser.

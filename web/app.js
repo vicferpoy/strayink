@@ -14,7 +14,7 @@ const MAX_ZOOM = 8;
 const SNAP_ZOOM = 1.05;
 /** Touches this soon after the pen was seen are taken for the palm of the hand holding it. */
 const PALM_GRACE_MS = 500;
-/** Where the page remembers that this device has a pen. */
+/** Where the page remembers that this device has a pen: "finger" if a finger is to draw all the same. */
 const PEN_DEVICE = "inkpane.pen";
 /** A finger's stroke shows once it has gone this far, or lifted: a pinch that starts leaves no mark. */
 const FINGER_SLOP_PX = 8;
@@ -520,12 +520,27 @@ const clamp = (value) => Math.min(Math.max(value, 0), 1);
 // A mouse counts as a pen.
 const isPen = (event) => event.pointerType !== "touch";
 
-/** Until a pen shows up, one finger draws. On a device with a pen, fingers only move the view. */
+/**
+ * Until a pen shows up, one finger draws. From then on fingers only move the view, unless drawing
+ * with one is chosen in "More".
+ */
 let penDevice = false;
+let fingerChosen = false;
 try {
-  penDevice = localStorage.getItem(PEN_DEVICE) === "1";
+  const kept = localStorage.getItem(PEN_DEVICE);
+  penDevice = kept !== null;
+  fingerChosen = kept === "finger";
 } catch {
   // Blocked storage: the pen is noticed again on the next visit.
+}
+const fingerDraws = () => !penDevice || fingerChosen;
+
+function rememberPen() {
+  try {
+    localStorage.setItem(PEN_DEVICE, fingerChosen ? "finger" : "1");
+  } catch {
+    // Blocked or full storage keeps it for this visit only.
+  }
 }
 
 // Rounded as the computer rounds them, so that both agree on whether two corners are the same.
@@ -880,11 +895,9 @@ for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"])
     else if (type === "pointerup" || type === "pointercancel") penTouching = false;
     if (!penDevice) {
       penDevice = true;
-      try {
-        localStorage.setItem(PEN_DEVICE, "1");
-      } catch {
-        // Blocked or full storage only means noticing the pen again next time.
-      }
+      rememberPen();
+      // "More" gets the switch.
+      refresh();
     }
     // A pen coming near while fingers draw or move the view means they were the palm.
     if (pen?.finger) liftPen(true);
@@ -902,7 +915,7 @@ canvas.addEventListener("pointerdown", (event) => {
     // A mark worth keeping goes on, and this finger does nothing. Sampling has none to keep.
     if (!drawing.sampling && performance.now() - drawing.since > PINCH_MS && drawing.reach > PINCH_PX) return;
     liftPen(true);
-  } else if (!penDevice && !pen && isOnScreen(event)
+  } else if (fingerDraws() && !pen && isOnScreen(event)
       && [...touches.keys()].every((id) => performance.now() - beside.get(id)?.since > PINCH_MS)) {
     // Nothing else is down but what has rested beside the picture, and that takes no part.
     dropTouches();
@@ -967,6 +980,11 @@ const actions = {
   },
   /** Gives `callback` the colour under the next contact of the pen; `null` gives up. */
   sample: (callback) => (sampler = callback),
+  setFingerDraws: (draws) => {
+    fingerChosen = draws;
+    rememberPen();
+    refresh();
+  },
 };
 
 const toolbar = createToolbar(actions);
@@ -983,6 +1001,8 @@ function refresh() {
     connected: document.body.dataset.state === "ready",
     latency,
     snapshots,
+    penDevice,
+    fingerChosen,
   });
 }
 

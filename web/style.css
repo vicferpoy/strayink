@@ -348,7 +348,8 @@ hr { margin: 14px 0 10px; border: 0; border-top: 1px solid var(--line); }
 
 /* The whole row is the switch. */
 #constrain { width: 100%; justify-content: space-between; gap: 12px; min-block-size: 56px; padding-inline: 3px; font-weight: 500; }
-#constrain:enabled:active { transform: none; }
+[role="switch"]:enabled:active { transform: none; }
+.wide .track { margin-inline-start: auto; }
 .track {
   position: relative;
   flex: none;
