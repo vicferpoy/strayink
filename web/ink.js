@@ -332,16 +332,37 @@ function addPolygon(context, points, closed) {
   if (closed) context.closePath();
 }
 
+/** The box around some points, `reach` wider on every side, as `[left, top, right, bottom]`. */
+function boxAround(points, reach) {
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of points) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return [left - reach, top - reach, right + reach, bottom + reach];
+}
+
+/** Whether two boxes come closer than `gap`. */
+const meet = ([a, b, c, d], [left, top, right, bottom], gap = 0) =>
+  a - gap <= right && left <= c + gap && b - gap <= bottom && top <= d + gap;
+
 /**
  * The most areas filled as one path. Chrome takes most of a second to fill the thousands of
  * overlapping areas of a long brush stroke at once, and a few milliseconds in small groups.
  */
 const AREAS_PER_FILL = 16;
 
-function fill(context, areas) {
+/** Fills areas, or only the groups of them that may show in `box`. */
+function fill(context, areas, box) {
   for (let from = 0; from < areas.length; from += AREAS_PER_FILL) {
+    const group = areas.slice(from, from + AREAS_PER_FILL);
+    // With a point to spare for the pixels that a box only covers in part.
+    const shows = ({ center, radius = 0, polygon = [center] }) => meet(boxAround(polygon, radius), box, 1);
+    if (box && !group.some(shows)) continue;
     context.beginPath();
-    for (const { center, radius, polygon } of areas.slice(from, from + AREAS_PER_FILL)) {
+    for (const { center, radius, polygon } of group) {
       if (polygon) {
         addPolygon(context, polygon, true);
       } else {
@@ -356,7 +377,7 @@ function fill(context, areas) {
 /** Where a see-through layer of many areas is filled opaque, to be faded as one. */
 let scratch = null;
 
-function fillFaded(context, areas, alpha) {
+function fillFaded(context, areas, alpha, box) {
   const { width, height } = context.canvas;
   if (scratch?.canvas.width !== width || scratch.canvas.height !== height) {
     scratch = new OffscreenCanvas(width, height).getContext("2d");
@@ -364,7 +385,7 @@ function fillFaded(context, areas, alpha) {
   const transform = context.getTransform();
   // Only the pixels around the areas are cleared and copied.
   let [left, top, right, bottom] = [width, height, 0, 0];
-  for (const { center, radius, polygon } of areas) {
+  for (const { center, radius, polygon } of box ? [{ polygon: [box.slice(0, 2), box.slice(2)] }] : areas) {
     const corners = polygon ?? [
       [center[0] - radius, center[1] - radius],
       [center[0] + radius, center[1] + radius],
@@ -384,7 +405,7 @@ function fillFaded(context, areas, alpha) {
   scratch.clearRect(left, top, right - left, bottom - top);
   scratch.setTransform(transform);
   scratch.fillStyle = context.fillStyle;
-  fill(scratch, areas);
+  fill(scratch, areas, box);
 
   context.save();
   context.setTransform(1, 0, 0, 1, 0, 0);
@@ -396,9 +417,9 @@ function fillFaded(context, areas, alpha) {
 /**
  * Paints a stroke, or only what the samples from `start` on add to an `appendable` one. `target` is
  * where the whole screen falls on the context, in pixels, and `screen` its size in points. Without
- * `screen`, a point is a pixel.
+ * `screen`, a point is a pixel. With `box`, in points, what doesn't show in it may be left out.
  */
-export function paint(context, stroke, target, start = 0) {
+export function paint(context, stroke, target, start = 0, box = null) {
   const screen = target.screen ?? [target.width, target.height];
   const points = start ? stroke.points.slice(start - 1) : stroke.points;
   context.save();
@@ -409,8 +430,8 @@ export function paint(context, stroke, target, start = 0) {
     context.fillStyle = context.strokeStyle = `#${color.toString(16).padStart(6, "0")}`;
     // Where a layer overlaps itself the alpha applies once: its areas, and its lines, are each one
     // path, or opaque on a canvas of their own.
-    if (alpha < 1 && areas.length > AREAS_PER_FILL) fillFaded(context, areas, alpha);
-    else fill(context, areas);
+    if (alpha < 1 && areas.length > AREAS_PER_FILL) fillFaded(context, areas, alpha, box);
+    else fill(context, areas, box);
     if (lines.length) {
       context.lineWidth = width;
       context.lineCap = flat ? "butt" : "round";
@@ -451,13 +472,28 @@ function inside(point, polygon) {
   return crossings % 2 === 1;
 }
 
-/** The layers of finished strokes, which the eraser asks for again and again. */
+/** The layers of finished strokes and the boxes around them, which the eraser asks for again and again. */
 const erasable = new WeakMap();
+const boxes = new WeakMap();
+
+/** A box, in points, that holds all the ink of a finished stroke. */
+export function bounds(stroke, screen) {
+  if (!boxes.has(stroke)) {
+    // Arrowheads reach the furthest from the samples, 3.25 widths. Markers have a size of their own.
+    const reach = stroke.tool === "number" ? 100 : 3.5 * stroke.width + 1;
+    boxes.set(stroke, boxAround(toPoints(stroke.points, screen), reach));
+  }
+  return boxes.get(stroke);
+}
+
+/** Whether a finished stroke may have ink in a box. */
+export const reaches = (stroke, box, screen) => meet(bounds(stroke, screen), box);
 
 /** Whether the pen sweeping from the sample `from` to the sample `to` touches the ink of a stroke. */
 export function hits(stroke, from, to, screen) {
-  if (!erasable.has(stroke)) erasable.set(stroke, layers(stroke, screen));
   const [a, b] = toPoints([from, to], screen);
+  if (!reaches(stroke, boxAround([a, b], ERASER_REACH), screen)) return false;
+  if (!erasable.has(stroke)) erasable.set(stroke, layers(stroke, screen));
   const near = (path, closed, reach) =>
     path.some((point, index) => (index || closed) && apart(a, b, path.at(index - 1), point) <= reach);
   return erasable.get(stroke).some(({ areas, lines, width }) =>

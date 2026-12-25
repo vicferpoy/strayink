@@ -1,4 +1,4 @@
-import { appendable, draws, hits, isBrush, paint } from "./ink.js";
+import { appendable, bounds, draws, hits, isBrush, paint, reaches } from "./ink.js";
 
 const PING_INTERVAL_MS = 250;
 const PING_HISTORY = 20;
@@ -27,6 +27,8 @@ const EVEN_SHAPES = ["rectangle", "rounded", "ellipse"];
 const CONSTRAINABLE = [...EVEN_SHAPES, "line", "arrow", "doublearrow"];
 /** Device pixels a picture pixel covers before it is drawn without smoothing. */
 const SHARP_PIXELS = 4;
+/** Picture pixels beyond a change whose look on the canvas it can affect. */
+const SMOOTHING_REACH = 4;
 
 const byId = (id) => document.getElementById(id);
 const stage = document.querySelector("main");
@@ -75,14 +77,28 @@ const target = () => ({ ...area, screen });
 /** The finished strokes, without those the eraser has touched and not yet removed. */
 const shown = () => (pen?.erased ? strokes.filter(({ id }) => !pen.erased.has(id)) : strokes);
 
-/** Keeps ink that runs over the edge of the screen off the bars around it. */
-function onScreen(context, draw) {
+/** Keeps what `draw` paints inside some pixels, given as `[left, top, width, height]`. */
+function within(context, part, draw) {
   context.save();
   context.beginPath();
-  context.rect(area.left, area.top, area.width, area.height);
+  context.rect(...part);
   context.clip();
   draw();
   context.restore();
+}
+
+/** Keeps ink that runs over the edge of the screen off the bars around it. */
+const onScreen = (context, draw) => within(context, [area.left, area.top, area.width, area.height], draw);
+
+/** The pixels of the canvas that show a box given in points of the screen, or all of them. */
+function pixels(box) {
+  if (!box) return [0, 0, canvas.width, canvas.height];
+  const scale = area.width / screen[0];
+  const left = Math.max(Math.floor(area.left + box[0] * scale), 0);
+  const top = Math.max(Math.floor(area.top + box[1] * scale), 0);
+  const right = Math.min(Math.ceil(area.left + box[2] * scale), canvas.width);
+  const bottom = Math.min(Math.ceil(area.top + box[3] * scale), canvas.height);
+  return [left, top, Math.max(right - left, 0), Math.max(bottom - top, 0)];
 }
 
 /** Draws the part of the computer's screen that is in view, from the picture's own pixels. */
@@ -107,28 +123,45 @@ function drawScreen() {
   );
 }
 
-function present() {
-  composed.fillStyle = surround;
-  composed.fillRect(0, 0, canvas.width, canvas.height);
-  drawScreen();
-  // During a gesture the finished strokes may still be those of an earlier view.
-  const ratio = area.width / traced.width;
+/** Copies a layer traced for `from` to where the view is now. A gesture leaves them behind. */
+function drawLayer(layer, from) {
+  const ratio = area.width / from.width;
   composed.drawImage(
-    finished.canvas,
-    area.left - traced.left * ratio, area.top - traced.top * ratio,
+    layer.canvas,
+    area.left - from.left * ratio, area.top - from.top * ratio,
     canvas.width * ratio, canvas.height * ratio,
   );
-  if (current) onScreen(composed, () => paint(composed, current, target()));
-  visible.drawImage(composed.canvas, 0, 0);
 }
 
-function redraw() {
-  finished.clearRect(0, 0, canvas.width, canvas.height);
-  onScreen(finished, () => {
-    for (const stroke of shown()) paint(finished, stroke, target());
+/** Puts a frame together from its layers and shows it, or only the part of it in `box`. */
+function present(box = null) {
+  const part = pixels(box);
+  if (!part[2] || !part[3]) return;
+  within(composed, part, () => {
+    composed.fillStyle = surround;
+    composed.fillRect(...part);
+    drawScreen();
+    drawLayer(finished, traced);
+    if (current) onScreen(composed, () => paint(composed, current, target(), 0, box));
+  });
+  visible.drawImage(composed.canvas, ...part, ...part);
+}
+
+/** Traces the finished strokes again and shows them, or only what of them is in `box`. */
+function redraw(box = null) {
+  // Layers that a gesture left behind are traced again as a whole.
+  if (traced !== area) box = null;
+  const part = pixels(box);
+  within(finished, part, () => {
+    finished.clearRect(...part);
+    onScreen(finished, () => {
+      for (const stroke of shown()) {
+        if (!box || reaches(stroke, box, screen)) paint(finished, stroke, target(), 0, box);
+      }
+    });
   });
   traced = area;
-  present();
+  present(box);
 }
 
 function fit() {
@@ -400,7 +433,7 @@ function erase(to) {
   const hit = shown().findLast((stroke) => hits(stroke, from, to, screen));
   if (!hit) return;
   pen.erased.add(hit.id);
-  redraw();
+  redraw(bounds(hit, screen));
 }
 
 /** The end of the shape from `a` to `b` as a square, a circle or at a multiple of 45°. */
@@ -865,10 +898,17 @@ async function showChange(opened, data) {
   // Sharing stopped while it was being decoded.
   if (opened.readyState !== WebSocket.OPEN) return;
   const { canvas: surface } = background;
-  if (surface.width !== width || surface.height !== height) Object.assign(surface, { width, height });
+  const resized = surface.width !== width || surface.height !== height;
+  if (resized) Object.assign(surface, { width, height });
   background.drawImage(change, left, top);
+  // Smoothing spreads a picture pixel over its neighbours, so a few more are drawn around the change.
+  const [perX, perY] = [screen[0] / width, screen[1] / height];
+  const box = resized ? null : [
+    (left - SMOOTHING_REACH) * perX, (top - SMOOTHING_REACH) * perY,
+    (left + change.width + SMOOTHING_REACH) * perX, (top + change.height + SMOOTHING_REACH) * perY,
+  ];
   change.close();
-  present();
+  present(box);
   opened.send("shown");
 }
 
