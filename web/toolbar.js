@@ -295,16 +295,31 @@ export function createToolbar(actions) {
     if (penDown) document.body.classList.add("contact");
   };
 
-  /** Shows `text` for `ms`, or until something else takes its place if `ms` is zero. */
+  /** Whether the notice on show goes away by itself. */
+  let passing = false;
+
+  /** What the next tap is for, said while nothing else is: to sample, or to place a note that waits. */
+  const waiting = () => (!state.connected ? "" : sampling ? SAMPLE_HINT : placing() ? PLACE_HINT : "");
+
+  /** Shows `text` for `ms`, or until something else takes its place if `ms` is zero. An empty one
+   * leaves the hint of the next tap, if there is one. */
   function notify(text, ms = NOTICE_MS) {
     const notice = byId("notice");
     clearTimeout(noticeTimer);
-    if (text) holdBack();
+    passing = Boolean(text && ms);
+    if (passing) noticeTimer = setTimeout(() => notify("", 0), ms);
+    const shown = text || waiting();
+    if (shown) holdBack();
+    // A hint that is already there doesn't arrive again.
+    if (!text && notice.textContent === shown) return;
     // An empty notice has no box, so nothing lies over the canvas.
-    notice.replaceChildren(...(text ? [Object.assign(document.createElement("span"), { textContent: text })] : []));
-    // The hint of a note still to be placed comes back after whatever covered it.
-    if (text && ms) noticeTimer = setTimeout(() => notify(placing() ? PLACE_HINT : "", 0), ms);
+    notice.replaceChildren(...(shown ? [Object.assign(document.createElement("span"), { textContent: shown })] : []));
   }
+
+  /** Shows the hint that is due, or takes away one that isn't, without cutting a notice short. */
+  const rehint = () => {
+    if (!passing) notify("", 0);
+  };
 
   /** Says to screen readers what the eye already sees. */
   const announce = (text) => (byId("spoken").textContent = text);
@@ -362,20 +377,18 @@ export function createToolbar(actions) {
 
   // ---- Tool and color ------------------------------------------------------
 
-  /** The panel of the text tool. Its button chooses the tool once there is something to place. */
-  const text = createText(() => {
-    selectTool("text");
-    notify(PLACE_HINT, 0);
-  });
+  /** The panel of the text tool. Closing it with a note chooses the tool that places it. */
+  const text = createText();
   /** Whether a text is waiting for the tap that places it. */
   const placing = () => tool === "text" && Boolean(text.note().text);
 
   function selectTool(next) {
-    // A hint about the tool that is being left goes with it.
-    if (placing() && next !== "text") notify("");
+    const left = placing() && next !== "text";
     tool = next;
     if (tool in BRUSHES) brush = tool;
     else if (tool in SHAPES) shape = tool;
+    // A hint about the tool that is being left goes with it.
+    if (left) notify("");
     renderStyle();
   }
 
@@ -579,6 +592,11 @@ export function createToolbar(actions) {
       if (newState !== "open") {
         panelLeft = performance.now();
         cancelDrag();
+        // However it closes, the next tap places the note in it. Cancel has emptied it by then.
+        if (panel.id === "text-panel") {
+          if (text.note().text) selectTool("text");
+          rehint();
+        }
         return;
       }
       holdBack();
@@ -621,6 +639,8 @@ export function createToolbar(actions) {
   new ResizeObserver(() => {
     const panel = openPanel();
     if (panel) place(panel, dock.querySelector(`[popovertarget="${panel.id}"]`));
+    // `place` knows nothing of a keyboard over the panel.
+    text.lift();
   }).observe(document.querySelector("main"));
 
   // ---- Dock ----------------------------------------------------------------
@@ -893,9 +913,8 @@ export function createToolbar(actions) {
   function dismiss() {
     hideTip();
     closePanel();
-    // A touch beside the picture samples and places nothing, so the hint stays until something does.
-    if (sampling) notify(SAMPLE_HINT, 0);
-    else notify(placing() ? PLACE_HINT : "", 0);
+    // A touch beside the picture samples and places nothing, so its hint stays until something does.
+    notify("");
   }
 
   /**
@@ -905,7 +924,6 @@ export function createToolbar(actions) {
   function moveAside() {
     const open = openPanel();
     const note = open?.id === "text-panel" && Boolean(text.note().text);
-    if (note) selectTool("text");
     dismiss();
     if (note) return "note";
     return open ? "other" : null;
@@ -935,6 +953,11 @@ export function createToolbar(actions) {
     },
     /** Asks for a text to place. */
     write: () => text.open(),
+    /** Takes back a placed text that was lost, to be placed again. */
+    restore(value) {
+      text.restore(value);
+      rehint();
+    },
     /** Whether shapes snap without holding the pen still. */
     constrain: () => settings.constrain,
     update(changes) {
@@ -942,6 +965,7 @@ export function createToolbar(actions) {
       const { visible: shown, snapshots: taken, connected } = state;
       Object.assign(state, changes);
       renderState();
+      if (!connected && state.connected) rehint();
       // Not for the count a tablet finds when it joins.
       if (connected && state.snapshots > taken) {
         animate(byId("snapshot-count"), [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], 200);

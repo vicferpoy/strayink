@@ -40,6 +40,7 @@ it, or updates it. It also describes parts that are not built yet.
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
 | `web/ink.js` | What each stroke looks like on the tablet, and what the eraser touches |
+| `web/png.js` | The worker that makes the PNG of the drawing for Copy and Snapshot |
 | `web/toolbar.js` | The toolbar and its panels: the choice of tool, color and style, remembered in the browser |
 | `web/text.js` | The panel where a text is written before it is placed |
 | `assets/logo/` | The logo and app icons. `build.rs` puts the Windows one in the `.exe` |
@@ -63,6 +64,9 @@ Rules that are easy to break:
   (`is_text` and `TEXT_SIZES` in `src/ink.rs`) is repeated in `web/text.js` and `web/index.html`, and
   has to hold whatever `layOut` returns: the tablet draws a text before the computer has seen it.
   Characters the font lacks come from each system, so their width can differ a little.
+- **A placed note is kept until the computer has been heard from after it** (`unheard` in
+  `web/app.js`): a dead connection takes what is sent, and the next `ready` replaces the drawing. A note
+  missing there goes back into the field.
 - **A see-through layer never darkens where it overlaps itself.** The overlay fades a whole element,
   the one around the canvas and as small as the stroke; the tablet fills one path, or a canvas of its
   own.
@@ -112,7 +116,8 @@ Rules that are easy to break:
   out.
 - **Screenshots never capture the screen again.** The tablet paints the strokes on a transparent canvas
   of the picture's size and sends one binary message on `/ink`: byte 0 is the action (0 is copy, 1 is
-  snapshot), the rest is a PNG. `Picture::with_drawing` puts it over the latest picture.
+  snapshot), the rest is a PNG. `Picture::with_drawing` puts it over the latest picture. The PNG is made
+  in a worker: on the page's own thread the browser encodes in idle time, and a busy page waits seconds.
 - **A snapshot takes nothing from the drawing until the computer has it.** On `saved:true` the tablet
   sends one `erase` with the ids it painted, which is one step to undo. What is drawn meanwhile, and a
   stroke another tablet hasn't finished, is in neither.
@@ -182,7 +187,8 @@ Don't add tests by default. Most changes need none.
 2. **Shared drawing** (`shared_drawing`): a stroke, text, erase, undo, redo, clear or visibility
    change reaches the other tablets, and a tablet that joins or reconnects gets the current drawing and
    its history. A text over the limits reaches nobody. A new shared size, or that nothing is shared,
-   reaches them too, and undo after sharing something else brings nothing back.
+   reaches them too, and undo after sharing something else brings nothing back. A tablet that leaves
+   ends only the stroke it was drawing.
 3. **Live screen** (`live_screen`): the first picture arrives whole, then only changes, each one after the
    previous acknowledgment. The pictures are simulated, so recording the real screen is not covered.
 4. **Snapshots** (`snapshots`): a snapshot is stored with the drawing over the picture, answered and

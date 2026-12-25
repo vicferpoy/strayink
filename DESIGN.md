@@ -147,8 +147,9 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 - On a phone, narrow or as short as one on its side, use two rows upright and one on its side. Undo and redo join the actions, Clear ink and Collapse move to More, and More has full screen only while zoom takes its place. Panels rise from the bottom, and the color grid has cells of at least 44.
 - On loss, disable input, dismiss panels and dim the last frame. Show the broken tablet, “Reconnecting…” and the recovery instruction. An expired QR needs a new scan.
 - A note wraps where it is placed, at 32 em at most, and moves only as far as it takes to stay on the
-  shared screen. A pen on the picture with its panel open only closes the panel: the next tap places
-  it. A finger that draws does the same, and places it on lifting after a tap, never with a pinch. On a
+  shared screen. However its panel closes, except with Cancel, the next pen tap places it. A pen on the
+  picture with the panel open only closes it. A finger that draws does the same, and places it on
+  lifting after a tap, never with a pinch. A note lost with the connection returns to the field. On a
   phone too the panel stays in the upper half, where the keyboard doesn’t reach. On its side it has two
   rows: the field, then its size and the buttons.
 - A pen contact removes panels, notices and their animations before sample zero.

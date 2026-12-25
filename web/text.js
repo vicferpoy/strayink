@@ -3,6 +3,7 @@
 
 const SIZE = "inkpane.text-size";
 const DEFAULT_SIZE = 28;
+const CHARACTERS = 500;
 
 const byId = (id) => document.getElementById(id);
 
@@ -18,11 +19,16 @@ function clean(value) {
   // The first line is the one that goes where the pen taps.
   while (lines.length && !lines[0]) lines.shift();
   while (lines.length && !lines.at(-1)) lines.pop();
-  return [...lines.join("\n")].slice(0, 500).join("");
+  const text = lines.join("\n");
+  // A zero-width space, say, would be placed and never seen.
+  return /[^\s\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(text) ? text : "";
 }
 
-/** Builds the panel. `place` is what its main button does with a text there to be placed. */
-export function createText(place) {
+/** Whether `text` is longer than the computer takes. It counts characters, not their line breaks. */
+export const tooLong = (text) => [...text.replaceAll("\n", "")].length > CHARACTERS;
+
+/** Builds the panel. What closing it does with its text is up to whoever opens it. */
+export function createText() {
   const panel = byId("text-panel");
   const field = byId("note");
   const size = byId("text-size");
@@ -73,10 +79,7 @@ export function createText(place) {
   field.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) button.click();
   });
-  button.addEventListener("click", () => {
-    panel.hidePopover();
-    place();
-  });
+  button.addEventListener("click", () => panel.hidePopover());
   byId("note-cancel").addEventListener("click", () => {
     clear();
     panel.hidePopover();
@@ -90,6 +93,14 @@ export function createText(place) {
     /** The text waiting to be placed and its size in points, or `""` if there is none. */
     note: () => ({ text: clean(field.value), size: Number(size.value) }),
     clear,
+    /** Puts back in the field a text that has to be placed again, unless another is being written. */
+    restore(value) {
+      if (!value || clean(field.value)) return;
+      field.value = value;
+      render();
+      lift();
+    },
+    lift,
     /** Opens the panel to write, which brings up the keyboard if a tap asks for it. */
     open() {
       panel.showPopover();

@@ -40,6 +40,8 @@ pub struct Canvas {
     visible: watch::Sender<bool>,
     /// Whether anything is drawn, for the control window to follow.
     inked: watch::Sender<bool>,
+    /// The tablet that began the latest stroke. Read and written under the ink's lock.
+    author: Arc<AtomicU64>,
 }
 
 #[derive(Clone)]
@@ -54,7 +56,7 @@ impl Canvas {
         let visible = watch::Sender::new(ink.visible());
         let inked = watch::Sender::new(false);
         let changes = broadcast::Sender::new(CHANGE_BACKLOG);
-        Self { ink: Arc::new(Mutex::new(ink)), changes, visible, inked }
+        Self { ink: Arc::new(Mutex::new(ink)), changes, visible, inked, author: Arc::default() }
     }
 
     pub fn visibility(&self) -> watch::Receiver<bool> {
@@ -99,10 +101,22 @@ impl Canvas {
         self.record(&mut self.lock(), origin, command);
     }
 
+    /// Ends the stroke a leaving tablet was drawing. One begun since goes on, such as one the same
+    /// device began over a new connection before the old one was given up.
+    fn leave(&self, tablet: u64) {
+        let mut ink = self.lock();
+        if self.author.load(Ordering::Relaxed) == tablet {
+            self.record(&mut ink, Some(tablet), Command::End);
+        }
+    }
+
     /// Applies a change and relays it. Sending under the lock keeps every tablet's order of
     /// changes the same as the ink's.
     fn record(&self, ink: &mut Ink, origin: Option<u64>, command: Command) {
         ink.apply(command.clone());
+        if let (Command::Begin { .. }, Some(tablet)) = (&command, origin) {
+            self.author.store(tablet, Ordering::Relaxed);
+        }
         let drawn = !ink.strokes().is_empty();
         self.inked.send_if_modified(|inked| std::mem::replace(inked, drawn) != drawn);
         if let Command::Visibility { visible } = command {
@@ -161,7 +175,7 @@ impl<'a> Tablet<'a> {
 
 impl Drop for Tablet<'_> {
     fn drop(&mut self) {
-        self.apply(Command::End);
+        self.session.canvas.leave(self.id);
         self.apply(Command::Hover { at: None });
         self.session.tablets.send_modify(|count| *count -= 1);
     }
@@ -220,6 +234,7 @@ pub async fn serve(listener: TcpListener, session: Session) -> std::io::Result<(
         .route("/style.css", page("text/css", include_bytes!("../web/style.css")))
         .route("/app.js", page("text/javascript", include_bytes!("../web/app.js")))
         .route("/ink.js", page("text/javascript", include_bytes!("../web/ink.js")))
+        .route("/png.js", page("text/javascript", include_bytes!("../web/png.js")))
         .route("/toolbar.js", page("text/javascript", include_bytes!("../web/toolbar.js")))
         .route("/text.js", page("text/javascript", include_bytes!("../web/text.js")))
         .route("/favicon.svg", page("image/svg+xml", include_bytes!("../assets/logo/app-icon-small.svg")))

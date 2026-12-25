@@ -1,5 +1,6 @@
 import { appendable, bounds, changed, draws, forget, hits, isBrush, layOut, paint, reaches, textFont } from "./ink.js";
 import { createToolbar } from "./toolbar.js";
+import { tooLong } from "./text.js";
 
 const PING_INTERVAL_MS = 250;
 const PING_HISTORY = 20;
@@ -487,6 +488,18 @@ function issue(command) {
   send(command);
 }
 
+const encoder = new Worker("png.js");
+
+/** The PNG of what `canvas` holds, which leaves it empty. */
+function toPng(canvas) {
+  const picture = canvas.transferToImageBitmap();
+  const { port1, port2 } = new MessageChannel();
+  encoder.postMessage(picture, [picture, port2]);
+  return new Promise((resolve, reject) => {
+    port1.onmessage = ({ data }) => (data ? resolve(data) : reject(new Error("could not make the PNG")));
+  });
+}
+
 /** Sends the computer the drawing as a picture of the screen's size, to put on top of the screen. */
 async function sendDrawing(action, painted = current ? [...shown(), current] : shown()) {
   const connection = socket;
@@ -494,7 +507,7 @@ async function sendDrawing(action, painted = current ? [...shown(), current] : s
   const drawing = new OffscreenCanvas(width, height).getContext("2d");
   const whole = { left: 0, top: 0, width, height, screen };
   for (const stroke of painted) paint(drawing, stroke, whole);
-  const png = await drawing.canvas.convertToBlob();
+  const png = await toPng(drawing.canvas);
   // A later connection would take the answer for that of a later snapshot.
   if (socket === connection) socket?.send(new Blob([Uint8Array.of(action), png]));
 }
@@ -534,6 +547,11 @@ let sampler = null;
 let writing = null;
 /** Whether the font of texts has loaded, to measure them with. */
 let lettered = false;
+/**
+ * The notes placed that the computer isn't known to have, as they were written. A dead connection
+ * takes what is sent without a word, and is only noticed seconds later.
+ */
+let unheard = [];
 
 const clamp = (value) => Math.min(Math.max(value, 0), 1);
 // A mouse counts as a pen.
@@ -709,12 +727,18 @@ function tapText({ color, size, text }, sample, closed, pointerType) {
   // The pen that closes the note's panel places nothing: a stroke of handwriting can start just outside
   // the field. Nor can a note be measured before its font has loaded.
   if (closed === "note" || !lettered) return;
-  const note = layOut(text, size, sample.slice(0, 2), screen);
-  if (!note) {
-    toolbar.notify("Doesn't fit. Choose a smaller size.");
+  if (tooLong(text)) {
+    toolbar.notify("Too long. 500 characters at most.");
     return;
   }
-  issue({ type: "text", id: Math.floor(Math.random() * 2 ** 53), color, size, ...note });
+  const note = layOut(text, size, sample.slice(0, 2), screen);
+  if (!note) {
+    toolbar.notify("Doesn't fit here.");
+    return;
+  }
+  const id = Math.floor(Math.random() * 2 ** 53);
+  issue({ type: "text", id, color, size, ...note });
+  unheard.push({ id, text, placed: performance.now() });
   toolbar.placed();
 }
 
@@ -1165,6 +1189,10 @@ function connect() {
         ({ strokes, undo, redo } = message);
         current = null;
         dropPen();
+        // A note that never reached the computer goes back to the field.
+        const lost = unheard.filter(({ id }) => !strokes.some((stroke) => stroke.id === id));
+        unheard = [];
+        toolbar.restore(lost.map(({ text }) => text).join("\n"));
         snapshots = message.snapshots;
         apply({ type: "visibility", visible: message.visible });
         share({ type: "screen", screen: message.screen });
@@ -1174,6 +1202,8 @@ function connect() {
         break;
       }
       case "pong": {
+        // The computer takes messages in order, so it has what was sent before the ping it answers.
+        unheard = unheard.filter(({ placed }) => placed >= message.sent);
         roundTrips.push(performance.now() - message.sent);
         if (roundTrips.length > PING_HISTORY) roundTrips.shift();
         const median = roundTrips.toSorted((a, b) => a - b)[Math.floor(roundTrips.length / 2)];
