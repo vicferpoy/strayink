@@ -628,6 +628,8 @@ input[type="range"]::-webkit-slider-thumb {
   .cluster { gap: 0; }
   .sep { margin-inline: 2px; }
   #more-panel button.phone { display: flex; }
+  /* Once is enough: "More" has it only while the zoom button has its place in the toolbar. */
+  body:has(#fullscreen:not([hidden])) #fullscreen-row { display: none; }
   #more-panel hr.phone { display: block; }
 
   /* Panels are sheets at the bottom, under the thumb, as tall as the screen allows. */
