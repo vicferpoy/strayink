@@ -749,7 +749,7 @@ pub fn pixels(picture: image::RgbaImage) -> Pixels {
     Pixels::from_rgba(width, height, picture.into_raw())
 }
 
-/// `Inkpane-HHmm-NNN.png`, with the time it was taken and its number in the session.
+/// `Strayink-HHmm-NNN.png`, with the time it was taken and its number in the session.
 fn file_name(shot: &Snapshot) -> String {
-    format!("Inkpane-{}-{:03}.png", shot.time.replace(':', ""), shot.id + 1)
+    format!("Strayink-{}-{:03}.png", shot.time.replace(':', ""), shot.id + 1)
 }

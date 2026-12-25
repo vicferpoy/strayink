@@ -400,7 +400,7 @@ pub fn app() -> App<State> {
         }),
         poll: Some(|state: &mut State, _, tx: &mut Tx| state.update(tx)),
         min_size: Some(MIN_SIZE),
-        ..AppSpec::without_init("Inkpane", SIZE, view)
+        ..AppSpec::without_init("Strayink", SIZE, view)
     };
     App::new(spec)
         // The header is the title bar, with a close button of its own.
@@ -446,12 +446,12 @@ fn header(state: &State) -> El {
     row()
         .key("header")
         .h(HEADER)
-        .pl(34.0)
+        .pl(36.0)
         .pr(23.0)
         .gap(6.0)
         .items_center()
         .window_drag()
-        .child(style::lockup(128.0))
+        .child(style::lockup(28.0))
         .child(spacer())
         .child(snapshots(state))
         .children(tablets)

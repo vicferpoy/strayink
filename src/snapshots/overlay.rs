@@ -82,7 +82,7 @@ impl LineOverlay {
             exclude_from_capture: screen::HIDE_OVERLAY,
             ..Default::default()
         };
-        let mut spec = OverlaySpec::new("Inkpane snapshots", (1280.0, 720.0), Shown::view)
+        let mut spec = OverlaySpec::new("Strayink snapshots", (1280.0, 720.0), Shown::view)
             .options(options)
             .on_key(|shown: &mut Shown, event: &KeyEvent, tx: &mut Tx| {
                 !shown.leaving && shown.line.key::<Shown>(event, tx)
