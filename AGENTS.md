@@ -40,6 +40,7 @@ it, or updates it. It also describes parts that are not built yet.
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
 | `web/ink.js` | What each stroke looks like on the tablet, and what the eraser touches |
+| `web/png.js` | The worker that makes the PNG of the drawing for Copy and Snapshot |
 | `web/toolbar.js` | The toolbar and its panels: the choice of tool, color and style, remembered in the browser |
 | `assets/logo/` | The logo and app icons. `build.rs` puts the Windows one in the `.exe` |
 | `assets/fonts/` | The font of the interface, embedded in the binary too |
@@ -93,7 +94,8 @@ Rules that are easy to break:
   out.
 - **Screenshots never capture the screen again.** The tablet paints the strokes on a transparent canvas
   of the picture's size and sends one binary message on `/ink`: byte 0 is the action (0 is copy, 1 is
-  snapshot), the rest is a PNG. `Picture::with_drawing` puts it over the latest picture.
+  snapshot), the rest is a PNG. `Picture::with_drawing` puts it over the latest picture. The PNG is made
+  in a worker: on the page's own thread the browser encodes in idle time, and a busy page waits seconds.
 - **Copy and Snapshot never change the drawing.** People take several while they draw, and clear it
   themselves.
 - **The clothesline is a piece that another view embeds.** `Clothesline` holds its state and needs
