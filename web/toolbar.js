@@ -386,13 +386,11 @@ export function createToolbar(actions) {
   for (const panel of panels) {
     const opener = dock.querySelector(`[popovertarget="${panel.id}"]`);
     opener.setAttribute("aria-controls", panel.id);
-    opener.ariaExpanded = "false";
     panel.addEventListener("beforetoggle", ({ newState }) => {
       if (newState !== "open") return;
       place(panel, opener);
       if (panel.id === "color-panel") byId("hex").value = hex(color);
     });
-    panel.addEventListener("toggle", ({ newState }) => (opener.ariaExpanded = String(newState === "open")));
     // Opened with the keyboard, the panel takes the focus and keeps it until it closes.
     opener.addEventListener("click", ({ detail }) => {
       if (detail === 0) {
