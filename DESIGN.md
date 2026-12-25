@@ -146,7 +146,8 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 - More holds the mark, latency, handedness and full screen. A usable toolbar implies connection.
 - On loss, disable input, dismiss panels and dim the last frame. Show the broken tablet, “Reconnecting…” and the recovery instruction. An expired QR needs a new scan.
 - A note wraps where it is placed, at 32 em at most, and moves only as far as it takes to stay on the
-  shared screen. A pen on the picture with its panel open only closes the panel: the next tap places it.
+  shared screen. However its panel closes, except with Cancel, the next pen tap places it. A pen on the
+  picture with the panel open only closes it. A note lost with the connection returns to the field.
 - A pen contact removes panels, notices and their animations before sample zero. Fingers on the picture only move the view.
 
 ## Motion

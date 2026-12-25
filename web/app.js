@@ -1,5 +1,6 @@
 import { appendable, bounds, changed, draws, forget, hits, isBrush, layOut, paint, reaches, textFont } from "./ink.js";
 import { createToolbar } from "./toolbar.js";
+import { tooLong } from "./text.js";
 
 const PING_INTERVAL_MS = 250;
 const PING_HISTORY = 20;
@@ -516,6 +517,11 @@ let sampler = null;
 let writing = false;
 /** Whether the font of texts has loaded, to measure them with. */
 let lettered = false;
+/**
+ * The notes placed that the computer isn't known to have, as they were written. A dead connection
+ * takes what is sent without a word, and is only noticed seconds later.
+ */
+let unheard = [];
 
 const clamp = (value) => Math.min(Math.max(value, 0), 1);
 // Fingers never draw, so a resting palm is harmless.
@@ -639,12 +645,18 @@ canvas.addEventListener("pointerdown", (event) => {
     // The pen that closes the note's panel places nothing: a stroke of handwriting can start just outside
     // the field. Nor can a note be measured before its font has loaded.
     if (closed === "note" || !lettered) return;
-    const note = layOut(text, size, sample.slice(0, 2), screen);
-    if (!note) {
-      toolbar.notify("Doesn't fit. Choose a smaller size.");
+    if (tooLong(text)) {
+      toolbar.notify("Too long. 500 characters at most.");
       return;
     }
-    issue({ type: "text", id: Math.floor(Math.random() * 2 ** 53), color, size, ...note });
+    const note = layOut(text, size, sample.slice(0, 2), screen);
+    if (!note) {
+      toolbar.notify("Doesn't fit here.");
+      return;
+    }
+    const id = Math.floor(Math.random() * 2 ** 53);
+    issue({ type: "text", id, color, size, ...note });
+    unheard.push({ id, text, placed: performance.now() });
     toolbar.placed();
     return;
   }
@@ -934,6 +946,10 @@ function connect() {
         ({ strokes, undo, redo } = message);
         current = null;
         dropPen();
+        // A note that never reached the computer goes back to the field.
+        const lost = unheard.filter(({ id }) => !strokes.some((stroke) => stroke.id === id));
+        unheard = [];
+        toolbar.restore(lost.map(({ text }) => text).join("\n"));
         snapshots = message.snapshots;
         apply({ type: "visibility", visible: message.visible });
         share({ type: "screen", screen: message.screen });
@@ -943,6 +959,8 @@ function connect() {
         break;
       }
       case "pong": {
+        // The computer takes messages in order, so it has what was sent before the ping it answers.
+        unheard = unheard.filter(({ placed }) => placed >= message.sent);
         roundTrips.push(performance.now() - message.sent);
         if (roundTrips.length > PING_HISTORY) roundTrips.shift();
         const median = roundTrips.toSorted((a, b) => a - b)[Math.floor(roundTrips.length / 2)];

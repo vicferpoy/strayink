@@ -435,7 +435,7 @@ input[type="range"]::-webkit-slider-thumb {
 #note {
   display: block;
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   /* Five whole lines and the padding. */
   max-height: calc(5lh + 18px);
   field-sizing: content;
