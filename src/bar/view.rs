@@ -1,10 +1,10 @@
 //! What the bar looks like. Its elements are built at their resting places once, and then moved by
 //! the values of `Live`, so that no frame of a movement builds them again.
 
-use rune::{Color, Cursor, Cx, El, Icon, LineCap, Shadow, Shape, canvas, el, row};
+use rune::{Color, Cursor, Cx, El, Icon, LineCap, PointerEvent, Shadow, Shape, Tx, canvas, el, row};
 
 use super::layout::{self, COMPACT, FOLDED, MARK, NARROW};
-use super::{Bar, Kind};
+use super::{Bar, Kind, Window};
 use crate::NAME;
 use crate::actions::Action;
 use crate::control::style::{self, paint};
@@ -44,7 +44,16 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
         )
         .child(middle(bar).live_offset(&live.middle).live_opacity(&live.rest))
         .child(end(bar).live_offset(&live.end).live_opacity(&live.rest));
-    el().w_full().h_full().child(content)
+    el().w_full()
+        .h_full()
+        .on_window_focus(|bar: &mut Bar, focused, tx: &mut Tx| bar.focus(Window::Bar, focused, tx))
+        .on_pointer_move_local(|bar: &mut Bar, pointer: PointerEvent, tx: &mut Tx| {
+            tx.live_only();
+            if !pointer.pressing {
+                bar.hand_back();
+            }
+        })
+        .child(content)
 }
 
 /// The line of snapshots under the tools, cut where the surface ends: by one frame that stays with

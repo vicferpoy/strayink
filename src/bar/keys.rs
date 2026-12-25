@@ -1,10 +1,10 @@
 //! A window nobody sees that holds the keyboard while the line of snapshots is out. The bar itself
-//! never takes it, so that a click on the bar leaves the keys with the app below. Losing them here
-//! means the person went elsewhere, which takes the line back.
+//! never takes it, so that a click on the bar leaves the keys with the app below. Losing them here,
+//! and not to the bar, means the person went elsewhere, which takes the line back.
 
 use rune::{App, El, KeyEvent, KeyPolicy, OverlayHandle, OverlayInput, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, Tx, el};
 
-use super::Handle;
+use super::{Handle, Window};
 use crate::screen;
 
 pub struct Keys {
@@ -37,8 +37,6 @@ pub fn at([x, y]: [f32; 2]) -> OverlayPlacement {
 
 fn view(_: &Keys, _: &mut rune::Cx<Keys>) -> El {
     el().w_full().h_full().on_window_focus(|keys: &mut Keys, focused, _: &mut Tx| {
-        if !focused {
-            keys.bar.update(|bar, _| bar.left());
-        }
+        keys.bar.update(move |bar, tx| bar.focus(Window::Line, focused, tx));
     })
 }

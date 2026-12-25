@@ -10,9 +10,11 @@ mod view;
 mod viewing;
 
 use std::cell::Cell;
+use std::num::NonZeroIsize;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use rune::raw_window_handle::{RawWindowHandle, Win32WindowHandle};
 use rune::{
     App, Display, DisplayTarget, Drag, KeyEvent, KeyPolicy, Live, OverlayHandle, OverlayInput, OverlayLevel,
     OverlayOptions, OverlayPlacement, OverlaySpec, Phase, Tx,
@@ -35,6 +37,8 @@ const DRAG: f32 = 4.0;
 const ARRIVE: f32 = 14.0;
 /// How long its overlay stays up after it is sent away, while it leaves.
 const LEAVE: Duration = Duration::from_millis(500);
+/// How long neither it nor the line has the focus before the person counts as gone elsewhere.
+const AWAY: Duration = Duration::from_millis(100);
 
 /// What kind of thing is shared, for its icon.
 #[derive(Clone, Copy, Default)]
@@ -49,6 +53,7 @@ enum Kind {
 #[derive(Clone, Default)]
 pub struct Handle {
     overlay: Arc<OnceLock<OverlayHandle<Bar>>>,
+    keys: Arc<OnceLock<OverlayHandle<keys::Keys>>>,
     /// Whether the line of snapshots is wanted out.
     out: watch::Sender<bool>,
 }
@@ -117,6 +122,13 @@ impl Moved {
     }
 }
 
+/// A window of the bar that can have the focus.
+#[derive(Clone, Copy)]
+enum Window {
+    Bar,
+    Line,
+}
+
 /// The state of the bar's overlay.
 pub struct Bar {
     run: Arc<dyn Fn(Action) + Send + Sync>,
@@ -156,6 +168,9 @@ pub struct Bar {
     live: Moved,
     /// Set when something moved in that the view doesn't have yet.
     stale: bool,
+    /// Which of its window and the line's have the focus, and since when one that had it hasn't.
+    focused: [bool; 2],
+    leaving: Option<Instant>,
     /// Where its overlay was last put.
     placed: Option<(Option<rune::DisplayId>, [f32; 4])>,
 }
@@ -207,6 +222,8 @@ impl Bar {
             clock: None,
             live: Moved::new(),
             stale: false,
+            focused: [false; 2],
+            leaving: None,
             placed: None,
         }
     }
@@ -274,6 +291,7 @@ impl Bar {
     /// One frame of a movement, `now` seconds after the app started. Says whether the view has to
     /// be built again.
     fn tick(&mut self, now: f64, tx: &mut Tx) -> bool {
+        self.left(tx);
         if !self.motion.moving() {
             self.clock = None;
             return std::mem::take(&mut self.stale);
@@ -326,10 +344,49 @@ impl Bar {
         }
     }
 
-    /// The keys went elsewhere, and so did the person, unless they are choosing where to save or
-    /// went to the viewer.
-    fn left(&mut self) {
-        if !self.line.saving && self.line.viewing().is_none() {
+    /// The bar or the line's window got or lost the focus.
+    ///
+    /// The bar asks not to be activated, but Windows activates it anyway on a press while the line's
+    /// window is in front, so the focus moving between the two is nobody leaving.
+    fn focus(&mut self, window: Window, focused: bool, tx: &mut Tx) {
+        self.focused[window as usize] = focused;
+        if !focused {
+            self.leaving = Some(Instant::now());
+            tx.wake_after(AWAY);
+        }
+    }
+
+    /// Gives the keys back to the line after such a press, once the pointer moves with no button
+    /// held. Doing it during the press would cancel the click or drag.
+    fn hand_back(&mut self) {
+        if self.focused[Window::Bar as usize]
+            && self.motion.line()
+            && self.line.viewing().is_none()
+            && !self.line.saving
+            && let Some(keys) = self.handle.keys.get()
+        {
+            keys.request_keys();
+        }
+    }
+
+    /// Returns the keyboard to the window that had it before the line came out, unless the person
+    /// has already put it elsewhere. Windows would leave it on the bar.
+    fn give_back(&self, window: NonZeroIsize) {
+        if self.focused != [false; 2] {
+            rune::bring_window_to_front(RawWindowHandle::Win32(Win32WindowHandle::new(window)));
+        }
+    }
+
+    /// Takes the line back once the focus has stayed elsewhere, and so has the person, unless they
+    /// are choosing where to save or went to the viewer.
+    fn left(&mut self, tx: &mut Tx) {
+        let Some(since) = self.leaving else { return };
+        if let Some(wait) = AWAY.checked_sub(since.elapsed()).filter(|wait| !wait.is_zero()) {
+            tx.wake_after(wait);
+            return;
+        }
+        self.leaving = None;
+        if self.focused == [false; 2] && !self.line.saving && self.line.viewing().is_none() {
             self.handle.take_back();
         }
     }
@@ -421,6 +478,17 @@ impl Embeds for Bar {
     }
 }
 
+/// The window in front, which has the keyboard. Only Windows needs it given back.
+fn in_front() -> Option<NonZeroIsize> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let windows = xcap::Window::all().ok()?;
+    let front = windows.iter().find(|window| window.is_focused().unwrap_or(false))?;
+    // Window handles are 32 bits, extended by their sign.
+    NonZeroIsize::new(front.id().ok()? as i32 as isize)
+}
+
 /// The usable part of a display, in points from its corner. Ask on the UI thread: macOS only
 /// answers there.
 fn usable(display: &Display) -> [f32; 4] {
@@ -458,6 +526,7 @@ pub fn install<S>(
     overlay.set_suspend_during_file_dialog(true);
     handle.overlay.set(overlay.clone()).ok();
     let keys = keys::install(app, handle.clone());
+    handle.keys.set(keys.clone()).ok();
 
     let sharing = actions.sharing.clone();
     let canvas = actions.canvas;
@@ -472,6 +541,8 @@ pub fn install<S>(
         // What it was like last time, to see what changed.
         let (mut was_sharing, mut was_hidden, mut was_out) = (false, false, false);
         let mut hide_at = None;
+        // What had the keyboard before the line came out.
+        let mut before = None;
         loop {
             let now = status.borrow_and_update().clone();
             let screen = *on_screen.borrow_and_update();
@@ -545,10 +616,14 @@ pub fn install<S>(
             if line != was_out {
                 match line {
                     true => {
+                        before = in_front();
                         keys.show();
                         keys.request_keys();
                     }
                     false => {
+                        if let Some(window) = before.take() {
+                            overlay.update(move |bar, _| bar.give_back(window));
+                        }
                         keys.release_keys();
                         keys.hide();
                     }
