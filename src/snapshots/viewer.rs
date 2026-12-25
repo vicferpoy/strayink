@@ -39,8 +39,8 @@ pub fn view<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, [width, hei
         .role("dialog")
         .label("Snapshot viewer")
         // Escape is the modal's: the line's keys never get it here.
-        .modal_tx(false, |state: &mut S, tx: &mut Tx| state.borrow_mut().close_viewer(tx))
-        .on_press(|state: &mut S, tx: &mut Tx| state.borrow_mut().close_viewer(tx))
+        .modal_tx(false, |state: &mut S, tx: &mut Tx| state.borrow_mut().escape_viewer(tx))
+        .on_press(|state: &mut S, tx: &mut Tx| state.borrow_mut().close_viewer(tx.focus_visible(), tx))
         .child(
             el().absolute(theme::SIDES, theme::ABOVE)
                 .size(width - 2.0 * theme::SIDES, room)
@@ -81,7 +81,7 @@ fn menu<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline) -> El {
     let undo = (line.removed > 0).then(|| {
         item("viewer-undo", "Undo delete", &art::UNDO, Look::Quiet, true)
             .transition(theme::grow(0.6))
-            .on_press(|state: &mut S, tx: &mut Tx| state.borrow_mut().undo(tx))
+            .on_press(|state: &mut S, tx: &mut Tx| state.borrow_mut().undo(tx.focus_visible(), tx))
     });
 
     let surface = row()
@@ -104,13 +104,13 @@ fn menu<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline) -> El {
         .child(action(Action::Save, Look::Quiet))
         .child(
             item("viewer-delete", "Delete", &art::TRASH, Look::Quiet, true)
-                .on_press(move |state: &mut S, tx: &mut Tx| state.borrow_mut().remove(id, tx)),
+                .on_press(move |state: &mut S, tx: &mut Tx| state.borrow_mut().remove(id, tx.focus_visible(), tx)),
         )
         .children(undo)
         .child(art::separator())
         .child(
             item("viewer-close", "Close viewer", &art::CLOSE, Look::Quiet, true)
-                .on_press(|state: &mut S, tx: &mut Tx| state.borrow_mut().close_viewer(tx)),
+                .on_press(|state: &mut S, tx: &mut Tx| state.borrow_mut().close_viewer(tx.focus_visible(), tx)),
         );
     art::lifted(surface, theme::MENU_SHADOW)
 }

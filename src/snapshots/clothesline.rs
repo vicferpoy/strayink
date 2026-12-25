@@ -126,7 +126,11 @@ pub struct Clothesline {
     /// The print, or button of one, that was reached with the keyboard: the snapshot and which part
     /// of it.
     pub focused: Option<(u64, u8)>,
+    /// Whether the window that embeds the line has the keys. Without them no print is in use.
+    active: bool,
     pub viewing: bool,
+    /// Whether the keyboard was used to open the viewer, or in it.
+    keys_in_viewer: bool,
     /// How many points across the line has.
     room: f32,
     /// The prints that exist, which are the ones the view draws.
@@ -166,7 +170,9 @@ impl Clothesline {
             selected: 0,
             hovered: None,
             focused: None,
+            active: true,
             viewing: false,
+            keys_in_viewer: false,
             room: 1280.0,
             prints: HashMap::new(),
             full: None,
@@ -263,7 +269,7 @@ impl Clothesline {
     /// Starts showing the line, at its newest end, where there are `room` points across.
     pub fn show(&mut self, room: f32) {
         self.room = room;
-        (self.shown, self.viewing) = (true, false);
+        (self.shown, self.viewing, self.active) = (true, false, true);
         (self.hovered, self.focused, self.done) = (None, None, None);
         self.take(self.snapshots.kept());
         self.selected = self.shots.last().map_or(0, |shot| shot.id);
@@ -358,38 +364,64 @@ impl Clothesline {
         self.animate(tx);
     }
 
+    /// Whether the keyboard is on a print or one of its buttons.
+    fn keyboard_on_print(&self) -> bool {
+        self.active && self.focused.is_some()
+    }
+
+    /// Whether a print is in use, so that the row waits with what changed.
+    fn waiting(&self) -> bool {
+        !self.viewing && (self.hovered.is_some() || self.keyboard_on_print()) && !self.shots.is_empty()
+    }
+
     /// Takes in a snapshot that was added, removed or brought back.
-    pub fn changed(&mut self) {
+    pub fn changed(&mut self, tx: &mut Tx) {
         if !self.shown {
             return;
         }
         let kept = self.snapshots.kept();
         self.count = kept.len();
         self.removed = self.snapshots.removed();
-        let waiting = !self.viewing && (self.hovered.is_some() || self.focused.is_some()) && !self.shots.is_empty();
-        if !waiting {
-            self.catch_up(kept);
+        if !self.waiting() {
+            self.catch_up(kept, tx);
         }
     }
 
     /// Rebuilds the row with what there is now, running to a snapshot that just arrived unless the
-    /// keyboard is on a print: it stays where it is.
-    pub fn catch_up(&mut self, kept: Vec<Arc<Snapshot>>) {
+    /// keyboard is on a print.
+    fn catch_up(&mut self, kept: Vec<Arc<Snapshot>>, tx: &mut Tx) {
         let newest = kept.last().map(|shot| shot.id);
         let arrived = newest.filter(|id| self.shots.iter().all(|shot| shot.id < *id));
         self.rearrange(kept);
-        if let Some(id) = arrived.filter(|_| !self.viewing && self.focused.is_none()) {
-            self.selected = id;
+        if let Some(id) = arrived.filter(|_| !self.viewing && !self.keyboard_on_print()) {
+            // A print with focus stays the one tab stop, or the focus would fall on another button.
+            if !tx.focused().is_some_and(|key| key.starts_with(ID)) {
+                self.selected = id;
+            }
             self.bring(id);
         }
+        self.animate(tx);
     }
 
     /// Catches up if the row was left behind while a print was in use.
-    pub fn thaw(&mut self) {
+    pub fn thaw(&mut self, tx: &mut Tx) {
         let kept = self.snapshots.kept();
         if self.shown && !kept.iter().map(|shot| shot.id).eq(self.shots.iter().map(|shot| shot.id)) {
-            self.catch_up(kept);
+            self.catch_up(kept, tx);
         }
+    }
+
+    /// Catches up unless something still holds the row back.
+    fn release(&mut self, tx: &mut Tx) {
+        if !self.waiting() {
+            self.thaw(tx);
+        }
+    }
+
+    /// The window that embeds the line got the keys or lost them.
+    pub fn activate(&mut self, active: bool, tx: &mut Tx) {
+        self.active = active;
+        self.release(tx);
     }
 
     /// Runs the row until a print is well in sight.
@@ -492,6 +524,15 @@ impl Clothesline {
         }
     }
 
+    /// A print or one of its buttons lost the focus. Unless it went to another of them, the row can
+    /// catch up.
+    pub fn leave(&mut self, tx: &mut Tx) {
+        let on_print = |key: &str| [ID, "copy-", "save-"].iter().any(|prefix| key.starts_with(prefix));
+        if !tx.focused().is_some_and(on_print) {
+            self.release(tx);
+        }
+    }
+
     /// Selects a snapshot and puts focus on its print, with the ring only for whoever is using the
     /// keyboard.
     fn select(&mut self, id: u64, keyboard: bool, tx: &mut Tx) {
@@ -499,13 +540,17 @@ impl Clothesline {
         self.bring(id);
         self.animate(tx);
         if !self.viewing {
+            // A print that has focus already doesn't report it again.
+            if keyboard {
+                self.focused = Some((id, 0));
+            }
             tx.focus(print_key(id), keyboard);
         }
     }
 
     /// Moves one snapshot back or forward, without wrapping.
     pub fn step(&mut self, delta: isize, keyboard: bool, tx: &mut Tx) {
-        self.thaw();
+        self.thaw(tx);
         let Some(index) = self.index(self.selected) else { return };
         let next = index.saturating_add_signed(delta).min(self.shots.len() - 1);
         let id = self.shots[next].id;
@@ -516,6 +561,7 @@ impl Clothesline {
     }
 
     pub fn open_viewer(&mut self, id: u64, tx: &mut Tx) {
+        self.keys_in_viewer = self.keyboard_on_print();
         (self.viewing, self.selected, self.hovered, self.focused) = (true, id, None, None);
         self.open_picture();
         tx.focus("viewer-copy", false);
@@ -551,12 +597,18 @@ impl Clothesline {
     }
 
     /// Back to the line, on the same snapshot.
-    pub fn close_viewer(&mut self, tx: &mut Tx) {
+    pub fn close_viewer(&mut self, keyboard: bool, tx: &mut Tx) {
         (self.viewing, self.full) = (false, None);
-        self.select(self.selected, tx.focus_visible(), tx);
+        self.select(self.selected, keyboard, tx);
     }
 
-    pub fn remove(&mut self, id: u64, tx: &mut Tx) {
+    /// Escape in the viewer. `focus_visible` doesn't say there that the keys are in use, and someone
+    /// with the pointer who presses it is not on the print.
+    pub fn escape_viewer(&mut self, tx: &mut Tx) {
+        self.close_viewer(self.keys_in_viewer, tx);
+    }
+
+    pub fn remove(&mut self, id: u64, keyboard: bool, tx: &mut Tx) {
         let Some(index) = self.index(id) else { return };
         self.before_removal = id;
         self.snapshots.remove(id);
@@ -565,25 +617,28 @@ impl Clothesline {
         // Its successor takes its place, or else the one before it.
         match self.shots.get(index).or(self.shots.last()).map(|shot| shot.id) {
             Some(next) => {
-                self.select(next, tx.focus_visible(), tx);
+                self.select(next, keyboard, tx);
                 if self.viewing {
                     self.open_picture();
                 }
             }
-            None if self.viewing => self.close_viewer(tx),
-            None => {}
+            None => {
+                (self.viewing, self.full) = (false, None);
+                tx.focus("undo", keyboard);
+            }
         }
         self.animate(tx);
     }
 
-    pub fn clear(&mut self) {
+    pub fn clear(&mut self, tx: &mut Tx) {
         self.before_removal = self.selected;
         self.snapshots.clear();
         (self.hovered, self.focused) = (None, None);
         self.rearrange(self.snapshots.kept());
+        tx.focus("undo", tx.focus_visible());
     }
 
-    pub fn undo(&mut self, tx: &mut Tx) {
+    pub fn undo(&mut self, keyboard: bool, tx: &mut Tx) {
         if self.removed == 0 {
             return;
         }
@@ -591,7 +646,7 @@ impl Clothesline {
         (self.hovered, self.focused) = (None, None);
         self.rearrange(self.snapshots.kept());
         let selected = if restored.contains(&self.before_removal) { self.before_removal } else { self.selected };
-        self.select(selected, tx.focus_visible(), tx);
+        self.select(selected, keyboard, tx);
         if self.viewing {
             self.open_picture();
         }
@@ -663,6 +718,7 @@ impl Clothesline {
     }
 
     pub fn key<S: BorrowMut<Clothesline> + 'static>(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        self.keys_in_viewer |= self.viewing;
         // The snapshot the keys act on.
         let acted = if self.viewing { Some(self.selected) } else { self.focused.map(|(id, _)| id) };
         match event.key {
@@ -676,10 +732,10 @@ impl Clothesline {
             Key::End if !self.viewing => self.step(isize::MAX, true, tx),
             Key::Delete if !tx.key_repeat() => {
                 if let Some(id) = acted {
-                    self.remove(id, tx);
+                    self.remove(id, true, tx);
                 }
             }
-            _ if event.is_command('z') => self.undo(tx),
+            _ if event.is_command('z') => self.undo(true, tx),
             _ if event.is_command('c') => self.copy(acted.unwrap_or(self.selected)),
             _ if event.is_command('s') => self.save::<S>(acted.unwrap_or(self.selected), tx),
             _ => return false,
