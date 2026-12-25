@@ -176,7 +176,7 @@ body:not([data-state="ready"]) canvas { opacity: .25; }
 
 /* Too narrow for both a message and the latency. */
 @media (width < 1000px) {
-  #connection { white-space: normal; text-align: end; }
+  #connection { white-space: normal; text-align: end; line-height: 1.1; }
   :is(#notice:not(:empty), #hidden-state:not([hidden])) ~ #latency { display: none; }
 }
 

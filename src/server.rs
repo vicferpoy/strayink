@@ -54,6 +54,8 @@ impl Canvas {
     }
 
     fn apply(&self, origin: Option<u64>, command: Command) {
+        // Whoever changes the visibility hears it too, so tablets that do it at once end up the same.
+        let origin = origin.filter(|_| !matches!(command, Command::Visibility { .. }));
         // Sending under the lock keeps every tablet's order of changes the same as the ink's.
         let mut ink = self.lock();
         ink.apply(command.clone());
