@@ -29,7 +29,8 @@ computer's screen live to draw on.
   else or stop. Drag it by its mark, its grip or any blank part. Hidden, it comes back from the icon
   next to the clock.
 - The eye button hides the drawing on the computer. Tablets keep showing it, and can go on drawing.
-  The outline has its own switch, and the app says that the drawing is hidden.
+  The outline has its own switch.
+- While a tablet is connected, the app's window can also hide the drawing, clear it and stop sharing.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
 - The snapshot button keeps such a screenshot on the computer and, once the computer has it, removes
   what is in it from the drawing. Undo brings that back, and if the snapshot fails the drawing stays.

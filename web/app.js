@@ -483,7 +483,7 @@ function snapshotTaken(saved) {
   const ids = strokes.filter(({ id }) => taking.has(id)).map(({ id }) => id);
   taking = null;
   if (!saved) {
-    toolbar.notify("Couldn't save snapshot · Drawing kept");
+    toolbar.notify(ids.length ? "Couldn't save snapshot · Drawing kept" : "Couldn't save snapshot");
     return;
   }
   if (ids.length) issue({ type: "erase", ids });
@@ -864,8 +864,9 @@ function connect() {
       setState("connecting", "Reconnecting…", "Check that Inkpane is open on your computer.");
       setTimeout(connect, RETRY_MS);
     }
-    // After the state changed, which takes the notices away.
-    snapshotTaken(false);
+    // After the state changed, which takes the notices away. The computer may have kept it.
+    if (taking) toolbar.notify("Connection lost");
+    taking = null;
   }
 
   const roundTrips = [];

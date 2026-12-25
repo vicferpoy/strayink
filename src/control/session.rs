@@ -1,7 +1,7 @@
 //! What is shared, on the left, and on the right how to connect a tablet or, once one is
 //! connected, the controls.
 
-use rune::{El, Transition, col, el, row};
+use rune::{El, Transition, Tx, col, el, row};
 
 use super::style::{self, Weight};
 use super::{Mode, SIDE, State, connected, pair, picture_id};
@@ -20,19 +20,24 @@ pub fn view(state: &State, [width, _]: [f32; 2]) -> El {
         (false, false) => ("pair", pair::code(state)),
         (false, true) => ("usb", pair::usb(state)),
     };
-    // Only this side changes while the source stays the same.
-    let panel = panel
+    // Only this side changes while the source stays the same. It takes the whole height, with the
+    // panel in its middle, so that one of another height doesn't drift while it arrives.
+    let panel = col()
         .key(key)
-        .w(right)
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .justify_center()
         .transition(Transition::offset(0.0, 10.0).combined(Transition::opacity()))
-        .transition_motion(style::ARRIVE, style::fade(0.125));
+        .transition_motion(style::ARRIVE, style::fade(0.125))
+        .child(panel.w(right));
     row()
         .px(SIDE)
         .pb(58.0)
         .gap(gap)
         .items_center()
         .child(source(state, shared, left))
-        .child(el().key("actions").w(right).child(panel))
+        .child(el().key("actions").w(right).h_full().child(panel))
 }
 
 /// The shared source: its picture, its name and what the tablet sees of it.
@@ -69,7 +74,7 @@ fn source(state: &State, shared: &Shared, width: f32) -> El {
         .label(format!("Sharing {}", shared.title))
         .w(width)
         .child(
-            style::picture(state.preview.as_ref(), size)
+            style::picture(state.preview.as_ref(), mode.symbol(), size)
                 .key(id.clone())
                 .matched(id)
                 .matched_motion(style::SOURCE_TRAVEL),
@@ -77,7 +82,7 @@ fn source(state: &State, shared: &Shared, width: f32) -> El {
         .child(
             row().mt(20.0).gap(16.0).items_center().child(names).child(
                 style::button("change", "Change what is shared", "Change", None, Weight::Raised)
-                    .on_press(move |state: &mut State| state.choose(mode)),
+                    .on_press(move |state: &mut State, tx: &mut Tx| state.choose(mode, tx)),
             ),
         )
         .child(style::label(mode.privacy(), style::SMALL, style::SECONDARY).mt(17.0))

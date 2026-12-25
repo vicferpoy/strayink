@@ -10,7 +10,8 @@ pub(crate) mod style;
 use std::time::Duration;
 
 use rune::{
-    App, AppHandle, AppSpec, CloseResponse, Cx, El, Pixels, Titlebar, Transition, Tray, Tx, col, el, row, spacer,
+    App, AppHandle, AppSpec, CloseResponse, Cx, El, Icon, Pixels, Titlebar, Transition, Tray, Tx, col, el, row,
+    spacer,
 };
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -82,6 +83,15 @@ impl Mode {
             Mode::Screen => "Screen",
             Mode::Window => "Window",
             Mode::Region => "Region",
+        }
+    }
+
+    /// What stands in for a source of this kind that has no picture.
+    fn symbol(self) -> &'static Icon {
+        match self {
+            Mode::Screen => &style::DISPLAY,
+            Mode::Window => &style::WINDOW,
+            Mode::Region => &style::REGION,
         }
     }
 
@@ -193,14 +203,27 @@ impl State {
         self.list();
     }
 
-    fn choose(&mut self, mode: Mode) {
+    /// Goes to a page and takes the focus there. Left alone, it lands on the close button, where
+    /// Enter would quit.
+    fn go(&mut self, page: Page, tx: &mut Tx) {
+        if page != self.page {
+            let key = match page {
+                Page::Choose => self.mode.name(),
+                Page::Session => "change",
+            };
+            tx.focus(key, tx.by_keys());
+        }
+        self.page = page;
+    }
+
+    fn choose(&mut self, mode: Mode, tx: &mut Tx) {
         let at = |mode| Mode::ALL.iter().position(|other| *other == mode).unwrap_or(0) as f32;
         self.direction = match self.page {
             Page::Choose => (at(mode) - at(self.mode)).clamp(-1.0, 1.0),
             Page::Session => 0.0,
         };
-        self.page = Page::Choose;
         self.mode = mode;
+        self.go(Page::Choose, tx);
         // Nobody looks at thumbnails in a hidden window, and `show` takes new ones.
         if self.handle.is_visible() {
             self.list();
@@ -208,12 +231,12 @@ impl State {
     }
 
     /// Goes to the chooser, to share something else.
-    pub fn change(&mut self) {
+    pub fn change(&mut self, tx: &mut Tx) {
         let mode = match &self.status {
             Status::Sharing(shared) => Mode::of(shared.source),
             Status::Idle | Status::Lost(_) => self.mode,
         };
-        self.choose(mode);
+        self.choose(mode, tx);
     }
 
     /// Brings the window back, to stay.
@@ -266,48 +289,70 @@ impl State {
         }
     }
 
-    fn share(&mut self, source: Source, title: String, detail: String, preview: Option<Pixels>) {
+    fn share(&mut self, source: Source, title: String, detail: String, preview: Option<Pixels>, tx: &mut Tx) {
         if self.control.sharing.start(source, title, detail) {
             self.preview = preview;
             self.lost = None;
             self.pair(false);
-            self.page = Page::Session;
+            self.go(Page::Session, tx);
             self.status = self.control.sharing.status().borrow().clone();
             self.retired = false;
             self.sync_tray();
         } else {
-            // It went away since it was listed.
+            // It went away since it was listed, and its card goes with the new list.
+            tx.focus(self.mode.name(), tx.by_keys());
             self.list();
         }
     }
 
-    fn stop(&mut self) {
+    fn stop(&mut self, tx: &mut Tx) {
         self.control.actions.run(Action::StopSharing);
         self.status = Status::Idle;
-        self.stopped();
+        self.stopped(tx);
     }
 
     /// Goes back to the chooser once nothing is shared.
-    fn stopped(&mut self) {
+    fn stopped(&mut self, tx: &mut Tx) {
         self.preview = None;
         self.lost = None;
         self.pair(false);
-        self.choose(Mode::Screen);
+        self.choose(Mode::Screen, tx);
     }
 
     /// Shows how to connect a tablet, or goes back to the controls.
-    pub(crate) fn pair(&mut self, adding: bool) {
+    fn pair(&mut self, adding: bool) {
         self.adding = adding;
         self.usb = false;
         self.copied = None;
     }
 
-    fn escape(&mut self) {
-        match self.page {
-            Page::Choose if self.status.area().is_some() => self.page = Page::Session,
-            Page::Choose => {}
-            Page::Session => self.pair(false),
+    /// Goes to how to connect a tablet.
+    pub fn connect(&mut self, tx: &mut Tx) {
+        self.pair(true);
+        self.go(Page::Session, tx);
+    }
+
+    /// Back from adding a tablet, or from the USB side of pairing, to the button that led there.
+    fn back(&mut self, tx: &mut Tx) {
+        let from = if self.adding { Some("add") } else { self.usb.then_some("usb") };
+        self.pair(false);
+        if let Some(key) = from {
+            tx.focus(key, tx.by_keys());
         }
+    }
+
+    fn escape(&mut self, tx: &mut Tx) {
+        match self.page {
+            Page::Choose if self.status.area().is_some() => self.go(Page::Session, tx),
+            Page::Choose => {}
+            Page::Session => self.back(tx),
+        }
+    }
+
+    /// Which side a session shows: the controls or the way to connect, over USB or not, with a way
+    /// back or not.
+    fn panel(&self) -> (bool, bool, bool) {
+        (self.connected > 0 && !self.adding, self.usb, self.connected > 0)
     }
 
     fn is_shared(&self, source: Source) -> bool {
@@ -356,6 +401,7 @@ impl State {
             // A tablet did it, not an input here, and it moves all the same.
             tx.animated();
         }
+        let panel = self.panel();
         if connected > self.connected {
             self.pair(false);
         }
@@ -376,13 +422,18 @@ impl State {
         }
         self.status = status;
         if stopped {
-            self.stopped();
+            self.stopped(tx);
         }
         if lost {
-            self.choose(self.mode);
+            self.choose(self.mode, tx);
+            // Also when the list was open already: the card that had the focus may be gone.
+            tx.focus(self.mode.name(), tx.by_keys());
             // Say why, without taking the keyboard from whoever is working.
             self.handle.show();
             self.list();
+        } else if self.page == Page::Session && self.panel() != panel && tx.focus_within("actions") {
+            // The button that had the focus leaves with its side.
+            tx.focus("change", tx.by_keys());
         }
         self.sync_tray();
         // Once a tablet draws, the window has nothing left to do.
@@ -502,18 +553,22 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity()))
         .transition_motion(style::DETAILS_ARRIVE, style::fade(0.125));
-    col()
-        .w_full()
+    let root = col();
+    // With Reduce Motion, Rune drops movement but still fades what arrives. The design wants it there
+    // at once.
+    let root = if cx.is_reduced_motion() { root.instant_changes() } else { root };
+    root.w_full()
         .h_full()
         .fill(style::paint(style::GROUND))
-        .on_escape(|state: &mut State, _: &mut Tx| state.escape())
+        .on_escape(|state: &mut State, tx: &mut Tx| state.escape(tx))
         .child(header(state))
         .child(el().grow(1.0).min_h(0.0).child(page))
 }
 
 fn header(state: &State) -> El {
     let shared = state.status.area().is_some();
-    let tablets = (shared || state.connected > 0).then(|| tablets(state));
+    // Adding one needs something to share.
+    let tablets = shared.then(|| tablets(state));
     row()
         .key("header")
         .h(HEADER)
@@ -563,10 +618,5 @@ fn tablets(state: &State) -> El {
         .hover_fill(style::paint(style::HOVER))
         .child(style::glyph(symbol, 21.0, style::PAPER))
         .children((connected > 1).then(|| style::label(connected.to_string(), style::SMALL, style::PAPER)))
-        .on_press(|state: &mut State, _: &mut Tx| {
-            if state.status.area().is_some() {
-                state.pair(true);
-                state.page = Page::Session;
-            }
-        })
+        .on_press(|state: &mut State, tx: &mut Tx| state.connect(tx))
 }

@@ -182,9 +182,9 @@ fn grip() -> El {
 /// What is shared. A press chooses something else.
 fn source(bar: &Bar) -> El {
     let symbol = match bar.kind {
-        Kind::Screen => &style::SCREEN,
+        Kind::Screen => &style::DISPLAY,
         Kind::Window => &style::WINDOW,
-        Kind::Region => &style::AREA,
+        Kind::Region => &style::REGION,
     };
     let name = format!("Sharing {}, change what you share", bar.title);
     let base = row().h(36.0).px(8.0).gap(8.0).items_center().radius(7.0).hover_fill(paint(style::HOVER));
@@ -209,7 +209,7 @@ fn middle(bar: &Bar) -> El {
         .checked(on)
         .press_scale(1.0)
         .press_group()
-        .child(glyph(&style::AREA, 18.0))
+        .child(glyph(&style::REGION, 18.0))
         .child(style::label("Outline", style::CONTROL, style::PAPER).a11y_hidden())
         .child(style::switch_track(on))
         .on_press(|bar: &mut Bar| {

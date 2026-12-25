@@ -51,13 +51,13 @@ impl Actions {
             Action::ToggleOutline => self.sharing.set_outline(!self.sharing.outline()),
             Action::ClearInk => self.canvas.clear(),
             Action::StopSharing => self.sharing.stop(),
-            Action::ChangeSource => self.window.update(|state, _| {
-                state.change();
+            Action::ChangeSource => self.window.update(|state, tx| {
+                state.change(tx);
                 state.show();
             }),
             Action::Snapshots => self.bar.toggle_snapshots(),
-            Action::Connect => self.window.update(|state, _| {
-                state.pair(true);
+            Action::Connect => self.window.update(|state, tx| {
+                state.connect(tx);
                 state.show();
             }),
             Action::ShowBar => self.sharing.set_bar(BarMode::Shown),
