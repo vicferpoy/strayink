@@ -151,8 +151,8 @@ CI has two independent workflows, and each one starts only when its files change
   simulated tablets and was run once by the owner, without detailed feedback yet.
 - **Choosing what to share:** on a Windows desktop with two displays (125% and 100%), the overlay and
   the recorded picture matched the chosen area, and a shared window was followed as it moved, changed
-  size and was minimized. Selecting a region with a pointer and using the control window by hand have
-  not been tried there.
+  size and was minimized. The region selector covered both displays and worked with the keyboard.
+  Dragging a region with a pointer and using the control window by hand have not been tried there.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
 - **USB:** never tried.
 
