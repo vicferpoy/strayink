@@ -156,9 +156,11 @@ pub struct Bar {
     /// elsewhere to stay inside the screen.
     middle: Option<f32>,
     top: f32,
-    /// Where it was when the pointer took it, and whether it has been dragged since.
+    /// Where it was when the pointer took it, whether it has been dragged since, and whether the
+    /// drag moves where its middle was put.
     from: Option<[f32; 2]>,
     dragged: bool,
+    sideways: bool,
     /// Whether it is flush with the top of the screen, which squares its top corners.
     pinned: bool,
     motion: Motion,
@@ -216,6 +218,7 @@ impl Bar {
             top: 0.0,
             from: None,
             dragged: false,
+            sideways: false,
             pinned: true,
             motion: Motion::default(),
             reduced: Cell::new(false),
@@ -398,6 +401,10 @@ impl Bar {
             Phase::Down => {
                 let place = self.place();
                 (self.from, self.dragged) = (Some([place.x, place.y]), false);
+                // A bar that had to move to fit the screen shows elsewhere than where it was put,
+                // and only a drag to the side puts it somewhere else.
+                let put = self.middle.unwrap_or(self.room[0] / 2.0);
+                self.sideways = (place.x + place.width / 2.0 - put).abs() < 0.5;
                 tx.live_only();
             }
             Phase::Move => {
@@ -409,7 +416,11 @@ impl Bar {
                 }
                 let before = self.place();
                 let width = before.width;
-                self.middle = Some((x + drag.dx).clamp(0.0, (self.room[0] - width).max(0.0)) + width / 2.0);
+                let left = (x + drag.dx).clamp(0.0, (self.room[0] - width).max(0.0));
+                self.sideways |= (left - x).abs() >= DRAG;
+                if self.sideways {
+                    self.middle = Some(left + width / 2.0);
+                }
                 let height = before.height + before.depth;
                 let top = (y + drag.dy).clamp(0.0, (self.room[1] - height).max(0.0));
                 self.top = if top < layout::SNAP { 0.0 } else { top };

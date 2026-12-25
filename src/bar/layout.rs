@@ -2,9 +2,9 @@
 
 /// The height of its compact buttons, and the width of the ones that stay while it is folded.
 pub const COMPACT: f32 = 32.0;
-pub const NARROW: f32 = 31.0;
+pub const NARROW: f32 = 32.0;
 pub const MARK: f32 = 22.0;
-pub const FOLDED: [f32; 2] = [105.0, 38.0];
+pub const FOLDED: [f32; 2] = [108.0, 38.0];
 const HEIGHT: f32 = 56.0;
 /// The ink switch unfolded, and the group beside it.
 pub const EYE: f32 = 115.0;
@@ -90,16 +90,16 @@ pub fn parts(room: [f32; 2], place: Place, connected: bool) -> Parts {
     let eye_at = eye_start(open, eye);
     let compact = (place.height - COMPACT) / 2.0;
     let tall = (place.height - 36.0) / 2.0;
-    let (eye_x, eye_width) = (37.0 + (eye_at - 37.0) * p, NARROW + (eye - NARROW) * rest);
+    let (eye_x, eye_width) = (38.0 + (eye_at - 38.0) * p, NARROW + (eye - NARROW) * rest);
     // The middle group comes in from the middle, and never over the eye on its way.
     let middle = (eye_at + eye + 11.0 - (open - place.width) / 2.0).max(eye_x + eye_width + 11.0);
     Parts {
-        mark: [4.0 + 31.0 * p, compact],
+        mark: [4.0 + 32.0 * p, compact],
         eye: [eye_x, compact, eye_width, COMPACT],
-        fold: [70.0 + (open - 111.0) * p, compact],
-        left: [9.0, tall],
+        fold: [72.0 + (open - 114.0) * p, compact],
+        left: [4.0, tall],
         middle: [middle, tall],
-        end: [place.width - end(room) - 50.0, tall],
+        end: [place.width - end(room) - 51.0, tall],
         rest,
     }
 }

@@ -38,7 +38,7 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
                 .live_offset(&live.left)
                 .live_opacity(&live.rest)
                 .child(grip())
-                .child(el().w(42.0))
+                .child(el().w(37.0))
                 .child(source(bar)),
         )
         .child(middle(bar).live_offset(&live.middle).live_opacity(&live.rest))
@@ -168,7 +168,7 @@ fn fold(bar: &Bar) -> El {
 fn grip() -> El {
     row()
         .key("grip")
-        .size(22.0, 36.0)
+        .size(NARROW, 36.0)
         .center()
         .radius(7.0)
         .hover_fill(paint(style::HOVER))
