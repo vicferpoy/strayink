@@ -27,7 +27,9 @@ struct Computer {
     canvas: Canvas,
     pictures: watch::Sender<Option<Arc<Picture>>>,
     snapshots: Snapshots,
-    _runtime: Runtime,
+    /// How many tablets are on `/ink`.
+    tablets: watch::Receiver<usize>,
+    runtime: Runtime,
 }
 
 impl Computer {
@@ -38,16 +40,25 @@ impl Computer {
         canvas.share([100.0, 100.0]);
         let (pictures, shown) = watch::channel(None);
         let snapshots = Snapshots::default();
+        let tablets = watch::Sender::new(0);
+        let count = tablets.subscribe();
         let session = Session {
             token: TOKEN.into(),
             canvas: canvas.clone(),
             screen: Screen::showing(shown),
             snapshots: snapshots.clone(),
-            tablets: watch::Sender::new(0),
+            tablets,
         };
         let runtime = Runtime::new().unwrap();
         runtime.spawn(server::serve(listener, session));
-        Self { address, canvas, pictures, snapshots, _runtime: runtime }
+        Self { address, canvas, pictures, snapshots, tablets: count, runtime }
+    }
+
+    /// Waits until this many tablets are connected. The server is done with one that left by then.
+    fn await_tablets(&self, expected: usize) {
+        let mut tablets = self.tablets.clone();
+        let reached = async { tokio::time::timeout(REPLY_TIMEOUT, tablets.wait_for(|&count| count == expected)).await.map(|_| ()) };
+        self.runtime.block_on(reached).expect("the tablets that should be connected");
     }
 
     fn connect(&self, path: &str, token: &str) -> Tablet {
@@ -83,8 +94,8 @@ impl Tablet {
         serde_json::from_str(self.0.read().unwrap().to_text().unwrap()).unwrap()
     }
 
-    /// Receives the next message, past the ends: tablets joining or leaving end the stroke in progress
-    /// on every other one.
+    /// Receives the next message, past the ends: a tablet that joins ends the stroke in progress on
+    /// every other one.
     fn next_change(&mut self) -> Value {
         loop {
             let message = self.receive();
@@ -284,6 +295,30 @@ fn snapshots() {
     let reply = take(&mut tablet, &RgbaImage::new(60, 100));
     assert_eq!(reply, json!({ "type": "snapshot", "saved": false, "count": 1 }));
     assert_eq!(computer.snapshots.kept().len(), 1);
+}
+
+#[test]
+fn shared_drawing_outlives_a_tablet_that_leaves() {
+    let computer = Computer::start();
+    // The connection a device left behind, which the computer drops after the new one is in use.
+    let (old, _) = computer.join();
+    let (mut new, _) = computer.join();
+    let (mut viewer, _) = computer.join();
+    computer.await_tablets(3);
+
+    let begin = json!({ "type": "begin", "id": 1, "tool": "pen", "color": 0, "width": 4.0, "opacity": 1.0, "fill": "tint" });
+    new.send(begin.clone());
+    assert_eq!(viewer.next_change(), begin);
+    drop(old);
+    computer.await_tablets(2);
+    let points = json!({ "type": "points", "points": [[0.5, 0.5, 0.5]] });
+    new.send(points.clone());
+    assert_eq!(viewer.receive(), points);
+
+    // The tablet that was drawing ends its stroke by leaving.
+    drop(new);
+    assert_eq!(viewer.receive(), json!({ "type": "end" }));
+    assert_eq!(computer.join().1[0]["points"], points["points"]);
 }
 
 #[test]
