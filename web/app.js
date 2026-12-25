@@ -272,8 +272,11 @@ function apply(command) {
       if (!shownOnComputer) notify("");
       break;
     case "screen":
-      screen = command.screen;
-      fit();
+      // `null` while nothing is shared: the view keeps the size it had.
+      if (command.screen) {
+        screen = command.screen;
+        fit();
+      }
       break;
   }
   for (const id of ["undo", "clear"]) byId(id).ariaDisabled = String(!strokes.length && !current);
@@ -561,7 +564,29 @@ function connect() {
       opened.send(JSON.stringify({ type: "hello", token: location.hash.slice(1) }));
     }, { signal });
     opened.addEventListener("message", ({ data }) => onMessage(opened, data), { signal });
-    opened.addEventListener("close", ({ code }) => end(code), { signal });
+    opened.addEventListener("close", ({ code }) => {
+      if (path === "ink" || opened === pictures) end(code);
+    }, { signal });
+    return opened;
+  }
+
+  /** The socket that brings the pictures, open only while something is shared. */
+  let pictures = null;
+
+  /** Takes what the computer shares now: something of `size` points, or nothing if `null`. */
+  function share(size) {
+    apply({ type: "screen", screen: size });
+    if (size) {
+      setState("ready");
+      pictures ??= open("screen", showChange);
+      return;
+    }
+    // A new socket starts with a whole picture, so nothing of this one has to be kept.
+    const dropped = pictures;
+    pictures = null;
+    dropped?.close();
+    background.reset();
+    setState("idle", "Nothing is being shared", "Choose what to share on your computer.");
   }
 
   function end(code) {
@@ -591,13 +616,11 @@ function connect() {
     switch (message.type) {
       case "ready": {
         socket = opened;
-        ({ screen, strokes } = message);
+        ({ strokes } = message);
         current = null;
         apply({ type: "end" });
         apply({ type: "visibility", visible: message.visible });
-        fit();
-        setState("ready");
-        open("screen", showChange);
+        share(message.screen);
         // Frequent pings also keep the tablet's Wi-Fi radio out of power saving.
         const pings = setInterval(ping, PING_INTERVAL_MS);
         session.signal.addEventListener("abort", () => clearInterval(pings));
@@ -622,7 +645,7 @@ function connect() {
         // What was under the pen and the fingers is not there any more, so their gestures end.
         if (current) issue({ type: "end" });
         dropTouches();
-        apply(message);
+        share(message.screen);
         break;
       default:
         apply(message);
@@ -634,12 +657,14 @@ function connect() {
 async function showChange(opened, data) {
   const [width, height, left, top] = new Uint16Array(data, 0, 4);
   const change = await createImageBitmap(new Blob([data.slice(8)], { type: "image/jpeg" }));
+  // Sharing stopped while it was being decoded.
+  if (opened.readyState !== WebSocket.OPEN) return;
   const { canvas: surface } = background;
   if (surface.width !== width || surface.height !== height) Object.assign(surface, { width, height });
   background.drawImage(change, left, top);
   change.close();
   present();
-  if (opened.readyState === WebSocket.OPEN) opened.send("shown");
+  opened.send("shown");
 }
 
 async function keepAwake() {

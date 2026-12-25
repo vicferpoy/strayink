@@ -60,10 +60,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(target_os = "macos")]
     rune::set_app_icon(include_bytes!("../assets/logo/icon-dock.png").as_slice())?;
     rune::run_windows(move |displays| {
-        // The overlay stays hidden, and the drawing has no size, until something is shared.
+        // The overlay stays hidden until something is shared, and takes its size then.
         let size = (1920.0, 1080.0);
         let layers = Layers::default();
-        let canvas = Canvas::new(Ink::new(size.into(), layers.clone()));
+        let canvas = Canvas::new(Ink::new(layers.clone()));
         let tablets = watch::Sender::new(0);
 
         let mut app = control::app();

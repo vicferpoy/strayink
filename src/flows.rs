@@ -31,7 +31,8 @@ impl Computer {
     fn start() -> Self {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let address = listener.local_addr().unwrap();
-        let canvas = Canvas::new(Ink::new([100.0, 100.0], Layers::default()));
+        let canvas = Canvas::new(Ink::new(Layers::default()));
+        canvas.share([100.0, 100.0]);
         let (pictures, shown) = watch::channel(None);
         let session = Session {
             token: TOKEN.into(),
@@ -210,4 +211,10 @@ fn shared_drawing_follows_what_is_shared() {
     assert_eq!(viewer.receive(), json!({ "type": "clear" }));
     assert_eq!(viewer.receive(), json!({ "type": "screen", "screen": [300.0, 100.0] }));
     assert_eq!(computer.connect("ink", TOKEN).receive()["screen"], json!([300.0, 100.0]));
+
+    // Sharing stops: tablets are told, those that connect later too.
+    let (mut viewer, _) = computer.join();
+    computer.canvas.unshare();
+    assert_eq!(viewer.receive(), json!({ "type": "screen", "screen": null }));
+    assert_eq!(computer.connect("ink", TOKEN).receive()["screen"], json!(null));
 }

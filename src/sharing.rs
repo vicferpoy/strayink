@@ -131,6 +131,7 @@ impl Sharing {
             }
             None => {
                 self.overlay.hide();
+                self.canvas.unshare();
                 self.status.send_replace(Status::Lost(shared.title));
             }
         }

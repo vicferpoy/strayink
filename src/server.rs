@@ -64,14 +64,19 @@ impl Canvas {
     pub fn share(&self, screen: [f32; 2]) {
         let mut ink = self.lock();
         self.record(&mut ink, None, Command::Clear);
-        self.record(&mut ink, None, Command::Screen { screen });
+        self.record(&mut ink, None, Command::Screen { screen: Some(screen) });
+    }
+
+    /// Tells the tablets that nothing is shared any more.
+    pub fn unshare(&self) {
+        self.apply(None, Command::Screen { screen: None });
     }
 
     /// Keeps the drawing while what is shared changes size.
     pub fn resize(&self, screen: [f32; 2]) {
         let mut ink = self.lock();
-        if ink.screen() != screen {
-            self.record(&mut ink, None, Command::Screen { screen });
+        if ink.screen() != Some(screen) {
+            self.record(&mut ink, None, Command::Screen { screen: Some(screen) });
         }
     }
 
@@ -160,7 +165,7 @@ enum Request {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Reply {
-    Ready { screen: [f32; 2], strokes: Vec<Stroke>, visible: bool },
+    Ready { screen: Option<[f32; 2]>, strokes: Vec<Stroke>, visible: bool },
     Pong { sent: f64 },
     Copied { ok: bool },
 }
