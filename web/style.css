@@ -424,7 +424,7 @@ input[type="range"]::-webkit-slider-thumb {
 
 /* ---- Text ----------------------------------------------------------------- */
 
-/* It grows with the lines typed, which are the only ones: it never wraps them by itself. */
+/* It grows with its lines. Where it wraps them is not where the picture will: see `layOut`. */
 #note {
   display: block;
   width: 100%;

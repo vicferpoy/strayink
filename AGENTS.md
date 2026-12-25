@@ -57,10 +57,12 @@ Rules that are easy to break:
 - **`src/paint.rs` and `web/ink.js` draw the same thing**, with the same names in the same order, and
   repeat the sizes, which are in points of the computer's screen. Change them together.
 - **A text is one stroke, made by one command** (`Command::Text`), placed by the left end and the middle
-  of its first line. Lines break only where they were typed: each side draws them one at a time, from
-  the same font, so it never decides a break of its own. What the computer accepts (`is_text` and
-  `TEXT_SIZES` in `src/ink.rs`) is repeated in `web/text.js` and `web/index.html`. Characters the font
-  lacks come from each system, so their width can differ a little.
+  of its first line. The page that places it breaks its long lines, once, so that it stays on the shared
+  screen (`layOut` in `web/ink.js`), and sends the breaks as part of the text. Nobody else decides a
+  break: each side draws the lines one at a time, from the same font. What the computer accepts
+  (`is_text` and `TEXT_SIZES` in `src/ink.rs`) is repeated in `web/text.js` and `web/index.html`, and
+  has to hold whatever `layOut` returns: the tablet draws a text before the computer has seen it.
+  Characters the font lacks come from each system, so their width can differ a little.
 - **A see-through layer never darkens where it overlaps itself.** The overlay fades a whole element,
   the one around the canvas and as small as the stroke; the tablet fills one path, or a canvas of its
   own.
@@ -219,7 +221,8 @@ CI has two independent workflows, and each one starts only when its files change
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
 - **Text:** compared between headless Rune and headless Chrome, and the panel tried in headless Chrome
   with a simulated pen and keyboard. Not tried on the real overlay or tablet: the keyboard coming up,
-  dictation, handwriting in the field, and a pen tap on the picture with nothing written.
+  dictation, handwriting in the field, a pen tap on the picture with nothing written, and how wrapped
+  lines come out with the tablet's fonts for other scripts and emoji.
 - **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it
   reached other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace
   with a 143 Hz display. A print dragged into an Explorer folder arrived as a PNG file. The toolbar

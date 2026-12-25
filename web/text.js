@@ -3,8 +3,6 @@
 
 const SIZE = "inkpane.text-size";
 const DEFAULT_SIZE = 28;
-/** The most lines a text can have, as in src/ink.rs. */
-const LINES = 12;
 
 const byId = (id) => document.getElementById(id);
 
@@ -20,8 +18,6 @@ function clean(value) {
   // The first line is the one that goes where the pen taps.
   while (lines.length && !lines[0]) lines.shift();
   while (lines.length && !lines.at(-1)) lines.pop();
-  // Lines beyond the last one allowed stay on it, so that nothing is lost.
-  if (lines.length > LINES) lines.push(lines.splice(LINES - 1).join(" "));
   return [...lines.join("\n")].slice(0, 500).join("");
 }
 

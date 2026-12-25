@@ -16,7 +16,8 @@ computer's screen live to draw on.
   highlighter, fifteen shapes with outline, tint or solid fills, and a stroke eraser. Fingers never
   draw, so the palm can rest.
 - Write a note with the tablet's keyboard, dictation or pen handwriting, in a size from 12 to 96
-  points, then tap where it goes. It is one more stroke: erased, undone and copied like the others.
+  points, then tap where it goes. Long lines wrap to stay on the shared screen. It is one more stroke:
+  erased, undone and copied like the others.
 - Hold the pen still before lifting it to make a rectangle or ellipse as wide as it is tall, or to
   turn a line or arrow to the nearest 45°. A switch in the shapes panel does it without waiting.
 - A grid of 165 tones, the latest colors used, any other one, or one picked from the shared screen.

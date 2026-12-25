@@ -895,19 +895,22 @@ export function createToolbar(actions) {
     dismiss,
     /**
      * For a pen that touches the screen: what lies over the canvas is gone at once, also what was
-     * on its way out, and stays gone until the pen lifts. Returns whether a panel was open.
+     * on its way out, and stays gone until the pen lifts. Says which panel that closed: `"note"`, the
+     * one with a note to place, `"other"` or `null`.
      */
     contact() {
       penDown = true;
       const open = openPanel();
-      // A text written in its panel is what this contact places.
-      if (open?.id === "text-panel" && text.note().text) selectTool("text");
+      // A note written in its panel is kept for the next tap to place.
+      const note = open?.id === "text-panel" && Boolean(text.note().text);
+      if (note) selectTool("text");
       // With nothing over the canvas, nothing is touched: any change would delay the stroke's start.
       // A hint is already gone, as any press takes it.
-      if (!open && !byId("notice").firstChild && performance.now() - panelLeft > LEAVING_MS) return false;
+      if (!open && !byId("notice").firstChild && performance.now() - panelLeft > LEAVING_MS) return null;
       holdBack();
       dismiss();
-      return Boolean(open);
+      if (note) return "note";
+      return open ? "other" : null;
     },
     /** Remembers a color something was drawn with. */
     used(drawn) {

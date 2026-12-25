@@ -21,6 +21,13 @@ const TEXT_LINE = 1.25;
 const TEXT_EDGE = 1 / 12;
 /** How far below the middle of its line the baseline is, in sizes: half the ascent minus the descent. */
 const TEXT_BASELINE = 0.35;
+/** The room a placed note keeps from the edges of the shared screen, in points. */
+const NOTE_MARGIN = 12;
+/** A line is no longer than this many ems, to read comfortably, nor squeezed below the other by an edge. */
+const NOTE_WIDEST = 32;
+const NOTE_NARROWEST = 16;
+/** The computer's letters can come out this much wider than the ones measured here. */
+const NOTE_SLACK = 1.02;
 export const textFont = (size) => `${TEXT_WEIGHT} ${size}px MuseoModerno, system-ui, sans-serif`;
 
 /** The digits of number markers, on a grid 4 wide and 7 high. A `true` closes the line. */
@@ -286,18 +293,79 @@ function marker([u, v], number, color, width) {
 
 /** Where the width of a written line is measured. */
 let ruler = null;
+/** What measures text of a size, as `write` draws it. */
+function rule(size) {
+  ruler ??= new OffscreenCanvas(1, 1).getContext("2d");
+  ruler.font = textFont(size);
+  ruler.textRendering = "geometricPrecision";
+  return ruler;
+}
+
+const graphemes = new Intl.Segmenter();
+
+/** A typed line cut into lines that `fits`, between words where it can be. */
+function wrap(typed, fits) {
+  const lines = [];
+  let line = "";
+  // Each word with the spaces before it, which go when the line breaks at them.
+  for (const [piece, word] of typed.matchAll(/ *([^ ]+)/g)) {
+    if (fits(line + piece)) {
+      line += piece;
+      continue;
+    }
+    if (line) lines.push(line);
+    line = "";
+    // A word alone on its line breaks inside it if it has to.
+    for (const { segment } of graphemes.segment(word)) {
+      if (line && !fits(line + segment)) {
+        lines.push(line);
+        line = "";
+      }
+      line += segment;
+    }
+  }
+  return [...lines, line];
+}
 
 /**
- * A written text: its lines as typed, the first one starting at `[x, y]`, halfway up. Its areas are
+ * A text as it is placed by a tap at `[x, y]`, both 0..1 of the shared screen: broken into lines so
+ * that all of it is on the screen, with `at` moved only as far as that takes. `null` if it can't be.
+ * Only the page that places a text does this: the breaks it adds are part of the text from then on.
+ */
+export function layOut(text, size, [x, y], [width, height]) {
+  const context = rule(size);
+  const measure = (part) => {
+    const { width, actualBoundingBoxRight } = context.measureText(part);
+    return Math.max(width, actualBoundingBoxRight) * NOTE_SLACK;
+  };
+  const room = width - 2 * NOTE_MARGIN;
+  const line = size * TEXT_LINE;
+  const comfortable = Math.min(NOTE_WIDEST * size, room);
+  const after = Math.min(width - NOTE_MARGIN - x * width, comfortable);
+  // Lines get longer only as far as it takes for the note to fit, past what is comfortable only if it
+  // fits no other way, as on a wide and low screen.
+  for (let most = Math.max(after, Math.min(NOTE_NARROWEST * size, comfortable)); ; most = Math.min(most * 1.1, room)) {
+    const lines = text.split("\n").flatMap((typed) => wrap(typed, (part) => measure(part) <= most));
+    const [used, tall] = [Math.max(...lines.map(measure)), lines.length * line];
+    if (used <= room && tall <= height - 2 * NOTE_MARGIN) {
+      const left = Math.max(Math.min(x * width, width - NOTE_MARGIN - used), NOTE_MARGIN);
+      const top = Math.max(Math.min(y * height - line / 2, height - NOTE_MARGIN - tall), NOTE_MARGIN);
+      return { text: lines.join("\n"), at: [left / width, (top + line / 2) / height] };
+    }
+    if (most >= room) return null;
+  }
+}
+
+/**
+ * A written text: its lines as it holds them, the first one starting at `[x, y]`, halfway up. Its areas are
  * the boxes of the lines, which hold all their ink, also that of characters from other fonts.
  */
 function written([x, y], text, color, size) {
-  ruler ??= new OffscreenCanvas(1, 1).getContext("2d");
-  ruler.font = textFont(size);
+  const context = rule(size);
   const [line, edge] = [size * TEXT_LINE, size * TEXT_EDGE];
   const lines = text.split("\n").map((words, index) => ({ words, baseline: y + index * line + size * TEXT_BASELINE }));
   const areas = lines.filter(({ words }) => words).map(({ words, baseline }) => {
-    const ink = ruler.measureText(words);
+    const ink = context.measureText(words);
     const middle = baseline - size * TEXT_BASELINE;
     const left = x - Math.max(ink.actualBoundingBoxLeft, 0) - edge;
     const right = x + Math.max(ink.actualBoundingBoxRight, ink.width) + edge;

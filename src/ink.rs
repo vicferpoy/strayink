@@ -7,10 +7,12 @@ use crate::paint::{self, Layers};
 /// `[x, y, pressure]`, each in `0.0..=1.0`. Positions are relative to the screen.
 pub type Sample = [f32; 3];
 
-/// The sizes of written text, in points, and the most it can hold. web/text.js offers no more.
+/// The sizes of written text, in points, and the most it can hold. web/text.js offers no more. Line
+/// breaks don't count as characters, as the page adds some to long lines when it places them. Every
+/// line but a blank one typed holds a character, so no text can need more lines than characters.
 const TEXT_SIZES: std::ops::RangeInclusive<f32> = 12.0..=96.0;
 const TEXT_CHARACTERS: usize = 500;
-const TEXT_LINES: usize = 12;
+const TEXT_LINES: usize = 500;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -156,7 +158,7 @@ impl Command {
 /// one side would take for a line break.
 fn is_text(text: &str) -> bool {
     !text.trim().is_empty()
-        && text.chars().count() <= TEXT_CHARACTERS
+        && text.chars().filter(|&c| c != '\n').count() <= TEXT_CHARACTERS
         && text.split('\n').count() <= TEXT_LINES
         && !text.chars().any(|c| (c.is_control() && c != '\n') || matches!(c, '\u{2028}' | '\u{2029}'))
 }

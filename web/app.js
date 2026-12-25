@@ -1,4 +1,4 @@
-import { appendable, bounds, changed, draws, forget, hits, isBrush, paint, reaches, textFont } from "./ink.js";
+import { appendable, bounds, changed, draws, forget, hits, isBrush, layOut, paint, reaches, textFont } from "./ink.js";
 import { createToolbar } from "./toolbar.js";
 
 const PING_INTERVAL_MS = 250;
@@ -514,6 +514,8 @@ function snapshotTaken(saved) {
 let sampler = null;
 /** Whether the pen came down to write a text, which the panel asks for once it lifts. */
 let writing = false;
+/** Whether the font of texts has loaded, to measure them with. */
+let lettered = false;
 
 const clamp = (value) => Math.min(Math.max(value, 0), 1);
 // Fingers never draw, so a resting palm is harmless.
@@ -617,7 +619,7 @@ canvas.addEventListener("pointerdown", (event) => {
   dropTouches();
   // Read before the toolbar changes anything, or reading would wait for the styles to be worked out.
   const sample = isOnScreen(event) ? toSample(event) : null;
-  const covered = toolbar.contact();
+  const closed = toolbar.contact();
   writing = false;
   // A second pen is ignored.
   if (pen || !sample) return;
@@ -631,10 +633,18 @@ canvas.addEventListener("pointerdown", (event) => {
     const { color, size, text } = style;
     // Without a text there is nothing to place. A tap that only closed a panel asks for none.
     if (!text) {
-      writing = !covered;
+      writing = !closed;
       return;
     }
-    issue({ type: "text", id: Math.floor(Math.random() * 2 ** 53), color, size, at: sample.slice(0, 2), text });
+    // The pen that closes the note's panel places nothing: a stroke of handwriting can start just outside
+    // the field. Nor can a note be measured before its font has loaded.
+    if (closed === "note" || !lettered) return;
+    const note = layOut(text, size, sample.slice(0, 2), screen);
+    if (!note) {
+      toolbar.notify("Doesn't fit. Choose a smaller size.");
+      return;
+    }
+    issue({ type: "text", id: Math.floor(Math.random() * 2 ** 53), color, size, ...note });
     toolbar.placed();
     return;
   }
@@ -1000,7 +1010,8 @@ async function keepAwake() {
 }
 
 // A canvas doesn't wait for a font as the page does: texts traced before it arrived are traced again.
-document.fonts.load(textFont(16)).then(() => {
+document.fonts.load(textFont(16)).finally(() => {
+  lettered = true;
   forget();
   redraw();
 });
