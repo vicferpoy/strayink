@@ -37,8 +37,8 @@ it, or updates it. It also describes parts that are not built yet.
 | `src/source.rs` | Displays, windows and regions: listing them and where each one is |
 | `src/sharing.rs` | `Sharing`, what is shared now: places the overlay, follows a shared window |
 | `src/outline.rs` | The frame on the computer that shows what is shared |
-| `src/bar/` | The bar over what is shared: its overlay, state and dragging (`mod.rs`), what it looks like (`view.rs`), where each part goes (`layout.rs`) and its springs, with no UI in them (`motion.rs`) |
-| `src/snapshots/` | Snapshots from tablets (`store.rs`) and the clothesline that shows them: its state and actions (`clothesline.rs`), views (`line.rs`, `viewer.rs`, `art.rs`), where the prints hang (`layout.rs`), how the row runs (`scroll.rs`), every color, size and spring (`theme.rs`), and the overlay around it (`overlay.rs`) |
+| `src/bar/` | The bar over what is shared: its overlay, state and dragging (`mod.rs`), what it looks like (`view.rs`), where each part goes (`layout.rs`), its springs, with no UI in them (`motion.rs`), and the window that holds the keys while the line is out (`keys.rs`) |
+| `src/snapshots/` | Snapshots from tablets (`store.rs`) and the clothesline that shows them: its state and actions (`clothesline.rs`), its view (`line.rs`, `art.rs`), the physics of the cord, the prints and the row, with no UI in it (`rope.rs`), and its colors, sizes and springs (`theme.rs`) |
 | `src/control/` | Control window: choosing what to share, the shared source with its pairing code or controls, and the region selector. Its tokens and shared pieces are in `style.rs` |
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
@@ -104,17 +104,15 @@ Rules that are easy to break:
 - **A snapshot takes nothing from the drawing until the computer has it.** On `saved:true` the tablet
   sends one `erase` with the ids it painted, which is one step to undo. What is drawn meanwhile, and a
   stroke another tablet hasn't finished, is in neither.
-- **The clothesline is a piece that another view embeds.** `Clothesline` holds its state and needs
-  only a `Host` to post changes and to close. Keep the viewer and what can be done with a snapshot
-  in it, and everything about where it shows in `overlay.rs`, which a bar on the computer will
-  replace. Open and close it with `LineOverlay::set_open` or `toggle`.
-- **The view is bound to where a print is** (`Print`, set in `Clothesline::load`), so that what moves
-  the prints can change without touching the view, and moving them doesn't build it again. Call `load`
-  after anything that changes which prints exist or where they are.
-- **The clothesline must not cost a click or a frame.** Its overlay is hidden while the line is away,
-  takes input only where the line is, and draws nothing once still.
+- **The clothesline is a piece that another view embeds**, and the bar is the one that does.
+  `Clothesline` holds its state; the view around it implements `Embeds` and gives it a `Host`.
+- **The line is moved like the bar is.** The bar's `Motion` gives it the same fixed steps, `rope.rs`
+  says where everything is, and `Clothesline::publish` sets `Live` values once per frame. `rope.rs`
+  has no clock and no UI. Its step never grows: the cord is close to the fastest thing it can follow.
+- **The bar never takes the keyboard, not even for the line.** While the line is out a window of one
+  point, in `bar/keys.rs`, has it, and losing it there is how a press elsewhere takes the line back.
 - **Overlay changes made from outside its window need `Tx::animated`**, or Rune applies them without
-  motion. `LineOverlay::update` does it.
+  motion. `follow` in `bar/mod.rs` and the clothesline's `Host` do it.
 - **Record only while a tablet is connected and something is shared.** With no tablet the app should
   use no CPU, except to follow a shared window, so that the outline stays on it.
 - **Over Wi-Fi the page is not a secure context**, so `pointerrawupdate` and the wake lock are missing
@@ -179,7 +177,8 @@ Don't add tests by default. Most changes need none.
 5. **Stop sharing** (`stop_sharing`): tablets are told that nothing is shared, and the recorder has
    nothing left to record.
 
-`src/snapshots/scroll.rs` has a unit test: the row always comes to rest within its ends.
+`src/bar/motion.rs` and `src/snapshots/rope.rs` have unit tests: they come to rest exactly where
+they were heading, and stay bounded whatever is done to them.
 
 The tablet page has no automated tests. Try it in Chrome.
 

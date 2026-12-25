@@ -15,7 +15,7 @@ while read -r file; do
     src/screen.rs) filters+=(screen:: flows::live_screen) ;;
     src/server.rs | src/flows.rs) filters+=(flows::) ;;
     src/snapshots/store.rs) filters+=(flows::snapshots) ;;
-    src/snapshots/scroll.rs) filters+=(snapshots::scroll) ;;
+    src/snapshots/rope.rs) filters+=(snapshots::rope) ;;
     src/sharing.rs) filters+=(flows::stop_sharing) ;;
     src/bar/motion.rs) filters+=(bar::motion) ;;
     Cargo.toml | Cargo.lock | build.rs | rust-toolchain.toml | scripts/test-changed.sh | .github/workflows/test.yml)

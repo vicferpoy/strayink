@@ -27,6 +27,7 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
         .live_offset(&live.origin)
         .live_opacity(&live.presence)
         .child(body(bar))
+        .children(bar.line.out().then(|| drawer(bar, cx)))
         .child(mark().live_offset(&live.mark))
         .child(eye(bar))
         .child(fold(bar).live_offset(&live.fold))
@@ -44,6 +45,22 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
         .child(middle(bar).live_offset(&live.middle).live_opacity(&live.rest))
         .child(end(bar).live_offset(&live.end).live_opacity(&live.rest));
     el().w_full().h_full().child(content)
+}
+
+/// The line of snapshots under the tools, cut where the surface ends: by one frame that stays with
+/// its top left corner and another inside it that follows the other two sides.
+fn drawer(bar: &Bar, cx: &mut Cx<Bar>) -> El {
+    let live = &bar.live;
+    let (width, depth) = (bar.line.width, bar.line.depth());
+    let held = el().absolute(0.0, 0.0).size(width, depth).live_offset(&live.drawer).child(bar.line.view(cx));
+    let follows = el().absolute(0.0, 0.0).size(width, depth).clip_rounded(0.0).live_offset(&live.reveal).child(held);
+    el().key("drawer")
+        .absolute(0.0, 0.0)
+        .size(width, depth)
+        .clip_rounded(0.0)
+        .live_offset(&live.cut)
+        .live_opacity(&live.shade)
+        .child(follows)
 }
 
 /// The surface itself. It takes the clicks on the bar's blank parts, and a drag on them moves it.
@@ -211,11 +228,13 @@ fn middle(bar: &Bar) -> El {
     let base = row().h(COMPACT).min_w(36.0).px(8.0).gap(6.0).center().radius(7.0).hover_fill(paint(style::HOVER));
     let snapshots = style::pressable(base, "snapshots", name)
         .help("Snapshots")
+        .expanded(bar.motion.line())
         .child(glyph(&style::SNAPSHOTS, 20.0))
         .children((count > 0).then(|| {
             style::label(count.to_string(), style::CONTROL.features("tnum"), style::PAPER).a11y_hidden()
         }))
         .on_press(|bar: &mut Bar| bar.run(Action::Snapshots));
+    let snapshots = if bar.motion.line() { snapshots.fill(paint(style::HOVER)) } else { snapshots };
 
     row()
         .key("middle")
@@ -235,8 +254,12 @@ fn end(bar: &Bar) -> El {
     let stop = style::pressable(base.hover_fill(paint(style::HOVER)), "stop", "Stop sharing")
         .help("Stop sharing")
         .child(glyph(&style::STOP, 16.0))
-        .children(labelled.then(|| style::label("Stop sharing", style::CONTROL, style::PAPER).a11y_hidden()))
-        .on_press(|bar: &mut Bar| bar.run(Action::StopSharing));
+        .children(labelled.then(|| style::label("Stop sharing", style::CONTROL, style::PAPER).a11y_hidden()));
+    // With nothing shared, the bar is only there for the snapshots.
+    let stop = match bar.sharing {
+        true => stop.on_press(|bar: &mut Bar| bar.run(Action::StopSharing)),
+        false => stop.disabled(true).opacity(0.36),
+    };
     let hide = button("hide", "Hide bar", 36.0)
         .child(glyph(&style::AWAY, 20.0))
         .on_press(|bar: &mut Bar| bar.run(Action::HideBar));

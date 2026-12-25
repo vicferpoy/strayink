@@ -2,13 +2,10 @@
 
 mod art;
 mod clothesline;
-mod layout;
 mod line;
-mod overlay;
-mod scroll;
+mod rope;
 mod store;
 mod theme;
-mod viewer;
 
-pub use overlay::LineOverlay;
+pub use clothesline::{Change, Clothesline, Embeds, Host};
 pub use store::{Kind, Snapshot, Snapshots};

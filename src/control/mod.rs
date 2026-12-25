@@ -19,7 +19,7 @@ use xcap::image::RgbaImage;
 use crate::actions::{Action, Actions};
 use crate::server::Canvas;
 use crate::sharing::{BarMode, OnScreen, Sharing, Status};
-use crate::snapshots::LineOverlay;
+use crate::snapshots::Snapshots;
 use crate::source::{self, Choice, Source};
 use crate::{NAME, tray};
 use picker::Pickers;
@@ -45,7 +45,7 @@ pub struct Control {
     pub runtime: Handle,
     pub sharing: Sharing,
     /// The snapshots taken from tablets.
-    pub line: LineOverlay,
+    pub snapshots: Snapshots,
     pub actions: Actions,
 }
 
@@ -345,7 +345,7 @@ impl State {
         let connected = *self.control.tablets.borrow();
         let hidden = !*self.control.canvas.visibility().borrow();
         let inked = *self.control.canvas.inked().borrow();
-        let snapshots = self.control.line.snapshots.kept().len();
+        let snapshots = self.control.snapshots.kept().len();
         let on_screen = *self.control.sharing.on_screen().borrow();
         let touched = on_screen != self.on_screen
             || connected != self.connected
@@ -398,10 +398,9 @@ impl State {
 pub fn install(app: App<State>, control: Control) -> App<State> {
     let handle = app.handle();
     let pickers = Pickers::new(handle.clone());
-    let (sharing, line) = (control.sharing.clone(), control.line.clone());
+    let sharing = control.sharing.clone();
     let follow = move |_: &rune::DisplayEvent, displays: &[rune::Display]| {
         sharing.set_displays(displays.to_vec());
-        line.set_displays(displays);
     };
     let app = app
         .on_close_request(|state, _| {
@@ -452,7 +451,7 @@ pub fn app() -> App<State> {
             let mut status = state.control.sharing.status();
             let mut visibility = state.control.canvas.visibility();
             let mut inked = state.control.canvas.inked();
-            let mut snapshots = state.control.line.snapshots.changes();
+            let mut snapshots = state.control.snapshots.changes();
             let mut on_screen = state.control.sharing.on_screen();
             state.control.runtime.spawn(async move {
                 loop {

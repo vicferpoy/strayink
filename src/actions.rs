@@ -8,7 +8,7 @@ use rune::AppHandle;
 use crate::control::State;
 use crate::server::Canvas;
 use crate::sharing::{BarMode, Sharing};
-use crate::snapshots::LineOverlay;
+use crate::bar;
 
 /// How long the app has to quit by itself before the process is ended.
 const QUIT_GRACE: Duration = Duration::from_secs(3);
@@ -38,7 +38,7 @@ pub struct Actions {
     pub canvas: Canvas,
     pub sharing: Sharing,
     pub window: AppHandle<State>,
-    pub line: LineOverlay,
+    pub bar: bar::Handle,
 }
 
 impl Actions {
@@ -55,7 +55,7 @@ impl Actions {
                 state.change();
                 state.show();
             }),
-            Action::Snapshots => self.line.toggle(),
+            Action::Snapshots => self.bar.toggle_snapshots(),
             Action::Connect => self.window.update(|state, _| {
                 state.pair(true);
                 state.show();

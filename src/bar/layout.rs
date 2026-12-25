@@ -45,21 +45,25 @@ pub struct Place {
     pub x: f32,
     pub y: f32,
     pub width: f32,
+    /// The height of its tools.
     pub height: f32,
+    /// How far the line reaches below them.
+    pub depth: f32,
     unfolded: f32,
 }
 
-/// The bar on a screen of `room`, `unfolded` from 0 to 1, where its middle was put at `middle`
-/// and its top at `top`. It stays inside the screen.
-pub fn place(room: [f32; 2], middle: f32, top: f32, unfolded: f32) -> Place {
+/// The bar on a screen of `room`, `unfolded` from 0 to 1, with its line reaching `depth` below it,
+/// where its middle was put at `middle` and its top at `top`. It stays inside the screen: a line
+/// that doesn't fit lifts it for as long as it is out.
+pub fn place(room: [f32; 2], middle: f32, top: f32, unfolded: f32, depth: f32) -> Place {
     let open = open_width(room);
     let at = |width: f32| (middle - width / 2.0).clamp(0.0, (room[0] - width).max(0.0));
     let width = FOLDED[0] + (open - FOLDED[0]) * unfolded;
     let height = FOLDED[1] + (HEIGHT - FOLDED[1]) * unfolded;
     let (folded_x, open_x) = (at(FOLDED[0]), at(open));
     let x = folded_x + (open_x - folded_x) * unfolded;
-    let y = top.clamp(0.0, (room[1] - height).max(0.0));
-    Place { x, y, width, height, unfolded }
+    let y = top.clamp(0.0, (room[1] - height - depth).max(0.0));
+    Place { x, y, width, height, depth, unfolded }
 }
 
 /// The parts of the bar, from its top left corner.

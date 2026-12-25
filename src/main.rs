@@ -31,7 +31,7 @@ use paint::Layers;
 use screen::Screen;
 use server::{Canvas, PORT, Session};
 use sharing::Sharing;
-use snapshots::{LineOverlay, Snapshots};
+use snapshots::Snapshots;
 
 /// The app's name, which is about to change.
 pub const NAME: &str = "Inkpane";
@@ -95,9 +95,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         let sharing = Sharing::new(runtime.clone(), canvas.clone(), overlay.clone(), displays.to_vec());
         let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), sharing.status());
-        let line = LineOverlay::new(&mut app, displays, runtime.clone(), snapshots.clone());
         let window = app.handle();
-        let actions = Actions { canvas: canvas.clone(), sharing: sharing.clone(), window, line: line.clone() };
+        let actions = Actions { canvas: canvas.clone(), sharing: sharing.clone(), window, bar: bar::Handle::default() };
         bar::install(&mut app, &runtime, actions.clone(), tablets.subscribe(), snapshots.clone());
         let control = Control {
             url,
@@ -107,7 +106,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             tablets: tablets.subscribe(),
             runtime: runtime.clone(),
             sharing,
-            line,
+            snapshots: snapshots.clone(),
             actions,
         };
         let app = control::install(app, control);

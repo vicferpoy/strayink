@@ -1,27 +1,29 @@
 //! The bar over what is shared: the computer's controls, folded or unfolded, wherever the person
 //! puts it. It is its own overlay, which captures leave out, and never takes the keyboard or a click
-//! outside what it shows.
+//! outside what it shows. The line of snapshots comes out of it: while it is out the keys go to a
+//! window of its own.
 
+mod keys;
 mod layout;
 mod motion;
 mod view;
 
 use std::cell::Cell;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use rune::{
-    App, Display, DisplayTarget, Drag, KeyPolicy, Live, OverlayHandle, OverlayInput, OverlayLevel,
+    App, Display, DisplayTarget, Drag, KeyEvent, KeyPolicy, Live, OverlayHandle, OverlayInput, OverlayLevel,
     OverlayOptions, OverlayPlacement, OverlaySpec, Phase, Tx,
 };
-use tokio::runtime::Handle;
+use tokio::runtime;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::actions::{Action, Actions};
 use crate::screen;
 use crate::sharing::{self, BarMode, Status};
-use crate::snapshots::Snapshots;
+use crate::snapshots::{Change, Clothesline, Embeds, Host, Snapshots};
 use crate::source::Source;
 use motion::Motion;
 
@@ -41,8 +43,37 @@ enum Kind {
     Region,
 }
 
+/// Reaches the bar from any thread.
+#[derive(Clone, Default)]
+pub struct Handle {
+    overlay: Arc<OnceLock<OverlayHandle<Bar>>>,
+    /// Whether the line of snapshots is wanted out.
+    out: watch::Sender<bool>,
+}
+
+impl Handle {
+    /// Lets the line of snapshots out, or takes it back if it is out.
+    pub fn toggle_snapshots(&self) {
+        self.out.send_modify(|out| *out = !*out);
+    }
+
+    fn take_back(&self) {
+        self.out.send_if_modified(|out| std::mem::replace(out, false));
+    }
+
+    /// Changes what is shown.
+    fn update(&self, change: impl FnOnce(&mut Bar, &mut Tx) + Send + 'static) {
+        if let Some(overlay) = self.overlay.get() {
+            overlay.update(change);
+        }
+    }
+}
+
 /// What the bar shows of the app.
 struct Model {
+    sharing: bool,
+    /// Whether the line of snapshots is wanted out.
+    out: bool,
     title: String,
     kind: Kind,
     tablets: usize,
@@ -56,6 +87,12 @@ struct Model {
 struct Moved {
     origin: Live<[f32; 2]>,
     presence: Live<f32>,
+    /// What shows the line: two frames that cut it at the edges of the surface, what is in them,
+    /// and how solid it all is.
+    cut: Live<[f32; 2]>,
+    reveal: Live<[f32; 2]>,
+    drawer: Live<[f32; 2]>,
+    shade: Live<f32>,
     body: Live<[f32; 4]>,
     mark: Live<[f32; 2]>,
     eye: Live<[f32; 4]>,
@@ -72,13 +109,18 @@ impl Moved {
         let at = || Live::new([0.0; 2]);
         let (body, eye) = (Live::new([0.0; 4]), Live::new([0.0; 4]));
         let (presence, turn, rest) = (Live::new(0.0), Live::new(0.0), Live::new(0.0));
-        Self { origin: at(), presence, body, mark: at(), eye, fold: at(), turn, left: at(), middle: at(), end: at(), rest }
+        let (shade, cut, reveal, drawer) = (Live::new(0.0), at(), at(), at());
+        let (origin, mark, fold, left, middle, end) = (at(), at(), at(), at(), at(), at());
+        Self { origin, presence, cut, reveal, drawer, shade, body, mark, eye, fold, turn, left, middle, end, rest }
     }
 }
 
 /// The state of the bar's overlay.
 pub struct Bar {
     run: Arc<dyn Fn(Action) + Send + Sync>,
+    handle: Handle,
+    line: Clothesline,
+    sharing: bool,
     title: String,
     kind: Kind,
     tablets: usize,
@@ -102,14 +144,31 @@ pub struct Bar {
     /// The time of the last frame of a movement.
     clock: Option<f64>,
     live: Moved,
+    /// Set when something moved in that the view doesn't have yet.
+    stale: bool,
     /// Where its overlay was last put.
     placed: Option<(Option<rune::DisplayId>, [f32; 4])>,
 }
 
 impl Bar {
-    fn new(run: Arc<dyn Fn(Action) + Send + Sync>) -> Self {
+    fn new(run: Arc<dyn Fn(Action) + Send + Sync>, handle: Handle, snapshots: Snapshots) -> Self {
+        let (post, close) = (handle.clone(), handle.clone());
+        let host = Host {
+            post: Arc::new(move |change: Change| {
+                post.update(move |bar, tx| {
+                    change(&mut bar.line);
+                    tx.animated();
+                    bar.moved(tx);
+                })
+            }),
+            close: Arc::new(move || close.take_back()),
+        };
+        let line = Clothesline::new(snapshots, host);
         Self {
             run,
+            handle,
+            line,
+            sharing: false,
             title: String::new(),
             kind: Kind::default(),
             tablets: 0,
@@ -127,6 +186,7 @@ impl Bar {
             reduced: Cell::new(false),
             clock: None,
             live: Moved::new(),
+            stale: false,
             placed: None,
         }
     }
@@ -136,7 +196,9 @@ impl Bar {
     }
 
     fn place(&self) -> layout::Place {
-        layout::place(self.room, self.middle.unwrap_or(self.room[0] / 2.0), self.top, self.motion.unfolded())
+        let depth = if self.line.out() { self.line.depth() * self.motion.drawer() } else { 0.0 };
+        let middle = self.middle.unwrap_or(self.room[0] / 2.0);
+        layout::place(self.room, middle, self.top, self.motion.unfolded(), depth)
     }
 
     /// Moves the elements to where they are now. True if the view has to be built again.
@@ -147,7 +209,14 @@ impl Bar {
         let live = &self.live;
         live.origin.set([place.x, place.y - ARRIVE * (1.0 - presence)]);
         live.presence.set(presence);
-        live.body.set([0.0, 0.0, place.width, place.height]);
+        live.body.set([0.0, 0.0, place.width, place.height + place.depth]);
+        // One frame cuts the line at the left and the other at the right and the bottom, and what
+        // they hold moves back by as much, so that it stays centered in the surface.
+        let (narrower, shorter) = (layout::open_width(self.room) - place.width, self.line.depth() - place.depth);
+        live.cut.set([0.0, place.height]);
+        live.reveal.set([-narrower, -shorter]);
+        live.drawer.set([narrower / 2.0, shorter]);
+        live.shade.set(((self.motion.unfolded() - 0.75) * 4.0).clamp(0.0, 1.0));
         live.mark.set(parts.mark);
         live.eye.set(parts.eye);
         live.fold.set(parts.fold);
@@ -157,17 +226,28 @@ impl Bar {
         live.end.set(parts.end);
         live.rest.set(parts.rest);
         let pinned = place.y < 0.5;
-        std::mem::replace(&mut self.pinned, pinned) != pinned
+        let squared = std::mem::replace(&mut self.pinned, pinned) != pinned;
+        self.line.publish(self.motion.drawer()) || squared
     }
 
     /// Takes in a change, and asks for frames while something of the bar is on its way.
     fn animate(&mut self, tx: &mut Tx) {
         if self.reduced.get() {
             self.motion.settle();
+            self.line.settle();
+            self.put_away();
         }
-        self.publish();
+        self.stale |= self.publish();
         if self.motion.moving() {
             tx.wake_after(Duration::ZERO);
+        }
+    }
+
+    /// Drops the line once it is all the way back.
+    fn put_away(&mut self) {
+        if self.line.out() && !self.motion.line() && self.motion.drawer() == 0.0 {
+            self.line.put_away();
+            self.stale = true;
         }
     }
 
@@ -176,12 +256,16 @@ impl Bar {
     fn tick(&mut self, now: f64, tx: &mut Tx) -> bool {
         if !self.motion.moving() {
             self.clock = None;
-            return false;
+            return std::mem::take(&mut self.stale);
         }
         let elapsed = self.clock.map_or(1.0 / 120.0, |then| now - then);
         self.clock = Some(now);
-        self.motion.advance(elapsed, layout::open_width(self.room) - layout::FOLDED[0]);
-        let rebuild = self.publish();
+        let line = &mut self.line;
+        if !self.motion.advance(elapsed, layout::open_width(self.room) - layout::FOLDED[0], || line.step()) {
+            self.line.settle();
+        }
+        self.put_away();
+        let rebuild = self.publish() | std::mem::take(&mut self.stale);
         match self.motion.moving() {
             true => tx.wake_after(Duration::ZERO),
             false => self.clock = None,
@@ -191,7 +275,37 @@ impl Bar {
 
     fn toggle(&mut self, tx: &mut Tx) {
         self.motion.set_open(!self.motion.open());
+        // Folding takes the line back.
+        if !self.motion.open() {
+            self.line.retract();
+            self.handle.take_back();
+        }
         self.animate(tx);
+    }
+
+    fn set_line(&mut self, out: bool, tx: &mut Tx) {
+        match out {
+            true => self.line.show(layout::open_width(self.room)),
+            false => self.line.retract(),
+        }
+        self.motion.set_line(out);
+        // What it has to draw changes with it.
+        self.stale = true;
+        self.animate(tx);
+    }
+
+    fn key(&mut self, event: &KeyEvent, repeat: bool, tx: &mut Tx) {
+        if self.motion.line() {
+            self.line.key::<Bar>(event, repeat, tx);
+            self.moved(tx);
+        }
+    }
+
+    /// The keys went elsewhere, and so did the person, unless they are choosing where to save.
+    fn left(&mut self) {
+        if !self.line.saving {
+            self.handle.take_back();
+        }
     }
 
     /// Follows the pointer that took the bar by its mark, its grip or a blank part.
@@ -209,11 +323,19 @@ impl Bar {
                     tx.live_only();
                     return;
                 }
-                let width = self.place().width;
+                let before = self.place();
+                let width = before.width;
                 self.middle = Some((x + drag.dx).clamp(0.0, (self.room[0] - width).max(0.0)) + width / 2.0);
-                let height = self.place().height;
+                let height = before.height + before.depth;
                 let top = (y + drag.dy).clamp(0.0, (self.room[1] - height).max(0.0));
                 self.top = if top < layout::SNAP { 0.0 } else { top };
+                // What hangs from it feels the movement.
+                if self.motion.line() {
+                    let after = self.place();
+                    self.line.push(after.x - before.x, after.y - before.y);
+                    self.motion.wake();
+                    tx.wake_after(Duration::ZERO);
+                }
                 if !self.publish() {
                     tx.live_only();
                 }
@@ -227,19 +349,42 @@ impl Bar {
 
     /// Shows what the app is doing now, on a screen of `room`, coming in if it was away.
     fn follow(&mut self, model: Model, room: [f32; 2], tx: &mut Tx) {
-        (self.title, self.kind, self.tablets) = (model.title, model.kind, model.tablets);
+        (self.sharing, self.title, self.kind, self.tablets) = (model.sharing, model.title, model.kind, model.tablets);
         (self.hidden_ink, self.inked, self.outline, self.snapshots) =
             (model.hidden_ink, model.inked, model.outline, model.snapshots);
         self.room = room;
         self.motion.set_shown(true);
         // Something elsewhere changed it, and what changed still has to move.
         tx.animated();
-        self.animate(tx);
+        self.line.fit(layout::open_width(room));
+        if self.line.changed() {
+            self.motion.wake();
+        }
+        if self.motion.line() != model.out {
+            self.set_line(model.out, tx);
+        } else {
+            self.animate(tx);
+        }
     }
 
     fn leave(&mut self, tx: &mut Tx) {
         self.from = None;
         self.motion.set_shown(false);
+        self.set_line(false, tx);
+    }
+}
+
+impl Embeds for Bar {
+    fn line(&self) -> &Clothesline {
+        &self.line
+    }
+
+    fn line_mut(&mut self) -> &mut Clothesline {
+        &mut self.line
+    }
+
+    fn moved(&mut self, tx: &mut Tx) {
+        self.motion.wake();
         self.animate(tx);
     }
 }
@@ -256,7 +401,7 @@ fn usable(display: &Display) -> [f32; 4] {
 /// Adds the overlay of the bar, which shows up over what is shared once a device has connected.
 pub fn install<S>(
     app: &mut App<S>,
-    runtime: &Handle,
+    runtime: &runtime::Handle,
     actions: Actions,
     mut tablets: watch::Receiver<usize>,
     snapshots: Snapshots,
@@ -271,11 +416,15 @@ pub fn install<S>(
     };
     let mut spec = OverlaySpec::new("Inkpane bar", (1280.0, 720.0), view::view).options(options);
     spec.poll = Some(Bar::tick);
+    let handle = actions.bar.clone();
     let run = {
         let actions = actions.clone();
         Arc::new(move |action| actions.run(action))
     };
-    let overlay = app.overlay(spec, Bar::new(run));
+    let overlay = app.overlay(spec, Bar::new(run, handle.clone(), snapshots.clone()));
+    overlay.set_suspend_during_file_dialog(true);
+    handle.overlay.set(overlay.clone()).ok();
+    let keys = keys::install(app, handle.clone());
 
     let sharing = actions.sharing.clone();
     let canvas = actions.canvas;
@@ -284,8 +433,11 @@ pub fn install<S>(
     let mut visibility = canvas.visibility();
     let mut inked = canvas.inked();
     let mut taken = snapshots.changes();
+    let mut out = handle.out.subscribe();
     runtime.spawn(async move {
         let mut shown = false;
+        // What it was like last time, to see what changed.
+        let (mut was_sharing, mut was_hidden, mut was_out) = (false, false, false);
         let mut hide_at = None;
         loop {
             let now = status.borrow_and_update().clone();
@@ -295,19 +447,42 @@ pub fn install<S>(
                 Status::Sharing(shared) => Some(shared),
                 Status::Idle | Status::Lost(_) => None,
             };
-            if shared.is_some() && connected > 0 && screen.bar == BarMode::Waiting {
+            let hidden = screen.bar == BarMode::Hidden;
+            // Hiding the bar or stopping takes the line with it.
+            if (hidden && !was_hidden) || (shared.is_none() && was_sharing) {
+                handle.take_back();
+            }
+            (was_sharing, was_hidden) = (shared.is_some(), hidden);
+            let line = *out.borrow_and_update();
+            // Asking for the snapshots brings the bar, and so does the first device.
+            let asked = line && !was_out;
+            if shared.is_some() && screen.bar != BarMode::Shown && (asked || (connected > 0 && !hidden)) {
                 sharing.set_bar(BarMode::Shown);
             }
-            let wanted = shared.filter(|_| screen.bar == BarMode::Shown).and_then(|shared| {
+            let is_sharing = shared.is_some();
+            let shared = shared.filter(|_| screen.bar == BarMode::Shown || line);
+            // With nothing shared it is only there for the snapshots, on the main screen.
+            let wanted = (shared.is_some() || (line && !is_sharing)).then_some(shared).and_then(|shared| {
                 let displays = sharing.displays();
-                let display = sharing::display_of(&displays, shared.area)?.clone();
-                let kind = match shared.source {
-                    Source::Display(_) => Kind::Screen,
-                    Source::Window(_) => Kind::Window,
-                    Source::Region(..) => Kind::Region,
+                let (display, title, kind) = match shared {
+                    Some(shared) => {
+                        let display = sharing::display_of(&displays, shared.area)?;
+                        let kind = match shared.source {
+                            Source::Display(_) => Kind::Screen,
+                            Source::Window(_) => Kind::Window,
+                            Source::Region(..) => Kind::Region,
+                        };
+                        (display.clone(), shared.title, kind)
+                    }
+                    None => {
+                        let main = displays.iter().find(|display| display.primary).or(displays.first())?;
+                        (main.clone(), "Choose what to share".to_owned(), Kind::Screen)
+                    }
                 };
                 let model = Model {
-                    title: shared.title,
+                    sharing: is_sharing,
+                    out: line,
+                    title,
                     kind,
                     tablets: connected,
                     hidden_ink: !*visibility.borrow_and_update(),
@@ -319,7 +494,7 @@ pub fn install<S>(
             });
             match wanted {
                 Some((display, model)) => {
-                    follow(&overlay, display, model);
+                    follow(&overlay, &keys, display, model);
                     if !shown {
                         overlay.set_input(OverlayInput::Regions);
                         overlay.show();
@@ -334,7 +509,21 @@ pub fn install<S>(
                 }
                 None => {}
             }
+            if line != was_out {
+                match line {
+                    true => {
+                        keys.show();
+                        keys.request_keys();
+                    }
+                    false => {
+                        keys.release_keys();
+                        keys.hide();
+                    }
+                }
+                was_out = line;
+            }
             let changed = tokio::select! {
+                changed = out.changed() => changed,
                 changed = status.changed() => changed,
                 changed = on_screen.changed() => changed,
                 changed = tablets.changed() => changed,
@@ -355,14 +544,17 @@ pub fn install<S>(
 }
 
 /// Puts the overlay over the usable part of `display` and shows `model` on it.
-fn follow(overlay: &OverlayHandle<Bar>, display: Display, model: Model) {
-    let handle = overlay.clone();
+fn follow(overlay: &OverlayHandle<Bar>, keys: &OverlayHandle<keys::Keys>, display: Display, model: Model) {
+    let (handle, keys) = (overlay.clone(), keys.clone());
     overlay.update(move |bar, tx| {
         let [x, y, width, height] = usable(&display);
         let placed = (display.id.clone(), [x, y, width, height]);
         if bar.placed.as_ref() != Some(&placed) {
-            handle.set_display(display.id.map_or(DisplayTarget::Primary, DisplayTarget::Id));
+            let target = display.id.map_or(DisplayTarget::Primary, DisplayTarget::Id);
+            handle.set_display(target.clone());
             handle.set_placement(Some(OverlayPlacement::Rect { x, y, width, height }));
+            keys.set_display(target);
+            keys.set_placement(Some(keys::at([x, y])));
             bar.placed = Some(placed);
         }
         bar.follow(model, [width, height], tx);

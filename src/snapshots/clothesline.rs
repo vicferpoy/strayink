@@ -1,24 +1,21 @@
-//! The clothesline as a piece that a view embeds: the latest snapshots hanging from a cord, the
-//! viewer for one of them, and everything that can be done with them.
+//! The clothesline as a piece that a view embeds: the snapshots hanging from a cord, and everything
+//! that can be done with them.
 //!
-//! The view that embeds it keeps a [`Clothesline`] in its state and gives it a [`Host`]. It calls
-//! `show` when the line appears and `put_away` once it is gone, `changed` when the snapshots
-//! change, `tick` every frame and `key` for every key, and lays out `view` and `viewer`.
+//! The view that embeds it keeps a [`Clothesline`] in its state, implements [`Embeds`] and gives it a
+//! [`Host`]. It calls `show` when the line appears and `put_away` once it is gone, `changed` when the
+//! snapshots change, `step` for every fixed step of a movement, `publish` once per frame and `key`
+//! for every key, and lays out `view`.
 
-use std::borrow::BorrowMut;
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
 
-use rune::{Cx, DragItem, El, FileDialogOptions, HelpLook, Icon, Key, KeyEvent, Live, Phase, Pixels, Tx, WheelEvent};
+use rune::{Color, Cx, DragItem, El, FileDialogOptions, Icon, Key, KeyEvent, Live, LiveShape, Phase, Pixels, Shape, Tx, WheelEvent};
 use xcap::image;
 
-use super::scroll::{Glide, Scroll};
-use super::{Snapshot, Snapshots, art, layout, line, theme, viewer};
+use super::rope::{self, CORD_END, KNOTS, Rope};
+use super::{Snapshot, Snapshots, art, line, theme};
 use crate::screen;
-
-const ID: &str = "snapshot-";
 
 /// What a snapshot's buttons do with it.
 #[derive(Clone, Copy, PartialEq)]
@@ -30,12 +27,12 @@ pub enum Action {
 /// Something to do to the clothesline.
 pub type Change = Box<dyn FnOnce(&mut Clothesline) + Send>;
 
-/// What the clothesline needs from the view that embeds it.
+/// What the clothesline needs from the view that embeds it, from any thread.
 #[derive(Clone)]
 pub struct Host {
-    /// Makes a change later on the UI thread, then draws it. It can be called from any thread.
+    /// Makes a change later on the UI thread, then draws it.
     pub post: Arc<dyn Fn(Change) + Send + Sync>,
-    /// Puts the line away.
+    /// Takes the line back.
     pub close: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -45,29 +42,29 @@ impl Host {
     }
 }
 
+/// The state of a view that has the clothesline in it.
+pub trait Embeds: 'static {
+    fn line(&self) -> &Clothesline;
+    fn line_mut(&mut self) -> &mut Clothesline;
+    /// Something was done to the line: what has to move from it starts moving.
+    fn moved(&mut self, tx: &mut Tx);
+}
+
 /// A print that exists: its picture and where it is. The view is bound to its place, so that
 /// whatever moves the prints decides it, and moving them doesn't build the view again.
 pub struct Print {
     pub picture: Pixels,
     /// The left of its slot on the line.
     pub slot: Live<[f32; 2]>,
-    /// How far below the top of its slot it hangs.
-    pub hang: Live<[f32; 2]>,
+    /// How far below its place at rest it hangs.
+    pub drop: Live<[f32; 2]>,
     /// How far it is tipped, in radians.
     pub angle: Live<f32>,
-    /// How solid it is.
-    pub presence: Live<f32>,
 }
 
 impl Print {
     fn new(shot: &Snapshot) -> Self {
-        Self {
-            picture: pixels(shot.preview.clone()),
-            slot: Live::new([0.0; 2]),
-            hang: Live::new([0.0; 2]),
-            angle: Live::new(0.0),
-            presence: Live::new(1.0),
-        }
+        Self { picture: pixels(shot.preview.clone()), slot: Live::new([0.0; 2]), drop: Live::new([0.0; 2]), angle: Live::new(0.0) }
     }
 }
 
@@ -76,80 +73,73 @@ pub fn resting_tilt(id: u64) -> f32 {
     theme::TILT[id as usize % theme::TILT.len()] * theme::RADIANS
 }
 
-/// The row of prints and the line it runs on.
-pub struct Strip {
-    /// Where each print starts along the row, and how wide it is.
-    pub lefts: Vec<f32>,
-    pub widths: Vec<f32>,
-    /// Where the row starts while it is shorter than the line.
-    pub origin: f32,
-    /// The width of the line, and how far the row can run on it.
-    pub width: f32,
-    pub max: f32,
+/// The size of the print of a picture, its rim included.
+pub fn print_size(width: u32, height: u32) -> [f32; 2] {
+    let ratio = width as f32 / height as f32;
+    [
+        ((115.0 * ratio).round() + 6.0).clamp(108.0, 202.0),
+        ((196.0 / ratio).round() + 6.0).clamp(62.0, 121.0),
+    ]
 }
 
-impl Strip {
-    /// How these snapshots hang where there are `room` points across.
-    pub fn new(shots: &[Arc<Snapshot>], room: f32) -> Self {
-        let widths: Vec<f32> = shots.iter().map(|shot| layout::print_size(shot.width, shot.height)[0]).collect();
-        let (lefts, row) = layout::strip(&widths);
-        let width = layout::panel_width(row, room);
-        let inner = width - 2.0;
-        Self { lefts, widths, origin: ((inner - row) / 2.0).max(0.0), width, max: (row - inner).max(0.0) }
-    }
-
-    /// Where a print starts on the line when the row has run `at`.
-    pub fn left(&self, index: usize, at: f32) -> f32 {
-        self.origin + self.lefts[index] - at
-    }
-}
-
-pub fn print_key(id: u64) -> String {
-    format!("{ID}{id}")
+/// Where each print starts along the row and how far the row can run, on a line `width` wide: a
+/// short row is centered.
+fn strip(shots: &[Arc<Snapshot>], width: f32) -> (Vec<f32>, f32) {
+    let mut x = 0.0;
+    let mut lefts: Vec<f32> = shots
+        .iter()
+        .map(|shot| {
+            let left = x;
+            x += print_size(shot.width, shot.height)[0] + theme::GAP;
+            left
+        })
+        .collect();
+    let span = (x - theme::GAP).max(0.0);
+    let max = (span + 2.0 * theme::STRIP_END - width).max(0.0);
+    let start = if max > 0.0 { theme::STRIP_END } else { (width - span) / 2.0 };
+    lefts.iter_mut().for_each(|left| *left += start);
+    (lefts, max)
 }
 
 pub struct Clothesline {
     host: Host,
-    pub snapshots: Snapshots,
+    snapshots: Snapshots,
     /// Set from `show` to `put_away`.
-    shown: bool,
-    /// The snapshots on the line, oldest first. While a print is in use it lags behind what there
-    /// is, so that no button changes its picture.
+    out: bool,
+    /// The snapshots on the line, oldest first.
     pub shots: Vec<Arc<Snapshot>>,
-    /// How many there are now.
-    pub count: usize,
     /// How many Undo would bring back.
     pub removed: usize,
-    /// The one the keyboard goes to, and the one the viewer shows.
-    pub selected: u64,
+    /// The one that was used last.
+    selected: u64,
     pub hovered: Option<u64>,
-    /// The print, or button of one, that was reached with the keyboard: the snapshot and which part
-    /// of it.
-    pub focused: Option<(u64, u8)>,
-    pub viewing: bool,
-    /// How many points across the line has.
-    room: f32,
+    /// The one the keyboard is on, once it has been used.
+    pub cursor: Option<u64>,
+    /// Whether it is asking before clearing everything.
+    pub confirming: bool,
+    /// How many arrived out of sight since the newest end was last looked at.
+    pub arrived: usize,
+    /// Set while the system asks where to save.
+    pub saving: bool,
+    /// How wide the line is.
+    pub width: f32,
+    rope: Rope,
+    /// The cord and its two ends.
+    pub wire: LiveShape,
+    /// Where the handle of the scrollbar is.
+    pub handle: Live<[f32; 2]>,
+    /// How far above its place the cord with its prints still is, and how solid the header and what
+    /// is read under the prints are.
+    pub rail: Live<[f32; 2]>,
+    pub titles: Live<f32>,
+    pub readout: Live<f32>,
     /// The prints that exist, which are the ones the view draws.
     pub prints: HashMap<u64, Print>,
-    /// The picture the viewer shows, once it is decoded.
-    pub full: Option<(u64, Pixels)>,
-    /// Set while a picture is being decoded: one at a time, however fast the viewer is stepped.
-    decoding: bool,
+    /// Whether the line is down and the row at rest, which a print needs to straighten.
+    calm: bool,
     /// What was just done with a snapshot and whether it worked, shown on its button for a moment.
     done: Option<(u64, Action, bool)>,
     dones: u64,
-    /// What was selected before the last removal.
-    before_removal: u64,
-    pub scroll: Scroll,
-    /// How far each print still is from its new place after the row changed.
-    shifts: HashMap<u64, Glide>,
-    /// Set from a change to what is on the line until it moves again. Only then do prints come and
-    /// go with a movement of their own: scrolling them in or out of sight shows nothing.
-    pub rearranged: bool,
-    /// The ones that change brought.
-    pub appeared: HashSet<u64>,
-    /// The time of the last frame of a movement.
-    frame: Option<f64>,
     /// Whether the system asks for less motion.
     reduced: Cell<bool>,
 }
@@ -159,57 +149,213 @@ impl Clothesline {
         Self {
             host,
             snapshots,
-            shown: false,
+            out: false,
             shots: Vec::new(),
-            count: 0,
             removed: 0,
             selected: 0,
             hovered: None,
-            focused: None,
-            viewing: false,
-            room: 1280.0,
+            cursor: None,
+            confirming: false,
+            arrived: 0,
+            saving: false,
+            width: 1000.0,
+            rope: Rope::default(),
+            wire: LiveShape::default(),
+            handle: Live::new([0.0; 2]),
+            rail: Live::new([0.0; 2]),
+            titles: Live::new(0.0),
+            readout: Live::new(0.0),
             prints: HashMap::new(),
-            full: None,
-            decoding: false,
+            calm: false,
             done: None,
             dones: 0,
-            before_removal: 0,
-            scroll: Scroll::default(),
-            shifts: HashMap::new(),
-            rearranged: false,
-            appeared: HashSet::new(),
-            frame: None,
             reduced: Cell::new(false),
         }
     }
 
-    /// The line itself, as wide as `width` says.
-    pub fn view<S: BorrowMut<Clothesline> + 'static>(&self, cx: &mut Cx<S>) -> El {
-        cx.help_look(HelpLook::system(true));
+    /// The line itself, `width` by `depth` points.
+    pub fn view<S: Embeds>(&self, cx: &mut Cx<S>) -> El {
         self.reduced.set(cx.is_reduced_motion());
         line::view::<S>(self)
     }
 
-    /// The viewer over an area of this size, while a snapshot is open in it.
-    pub fn viewer<S: BorrowMut<Clothesline> + 'static>(&self, size: [f32; 2]) -> Option<El> {
-        self.viewing.then(|| viewer::view::<S>(self, size))
-    }
-
-    /// The width of the line.
-    pub fn width(&self) -> f32 {
-        self.strip().width
-    }
-
-    /// Asks the host to put the line away.
+    /// Takes the line back.
     pub fn close(&self) {
         (self.host.close)();
     }
 
+    /// Whether it is showing or on its way.
+    pub fn out(&self) -> bool {
+        self.out
+    }
+
+    /// Whether it has more prints than fit, and so a scrollbar.
+    pub fn scrolls(&self) -> bool {
+        self.rope.max() > 0.0
+    }
+
+    /// How far down it reaches.
+    pub fn depth(&self) -> f32 {
+        if self.scrolls() { theme::DEPTH_SCROLLING } else { theme::DEPTH }
+    }
+
+    /// Starts letting the line out, `width` wide, at its newest end.
+    pub fn show(&mut self, width: f32) {
+        if !self.out {
+            (self.hovered, self.cursor, self.done, self.confirming, self.arrived) = (None, None, None, false, 0);
+            self.out = true;
+            self.width = width;
+            self.shots = self.snapshots.kept();
+            self.removed = self.snapshots.removed();
+            self.selected = self.shots.last().map_or(0, |shot| shot.id);
+            self.hang();
+            self.rope.jump(self.rope.max());
+        }
+        self.rope.set_down(true);
+    }
+
+    /// Lets it start going away.
+    pub fn retract(&mut self) {
+        (self.hovered, self.cursor, self.confirming) = (None, None, false);
+        self.rope.set_down(false);
+    }
+
+    /// Drops everything that was only needed while it showed.
+    pub fn put_away(&mut self) {
+        self.out = false;
+        self.done = None;
+        self.shots.clear();
+        self.prints.clear();
+        self.rope = Rope::default();
+    }
+
+    /// Fits the line to a width.
+    pub fn fit(&mut self, width: f32) {
+        if self.out && self.width != width {
+            self.width = width;
+            self.hang();
+            self.settle();
+        }
+    }
+
+    fn hang(&mut self) {
+        let (lefts, max) = strip(&self.shots, self.width);
+        let prints = self.shots.iter().zip(lefts).map(|(shot, left)| {
+            let [width, height] = print_size(shot.width, shot.height);
+            rope::Print { id: shot.id, left, width, height, rest: resting_tilt(shot.id) }
+        });
+        self.rope.hang(self.width, max, prints);
+        if self.reduced.get() {
+            self.settle();
+        }
+    }
+
+    /// One fixed step of the movement.
+    pub fn step(&mut self) {
+        if self.out {
+            self.rope.step();
+        }
+    }
+
+    /// Lands where it was going, at rest.
+    pub fn settle(&mut self) {
+        if self.out {
+            self.rope.settle();
+        }
+    }
+
+    /// Tells it that the bar it hangs from moved.
+    pub fn push(&mut self, x: f32, y: f32) {
+        if self.out && !self.reduced.get() {
+            self.rope.push(x, y);
+        }
+    }
+
+    /// Moves the elements to where things are now, with the line `portion` of the way out. True if
+    /// the view has to be built again: the prints that exist move without that.
+    pub fn publish(&mut self, portion: f32) -> bool {
+        if !self.out {
+            return false;
+        }
+        let calm = portion > 1.0 - 4.0 / theme::DEPTH
+            && (self.rope.goal() - self.rope.scroll()).abs() < 2.0
+            && self.rope.ends().abs() <= 1.0;
+        let calm_changed = std::mem::replace(&mut self.calm, calm) != calm;
+        self.rope.lift(self.hovered.filter(|_| calm));
+
+        let (width, ends) = (self.width, self.rope.ends());
+        let rail = (portion - 1.0) * theme::RAIL_TRAVEL;
+        self.rail.set([0.0, rail]);
+        // The title comes as the screws pass under it, and the rest as the line arrives.
+        self.titles.set(smooth((theme::ROPE + ends + rail - 43.0) / 18.0));
+        self.readout.set(smooth((portion - 0.875) / 0.125));
+        let points: Vec<[f32; 2]> =
+            (0..KNOTS).map(|i| [self.rope.knot_x(i), theme::ROPE + self.rope.knots()[i]]).collect();
+        self.wire.update(|shape| draw_wire(shape, points, [CORD_END, width - CORD_END], theme::ROPE + ends));
+        let handle = self.handle_width();
+        let at = if self.rope.max() > 0.0 { self.rope.scroll() / self.rope.max() } else { 0.0 };
+        self.handle.set([at * (self.track_width() - handle), 0.0]);
+
+        // The ones in sight and their neighbors, and the one the keyboard is on.
+        let in_sight = |index: &usize| {
+            let left = self.rope.pose(*index).left;
+            left <= width + 34.0 && left + print_size(self.shots[*index].width, self.shots[*index].height)[0] >= -22.0
+        };
+        let count = self.shots.len();
+        let first = (0..count).find(in_sight).map_or(0, |index| index.saturating_sub(1));
+        let end = (0..count).rfind(in_sight).map_or(0, |index| (index + 2).min(count));
+        let cursor = self.cursor.and_then(|id| self.index(id)).filter(|index| !(first..end).contains(index));
+        let built: Vec<usize> = (first..end).chain(cursor).collect();
+
+        let before = self.prints.len();
+        self.prints.retain(|id, _| built.iter().any(|&index| self.shots[index].id == *id));
+        let mut changed = self.prints.len() != before;
+        for index in built {
+            let shot = &self.shots[index];
+            let pose = self.rope.pose(index);
+            let print = self.prints.entry(shot.id).or_insert_with(|| {
+                changed = true;
+                Print::new(shot)
+            });
+            print.slot.set([pose.left - theme::SLOT_SIDE, 0.0]);
+            print.drop.set([0.0, pose.drop]);
+            print.angle.set(resting_tilt(shot.id) + pose.swing);
+        }
+        changed || calm_changed
+    }
+
+    /// Whether the line is down and the row at rest.
+    pub fn calm(&self) -> bool {
+        self.calm
+    }
+
+    /// Whether the system asks for less motion.
+    pub fn reduced(&self) -> bool {
+        self.reduced.get()
+    }
+
+    /// The width of the scrollbar's track, and of its handle.
+    pub fn track_width(&self) -> f32 {
+        self.width - 2.0 * theme::TRACK_SIDE
+    }
+
+    pub fn handle_width(&self) -> f32 {
+        (self.track_width() * self.width / (self.width + self.rope.max())).round().max(42.0)
+    }
+
+    fn index(&self, id: u64) -> Option<usize> {
+        self.shots.iter().position(|shot| shot.id == id)
+    }
+
+    fn at_newest(&self) -> bool {
+        self.rope.goal() >= self.rope.max() - 1.0
+    }
+
     /// Whether a print is straightened, with its buttons under it.
     pub fn is_hot(&self, id: u64) -> bool {
-        // Prints passing under the pointer don't straighten.
-        (self.hovered == Some(id) && !self.scroll.moving())
-            || self.focused.is_some_and(|(focused, _)| focused == id)
+        // Prints passing under the pointer, or still falling, don't straighten.
+        (self.hovered == Some(id) && self.calm)
+            || self.cursor == Some(id)
             || self.done.is_some_and(|(done, ..)| done == id)
     }
 
@@ -226,374 +372,174 @@ impl Clothesline {
         }
     }
 
-    pub fn run<S: BorrowMut<Clothesline> + 'static>(&mut self, action: Action, id: u64, tx: &mut Tx) {
+    pub fn run<S: Embeds>(&mut self, action: Action, id: u64, tx: &mut Tx) {
+        self.selected = id;
         match action {
             Action::Copy => self.copy(id),
             Action::Save => self.save::<S>(id, tx),
         }
     }
 
-    pub fn strip(&self) -> Strip {
-        Strip::new(&self.shots, self.room)
-    }
-
-    fn index(&self, id: u64) -> Option<usize> {
-        self.shots.iter().position(|shot| shot.id == id)
-    }
-
-    /// The snapshot the viewer shows or the keyboard is on.
-    pub fn current(&self) -> Option<&Arc<Snapshot>> {
-        self.shots.iter().find(|shot| shot.id == self.selected)
-    }
-
-    /// The prints that exist: the ones in sight and their neighbors, and the one the keyboard is on.
-    fn built(&self, strip: &Strip) -> Vec<usize> {
-        let at = self.scroll.at();
-        let in_sight = |index: &usize| {
-            let left = strip.left(*index, at);
-            left < strip.width && left + strip.widths[*index] > 0.0
-        };
-        let count = self.shots.len();
-        let first = (0..count).find(in_sight).map_or(0, |index| index.saturating_sub(1));
-        let end = (0..count).rfind(in_sight).map_or(0, |index| (index + 2).min(count));
-        let selected = self.index(self.selected).filter(|index| !(first..end).contains(index));
-        (first..end).chain(selected).collect()
-    }
-
-    /// Starts showing the line, at its newest end, where there are `room` points across.
-    pub fn show(&mut self, room: f32) {
-        self.room = room;
-        (self.shown, self.viewing) = (true, false);
-        (self.hovered, self.focused, self.done) = (None, None, None);
-        self.take(self.snapshots.kept());
-        self.selected = self.shots.last().map_or(0, |shot| shot.id);
-        self.shifts.clear();
-        self.settle();
-        let max = self.strip().max;
-        self.scroll.set_max(max);
-        self.scroll.jump(max);
-        self.load();
-    }
-
-    /// Drops everything that was only needed while it showed.
-    pub fn put_away(&mut self) {
-        (self.shown, self.viewing) = (false, false);
-        self.done = None;
-        self.scroll.jump(0.0);
-        self.shifts.clear();
-        self.shots.clear();
-        self.prints.clear();
-        self.full = None;
-    }
-
-    fn take(&mut self, shots: Vec<Arc<Snapshot>>) {
-        self.shots = shots;
-        self.count = self.shots.len();
+    /// Takes in a snapshot that was added, removed or brought back.
+    pub fn changed(&mut self) -> bool {
+        if !self.out {
+            return false;
+        }
+        let kept = self.snapshots.kept();
         self.removed = self.snapshots.removed();
-    }
-
-    /// Ends the change to what is on the line. Says whether there was one.
-    fn settle(&mut self) -> bool {
-        self.appeared.clear();
-        std::mem::take(&mut self.rearranged)
-    }
-
-    /// Changes the row, sliding the prints that stay from where they were to their new places.
-    fn rearrange(&mut self, shots: Vec<Arc<Snapshot>>) {
-        let old = self.strip();
-        let was: HashMap<u64, f32> = self.shots.iter().enumerate().map(|(i, shot)| (shot.id, old.left(i, 0.0))).collect();
-        self.take(shots);
-        self.rearranged = true;
-        self.appeared = self.shots.iter().map(|shot| shot.id).filter(|id| !was.contains_key(id)).collect();
-        let strip = self.strip();
-        self.scroll.set_max(strip.max);
-        if self.reduced.get() {
-            self.scroll.jump(self.scroll.at());
-            self.shifts.clear();
-        } else {
-            for (index, shot) in self.shots.iter().enumerate() {
-                let Some(was) = was.get(&shot.id) else { continue };
-                let moved = was - strip.left(index, 0.0) + self.shifts.get(&shot.id).map_or(0.0, |shift| shift.at);
-                if moved != 0.0 {
-                    self.shifts.insert(shot.id, Glide::from(moved));
-                }
+        if kept.iter().map(|shot| shot.id).eq(self.shots.iter().map(|shot| shot.id)) {
+            return false;
+        }
+        // The newest end is followed only by someone who is looking at it and using nothing.
+        let follow = self.at_newest() && self.hovered.is_none() && self.cursor.is_none();
+        let arrived: Vec<u64> = kept
+            .iter()
+            .map(|shot| shot.id)
+            .filter(|id| self.shots.last().is_none_or(|newest| *id > newest.id))
+            .collect();
+        self.shots = kept;
+        self.confirming &= !self.shots.is_empty();
+        self.hovered = self.hovered.filter(|id| self.index(*id).is_some());
+        self.cursor = self.cursor.filter(|id| self.index(*id).is_some());
+        self.hang();
+        let Some(&newest) = arrived.last() else { return true };
+        if self.rope.ends() > -10.0 && !self.reduced.get() {
+            for &id in &arrived {
+                self.rope.knock(id, theme::ARRIVAL);
             }
         }
-        self.load();
+        match follow {
+            true => {
+                self.selected = newest;
+                self.run_to(self.rope.max());
+            }
+            false if self.rope.max() > 0.0 => self.arrived += arrived.len(),
+            false => {}
+        }
+        true
     }
 
-    /// Puts the prints that exist where they are now, and drops the others. Says whether they are
-    /// not the same ones as before: only then does the view have to be built again.
-    pub fn load(&mut self) -> bool {
-        let strip = self.strip();
-        let built = self.built(&strip);
-        let before = self.prints.len();
-        self.prints.retain(|id, _| built.iter().any(|&index| self.shots[index].id == *id));
-        let mut changed = self.prints.len() != before;
-        let (at, sway, inner) = (self.scroll.at(), self.scroll.sway(), strip.width - 2.0);
-        for index in built {
-            let shot = &self.shots[index];
-            let x = strip.left(index, at) + self.shifts.get(&shot.id).map_or(0.0, |shift| shift.at);
-            let width = strip.widths[index];
-            let center = x + width / 2.0;
-            let print = self.prints.entry(shot.id).or_insert_with(|| {
-                changed = true;
-                Print::new(shot)
-            });
-            print.slot.set([x - theme::SLOT_SIDE, 0.0]);
-            print.hang.set([0.0, layout::hang(center, inner) - theme::ZONE.0]);
-            print.angle.set(resting_tilt(shot.id) + sway);
-            print.presence.set(layout::presence(center, width, inner));
+    fn run_to(&mut self, to: f32) {
+        match self.reduced.get() {
+            true => self.rope.jump(to),
+            false => self.rope.run_to(to),
         }
-        changed
+        self.saw_newest();
     }
 
-    /// Follows the hand or the wheel. The view is only built again if there is more to it than
-    /// a row that was already running.
-    fn run_on(&mut self, was_moving: bool, tx: &mut Tx) {
-        let settled = self.settle();
-        if !self.load() && was_moving && !settled {
-            tx.live_only();
+    fn drag_to(&mut self, to: f32) {
+        match self.reduced.get() {
+            true => self.rope.jump(to),
+            false => self.rope.drag_to(to),
         }
-        self.animate(tx);
+        self.saw_newest();
     }
 
-    /// Takes in a snapshot that was added, removed or brought back.
-    pub fn changed(&mut self) {
-        if !self.shown {
-            return;
-        }
-        let kept = self.snapshots.kept();
-        self.count = kept.len();
-        self.removed = self.snapshots.removed();
-        let waiting = !self.viewing && (self.hovered.is_some() || self.focused.is_some()) && !self.shots.is_empty();
-        if !waiting {
-            self.catch_up(kept);
+    fn saw_newest(&mut self) {
+        if self.at_newest() {
+            self.arrived = 0;
         }
     }
 
-    /// Rebuilds the row with what there is now, running to a snapshot that just arrived unless the
-    /// keyboard is on a print: it stays where it is.
-    pub fn catch_up(&mut self, kept: Vec<Arc<Snapshot>>) {
-        let newest = kept.last().map(|shot| shot.id);
-        let arrived = newest.filter(|id| self.shots.iter().all(|shot| shot.id < *id));
-        self.rearrange(kept);
-        if let Some(id) = arrived.filter(|_| !self.viewing && self.focused.is_none()) {
-            self.selected = id;
-            self.bring(id);
-        }
-    }
-
-    /// Catches up if the row was left behind while a print was in use.
-    pub fn thaw(&mut self) {
-        let kept = self.snapshots.kept();
-        if self.shown && !kept.iter().map(|shot| shot.id).eq(self.shots.iter().map(|shot| shot.id)) {
-            self.catch_up(kept);
-        }
+    /// Runs to the newest snapshot.
+    pub fn latest(&mut self) {
+        self.run_to(self.rope.max());
     }
 
     /// Runs the row until a print is well in sight.
     fn bring(&mut self, id: u64) {
         let Some(index) = self.index(id) else { return };
-        let strip = self.strip();
-        let (left, width) = (strip.left(index, 0.0), strip.widths[index]);
-        let (least, most) = (left + width + theme::STRIP_END - (strip.width - 2.0), left - theme::STRIP_END);
-        let to = self.scroll.at().clamp(least.min(most), most);
-        if to != self.scroll.at() {
-            match self.reduced.get() {
-                true => self.scroll.jump(to),
-                false => self.scroll.go(to),
-            }
-        }
-        self.load();
-    }
-
-    pub fn moving(&self) -> bool {
-        self.scroll.moving() || !self.shifts.is_empty()
-    }
-
-    /// Asks for frames while something of the row is on its way.
-    pub fn animate(&self, tx: &mut Tx) {
-        if self.moving() {
-            tx.wake_after(Duration::ZERO);
-        }
-    }
-
-    /// One frame of the movement, `now` seconds after the app started. Says whether the view has to
-    /// be built again: the prints that exist move without that.
-    pub fn tick(&mut self, now: f64, tx: &mut Tx) -> bool {
-        if !self.moving() {
-            self.frame = None;
-            return false;
-        }
-        // A long gap means the movement just started.
-        let seconds = self.frame.map(|then| (now - then) as f32).filter(|gap| *gap < 0.1).unwrap_or(1.0 / 120.0);
-        self.frame = Some(now);
-        let settled = self.settle();
-        let was_running = self.scroll.moving();
-        self.scroll.step(seconds.min(1.0 / 30.0));
-        self.shifts.retain(|_, shift| shift.step(seconds.min(1.0 / 30.0)));
-        self.animate(tx);
-        // A print under the pointer straightens once the row stops.
-        self.load() || settled || was_running != self.scroll.moving()
+        let (lefts, _) = strip(&self.shots, self.width);
+        let width = print_size(self.shots[index].width, self.shots[index].height)[0];
+        let (least, most) = (lefts[index] + width + theme::STRIP_END - self.width, lefts[index] - theme::STRIP_END);
+        self.run_to(self.rope.goal().clamp(least.min(most), most));
     }
 
     /// The wheel or a trackpad over the line, on either axis.
-    pub fn wheel(&mut self, event: WheelEvent, tx: &mut Tx) {
+    pub fn wheel(&mut self, event: WheelEvent) {
         // The wheel says where content moves to, so scrolling down reports a negative distance.
         let delta = -if event.dx.abs() > event.dy.abs() { event.dx } else { event.dy };
-        if delta == 0.0 || self.strip().max == 0.0 {
+        if delta == 0.0 || !self.scrolls() || self.confirming {
             return;
         }
-        let was_moving = self.scroll.moving();
-        match (event.notch, self.reduced.get()) {
-            (true, false) => self.scroll.go_by(delta.signum() * theme::NOTCH),
-            (true, true) => self.scroll.jump(self.scroll.at() + delta.signum() * theme::NOTCH),
-            (false, false) => self.scroll.nudge(delta),
-            (false, true) => self.scroll.jump(self.scroll.at() + delta),
+        // A trackpad moves the row itself, with the momentum the system gives it.
+        match event.notch {
+            true => self.run_to(self.rope.goal() + delta * if delta.abs() >= 90.0 { 3.0 } else { 1.0 }),
+            false => self.drag_to(self.rope.goal() + delta),
         }
-        self.run_on(was_moving, tx);
     }
 
     /// The pointer pulling the bare cord.
-    pub fn pull(&mut self, drag: &mut rune::Drag, tx: &mut Tx) {
-        let was_moving = self.scroll.moving();
+    pub fn pull(&mut self, drag: &mut rune::Drag) {
         match drag.phase {
-            Phase::Down => {
-                drag.data = self.scroll.at();
-                self.scroll.grab();
-            }
-            Phase::Move => self.scroll.follow(drag.data - drag.dx, -drag.velocity[0]),
-            Phase::Up => {
-                let velocity = if drag.cancelled || self.reduced.get() { 0.0 } else { -drag.velocity[0] };
-                self.scroll.release(velocity);
-            }
+            Phase::Down => drag.data = self.rope.scroll(),
+            Phase::Move => self.drag_to(drag.data - drag.dx),
+            Phase::Up => {}
         }
-        self.run_on(was_moving, tx);
     }
 
-    pub fn hover(&mut self, id: u64, over: bool, tx: &mut Tx) {
-        // Prints passing under the pointer don't change.
-        if self.scroll.moving() {
-            tx.live_only();
+    /// The pointer on the scrollbar: a press off the handle brings the handle to it.
+    pub fn scrub(&mut self, drag: &mut rune::Drag) {
+        let room = (self.track_width() - self.handle_width()).max(1.0);
+        let per = self.rope.max() / room;
+        match drag.phase {
+            Phase::Down => {
+                let handle = self.rope.scroll() / per.max(f32::EPSILON);
+                if drag.x < handle || drag.x > handle + self.handle_width() {
+                    self.drag_to((drag.x - self.handle_width() / 2.0) * per);
+                }
+                drag.data = self.rope.goal();
+            }
+            Phase::Move => self.drag_to(drag.data + drag.dx * per),
+            Phase::Up => {}
         }
+    }
+
+    pub fn hover(&mut self, id: u64, over: bool) {
         if over {
             self.hovered = Some(id);
+            if self.calm && !self.reduced.get() {
+                self.rope.knock(id, theme::HOVERED);
+            }
         } else if self.hovered == Some(id) {
             self.hovered = None;
         }
     }
 
-    pub fn focus(&mut self, id: u64, part: u8, focused: bool) {
-        if focused {
-            self.focused = Some((id, part));
-        } else if self.focused == Some((id, part)) {
-            self.focused = None;
-        }
-    }
-
-    /// Selects a snapshot and puts focus on its print, with the ring only for whoever is using the
-    /// keyboard.
-    fn select(&mut self, id: u64, keyboard: bool, tx: &mut Tx) {
-        self.selected = id;
-        self.bring(id);
-        self.animate(tx);
-        if !self.viewing {
-            tx.focus(print_key(id), keyboard);
-        }
-    }
-
-    /// Moves one snapshot back or forward, without wrapping.
-    pub fn step(&mut self, delta: isize, keyboard: bool, tx: &mut Tx) {
-        self.thaw();
-        let Some(index) = self.index(self.selected) else { return };
-        let next = index.saturating_add_signed(delta).min(self.shots.len() - 1);
-        let id = self.shots[next].id;
-        self.select(id, keyboard, tx);
-        if self.viewing {
-            self.open_picture();
-        }
-    }
-
-    pub fn open_viewer(&mut self, id: u64, tx: &mut Tx) {
-        (self.viewing, self.selected, self.hovered, self.focused) = (true, id, None, None);
-        self.open_picture();
-        tx.focus("viewer-copy", false);
-    }
-
-    /// Decodes the picture the viewer is on, off the UI thread.
-    fn open_picture(&mut self) {
-        let Some(shot) = self.current().cloned() else { return };
-        if self.full.as_ref().is_some_and(|(id, _)| *id == shot.id) {
-            return;
-        }
-        self.full = None;
-        if self.decoding {
-            return;
-        }
-        self.decoding = true;
-        let host = self.host.clone();
-        std::thread::spawn(move || {
-            let picture = image::load_from_memory(&shot.png).ok().map(|picture| pixels(picture.into_rgba8()));
-            host.post(move |line| {
-                line.decoding = false;
-                if !line.viewing {
-                    return;
-                }
-                if line.selected == shot.id {
-                    line.full = picture.map(|picture| (shot.id, picture));
-                } else {
-                    // It moved on meanwhile.
-                    line.open_picture();
-                }
-            });
-        });
-    }
-
-    /// Back to the line, on the same snapshot.
-    pub fn close_viewer(&mut self, tx: &mut Tx) {
-        (self.viewing, self.full) = (false, None);
-        self.select(self.selected, tx.focus_visible(), tx);
-    }
-
-    pub fn remove(&mut self, id: u64, tx: &mut Tx) {
+    pub fn remove(&mut self, id: u64) {
         let Some(index) = self.index(id) else { return };
-        self.before_removal = id;
         self.snapshots.remove(id);
-        (self.hovered, self.focused) = (None, None);
-        self.rearrange(self.snapshots.kept());
-        // Its successor takes its place, or else the one before it.
-        match self.shots.get(index).or(self.shots.last()).map(|shot| shot.id) {
-            Some(next) => {
-                self.select(next, tx.focus_visible(), tx);
-                if self.viewing {
-                    self.open_picture();
-                }
-            }
-            None if self.viewing => self.close_viewer(tx),
-            None => {}
-        }
-        self.animate(tx);
+        self.hovered = None;
+        // Its successor takes the keyboard's place, or else the one before it.
+        let had_cursor = self.cursor.is_some();
+        self.changed();
+        let next = self.shots.get(index).or(self.shots.last()).map(|shot| shot.id);
+        self.cursor = next.filter(|_| had_cursor);
+        self.selected = next.unwrap_or(0);
+    }
+
+    /// Asks before clearing everything, or stops asking.
+    pub fn ask(&mut self, ask: bool) {
+        self.confirming = ask && !self.shots.is_empty();
     }
 
     pub fn clear(&mut self) {
-        self.before_removal = self.selected;
         self.snapshots.clear();
-        (self.hovered, self.focused) = (None, None);
-        self.rearrange(self.snapshots.kept());
+        (self.hovered, self.cursor, self.confirming, self.arrived) = (None, None, false, 0);
+        self.changed();
     }
 
-    pub fn undo(&mut self, tx: &mut Tx) {
+    pub fn undo(&mut self) {
         if self.removed == 0 {
             return;
         }
         let restored = self.snapshots.undo();
-        (self.hovered, self.focused) = (None, None);
-        self.rearrange(self.snapshots.kept());
-        let selected = if restored.contains(&self.before_removal) { self.before_removal } else { self.selected };
-        self.select(selected, tx.focus_visible(), tx);
-        if self.viewing {
-            self.open_picture();
+        self.hovered = None;
+        self.changed();
+        if let Some(&id) = restored.last() {
+            self.selected = id;
+            self.cursor = self.cursor.map(|_| id);
+            self.bring(id);
         }
     }
 
@@ -627,7 +573,7 @@ impl Clothesline {
     }
 
     /// Writes a snapshot where the person says.
-    pub fn save<S: BorrowMut<Clothesline> + 'static>(&mut self, id: u64, tx: &mut Tx) {
+    pub fn save<S: Embeds>(&mut self, id: u64, tx: &mut Tx) {
         let Some(shot) = self.shots.iter().find(|shot| shot.id == id).cloned() else { return };
         let options = FileDialogOptions {
             title: "Save snapshot".into(),
@@ -635,8 +581,10 @@ impl Clothesline {
             ..Default::default()
         }
         .filter("PNG image", &["png"]);
+        self.saving = true;
         tx.save_file(options, move |state: &mut S, answer, _| {
-            let line: &mut Clothesline = state.borrow_mut();
+            let line = state.line_mut();
+            line.saving = false;
             let path = match answer {
                 Ok(Some(path)) => path,
                 Ok(None) => return,
@@ -654,38 +602,77 @@ impl Clothesline {
         });
     }
 
-    /// What dragging a print or the picture in the viewer carries: the picture, and a file of it for
-    /// what takes only files, such as a folder. The file is written if it is dropped there.
+    /// What dragging a print carries: the picture, and a file of it for what takes only files, such
+    /// as a folder. The file is written if it is dropped there.
     pub fn drag_item(&self, id: u64) -> Option<DragItem> {
         let shot = self.shots.iter().find(|shot| shot.id == id)?.clone();
         let item = DragItem::new().png(shot.png.to_vec());
         Some(item.promise_bytes(file_name(&shot), move || Ok(shot.png.to_vec())))
     }
 
-    pub fn key<S: BorrowMut<Clothesline> + 'static>(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+    /// Moves the keyboard `delta` prints along, without wrapping. The first time only shows where it
+    /// is.
+    fn walk(&mut self, delta: isize) {
+        let from = self.cursor.and_then(|id| self.index(id));
+        let at = match from {
+            Some(at) => at.saturating_add_signed(delta),
+            None if delta == isize::MIN => 0,
+            None if delta == isize::MAX => usize::MAX,
+            None => self.index(self.selected).unwrap_or(usize::MAX),
+        };
+        let Some(shot) = self.shots.get(at.min(self.shots.len().saturating_sub(1))) else { return };
+        let id = shot.id;
+        (self.cursor, self.selected) = (Some(id), id);
+        self.bring(id);
+    }
+
+    /// What a key does to the line.
+    pub fn key<S: Embeds>(&mut self, event: &KeyEvent, repeat: bool, tx: &mut Tx) {
         // The snapshot the keys act on.
-        let acted = if self.viewing { Some(self.selected) } else { self.focused.map(|(id, _)| id) };
+        let acted = self.cursor.or(Some(self.selected)).filter(|id| self.index(*id).is_some());
         match event.key {
+            Key::Escape if self.confirming => self.confirming = false,
             Key::Escape => self.close(),
-            // The first arrow only shows where the keyboard is.
-            // `focus_visible` doesn't know yet that the keys are in use, so these say so.
-            Key::Left | Key::Right if !self.viewing && self.focused.is_none() => self.step(0, true, tx),
-            Key::Left => self.step(-1, true, tx),
-            Key::Right => self.step(1, true, tx),
-            Key::Home if !self.viewing => self.step(isize::MIN, true, tx),
-            Key::End if !self.viewing => self.step(isize::MAX, true, tx),
-            Key::Delete if !tx.key_repeat() => {
-                if let Some(id) = acted {
-                    self.remove(id, tx);
+            Key::Enter if self.confirming => self.clear(),
+            _ if self.confirming => {}
+            Key::Left => self.walk(-1),
+            Key::Right => self.walk(1),
+            Key::Home => self.walk(isize::MIN),
+            Key::End => self.walk(isize::MAX),
+            Key::Delete if !repeat => {
+                if let Some(id) = self.cursor {
+                    self.remove(id);
                 }
             }
-            _ if event.is_command('z') => self.undo(tx),
-            _ if event.is_command('c') => self.copy(acted.unwrap_or(self.selected)),
-            _ if event.is_command('s') => self.save::<S>(acted.unwrap_or(self.selected), tx),
-            _ => return false,
+            _ if event.is_command('z') => self.undo(),
+            _ if event.is_command('c') => {
+                if let Some(id) = acted {
+                    self.copy(id);
+                }
+            }
+            _ if event.is_command('s') => {
+                if let Some(id) = acted {
+                    self.save::<S>(id, tx);
+                }
+            }
+            _ => {}
         }
-        true
     }
+}
+
+/// From 0 to 1, easing at both ends.
+fn smooth(at: f32) -> f32 {
+    let at = at.clamp(0.0, 1.0);
+    at * at * (3.0 - 2.0 * at)
+}
+
+/// The cord through its knots, with a screw at each end.
+fn draw_wire(shape: Shape, points: Vec<[f32; 2]>, ends: [f32; 2], height: f32) -> Shape {
+    ends.into_iter().fold(shape.stroke(points, 1.6, Color::srgb(theme::CORD)), |shape, x| {
+        [(4.5, 0x858a90), (3.5, 0x34383c), (1.8, 0xd2d5d9)].into_iter().fold(shape, |shape, (radius, color)| {
+            shape.rounded_rect([x - radius, height - radius, 2.0 * radius, 2.0 * radius], radius, Color::srgb(color))
+        })
+    })
 }
 
 pub fn pixels(picture: image::RgbaImage) -> Pixels {

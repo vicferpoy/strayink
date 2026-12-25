@@ -33,8 +33,8 @@ computer's screen live to draw on.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
 - The snapshot button keeps such a screenshot on the computer and, once the computer has it, removes
   what is in it from the drawing. Undo brings that back, and if the snapshot fails the drawing stays.
-  Snapshots hang on a clothesline at the top of the main display, which the Snapshots button of the
-  bar or of the app's window opens and closes.
+  Snapshots hang on a clothesline that comes out of the bar, which the Snapshots button of the bar
+  or of the app's window opens and closes.
 - The app lives in the background. Once a tablet draws, its window goes away and an icon stays next
   to the clock (in the menu bar on macOS), with a menu to open the window, change or stop what is
   shared, and quit. Closing the window doesn't quit, and only one copy runs: opening the app again
@@ -67,8 +67,8 @@ Under **Over USB**, the app shows this command and the address to open on the ta
 
 ## Snapshots
 
-The line runs from the oldest snapshot to the newest. Run it with the wheel, a trackpad, or by
-dragging the bare cord. Each print can be copied, saved, dragged into another app, or opened full
+The line runs from the oldest snapshot to the newest. Run it with the wheel, a trackpad, its
+scrollbar or by dragging the bare cord. Pressing elsewhere takes it back. Each print can be copied, saved, dragged into another app, or opened full
 size. With the keyboard: arrows, `Home` and `End` move along it, `Enter` opens, `Delete` removes,
 `Ctrl+Z` brings back the last removal, `Ctrl+C` copies, `Ctrl+S` saves and `Esc` closes.
 

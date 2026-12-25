@@ -1,137 +1,177 @@
-//! How the clothesline looks: its header, the cord and the prints hanging by their pegs.
+//! How the clothesline looks: its header, the cord, the prints hanging by their pegs and the
+//! scrollbar. Each thing is built where it is at rest and moved by the values of `Live`.
 
-use std::borrow::BorrowMut;
 use std::sync::Arc;
 
-use rune::{El, SurfaceFit, Tx, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, Icon, SurfaceFit, Tx, col, el, row, spacer, text};
 
-use super::art::{self, Look};
-use super::clothesline::{Action, Clothesline, print_key, resting_tilt};
+use super::art;
+use super::clothesline::{Action, Clothesline, Embeds, print_size, resting_tilt};
 use super::theme::{self, color};
-use super::{Snapshot, layout};
-use crate::control::style;
+use super::{Kind, Snapshot};
+use crate::control::style::{self, paint};
 
-pub fn view<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline) -> El {
-    let strip = line.strip();
-    let width = strip.width;
-    let inner = width - 2.0;
+pub fn view<S: Embeds>(line: &Clothesline) -> El {
+    let (width, depth) = (line.width, line.depth());
     // Under the prints: pulling the bare cord runs the row.
-    let cord = el()
-        .key("pull")
-        .absolute(0.0, theme::HEADER)
-        .size(inner, theme::PANEL_HEIGHT - 2.0 - theme::HEADER)
-        .on_drag(|state: &mut S, drag, tx: &mut Tx| state.borrow_mut().pull(drag, tx));
-    let content = el()
-        .key("content")
+    let pull = line.scrolls().then(|| {
+        el().key("pull")
+            .absolute(0.0, theme::HEADER)
+            .size(width, theme::SCRUB - theme::HEADER)
+            .cursor(Cursor::Grab)
+            .on_drag(|state: &mut S, drag, tx: &mut Tx| scrolled(state, tx, |line| line.pull(drag)))
+    });
+    let wire = rune::canvas_live(&line.wire).key("wire").absolute(0.0, 0.0).size(width, theme::SLOT).a11y_hidden();
+    // The cord and the prints come down from behind the bar together.
+    let rail = el()
+        .key("rail")
         .absolute(0.0, 0.0)
-        .size(inner, theme::PANEL_HEIGHT - 2.0)
-        .clip_rounded(theme::PANEL_RADIUS - 1.0)
-        .child_exit(if line.rearranged { theme::rise(16.0) } else { rune::Transition::none() })
-        .child(cord)
-        .child(header::<S>(line, inner))
-        .child(art::cord(inner));
-    let content = if line.shots.is_empty() {
-        content.child(empty(inner))
-    } else {
-        content.children((0..line.shots.len()).filter_map(|index| print::<S>(line, index)))
-    };
-    let surface = el()
-        .size(width, theme::PANEL_HEIGHT)
-        .animate_layout()
-        .frame_motion(theme::MOVE)
-        .radius(theme::PANEL_RADIUS)
-        .fill(color(theme::SURFACE))
-        .border(1.0, color(theme::EDGE))
+        .size(width, depth)
+        .live_offset(&line.rail)
+        .children(pull)
+        .child(wire)
+        .children((0..line.shots.len()).filter_map(|index| print::<S>(line, index)));
+    let empty = line.shots.is_empty().then(|| {
+        row()
+            .key("empty")
+            .absolute(0.0, theme::EMPTY_Y)
+            .w(width)
+            .justify_center()
+            .live_opacity(&line.readout)
+            .child(style::label("Tap Snapshot on your device.", style::PROSE, style::SECONDARY))
+    });
+    el().key("line")
+        .size(width, depth)
         .role("group")
         .label("Snapshots")
-        .on_hover_change(|state: &mut S, over, _: &mut Tx| {
-            if !over {
-                state.borrow_mut().thaw();
-            }
-        })
-        // On either axis, anywhere over the line.
         .on_wheel(|state: &mut S, event, tx: &mut Tx| {
-            state.borrow_mut().wheel(event, tx);
+            scrolled(state, tx, |line| line.wheel(event));
             true
         })
-        .child(content);
-    art::lifted(surface, theme::LINE_SHADOW)
+        .child(el().key("edge").absolute(18.0, 0.0).size(width - 36.0, 1.0).fill(paint(style::RULE)))
+        .child(rail)
+        .child(header::<S>(line))
+        .children(empty)
+        .children(line.scrolls().then(|| scrollbar::<S>(line)))
 }
 
-fn header<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, width: f32) -> El {
-    let mark = el().help("Kept until you quit Inkpane").child(style::lockup(98.0));
-    let count = text(line.count.to_string()).font(theme::COUNT).color(color(theme::MUTED));
-    let undo = (line.removed > 0).then(|| {
-        let name = if line.removed == 1 { "Undo delete" } else { "Undo clear all" };
-        art::button("undo", name, &art::UNDO, Look::Quiet, true)
-            .transition(theme::grow(0.6))
-            .on_press(|state: &mut S, tx: &mut Tx| state.borrow_mut().undo(tx))
-    });
-    let clear = (!line.shots.is_empty()).then(|| {
-        art::button("clear", "Clear all snapshots", &art::TRASH, Look::Quiet, true)
-            .on_press(|state: &mut S, tx: &mut Tx| {
-                let line: &mut Clothesline = state.borrow_mut();
-                line.clear();
-                line.animate(tx);
-            })
-    });
-    let close = art::button("close", "Close snapshots", &art::CLOSE, Look::Quiet, true)
-        .on_press(|state: &mut S| state.borrow_mut().close());
+/// A change that only moves the row, which builds nothing again unless the header changes.
+fn scrolled<S: Embeds>(state: &mut S, tx: &mut Tx, change: impl FnOnce(&mut Clothesline)) {
+    let line = state.line_mut();
+    let arrived = line.arrived;
+    change(line);
+    if line.arrived == arrived && !line.reduced() {
+        tx.live_only();
+    }
+    state.moved(tx);
+}
 
-    let buttons = row()
-        .gap(3.0)
-        .items_center()
-        .children(undo)
-        .children(clear)
-        .children((!line.shots.is_empty()).then(art::separator))
-        .child(close);
+/// A handler that changes the line and lets it move.
+fn act<S: Embeds>(change: impl Fn(&mut Clothesline) + 'static) -> impl Fn(&mut S, &mut Tx) + 'static {
+    move |state: &mut S, tx: &mut Tx| {
+        change(state.line_mut());
+        state.moved(tx);
+    }
+}
+
+/// A square button with only its symbol. Add its handler.
+fn button(key: &str, name: &str, symbol: &'static Icon) -> El {
+    let base = row().size(32.0, 32.0).center().radius(7.0).hover_fill(paint(style::HOVER));
+    style::pressable(base, key, name.to_owned()).help(name.to_owned()).child(style::glyph(symbol, 18.0, style::PAPER))
+}
+
+/// A button with words, `light` for the one that keeps things as they are.
+fn word(key: &str, words: String, light: bool) -> El {
+    let (ground, ink) = if light { (style::PAPER, style::GROUND) } else { (style::SURFACE, style::PAPER) };
+    let base = row().h(32.0).px(12.0).center().radius(7.0).fill(paint(ground));
+    let base = if light { base } else { base.hover_fill(paint(style::HOVER)) };
+    style::pressable(base, key, words.clone()).child(style::label(words, style::CONTROL, ink).a11y_hidden())
+}
+
+fn header<S: Embeds>(line: &Clothesline) -> El {
+    let title = style::label("Snapshots", theme::TITLE, style::PAPER);
+    let kept = (!line.confirming && line.width >= 528.0 && line.removed == 0 && line.arrived == 0)
+        .then(|| style::label("Kept until you quit", style::SMALL, style::SECONDARY));
+    let actions = if line.confirming {
+        let count = line.shots.len();
+        let question = format!("Clear {count} snapshot{}?", if count == 1 { "" } else { "s" });
+        row()
+            .gap(8.0)
+            .items_center()
+            .child(style::label(question, style::CONTROL, style::PAPER))
+            .child(word("keep", "Cancel".into(), true).on_press(act::<S>(|line| line.ask(false))))
+            .child(word("confirm", "Clear".into(), false).on_press(act::<S>(Clothesline::clear)))
+    } else {
+        let newest = (line.arrived > 0)
+            .then(|| word("latest", format!("{} new", line.arrived), false).on_press(act::<S>(Clothesline::latest)));
+        let undo = (line.removed > 0).then(|| {
+            let name = if line.removed == 1 { "Undo delete" } else { "Undo clear all" };
+            button("undo", name, &art::UNDO).on_press(act::<S>(Clothesline::undo))
+        });
+        let clear = (!line.shots.is_empty())
+            .then(|| button("clear-all", "Clear all snapshots", &art::TRASH).on_press(act::<S>(|line| line.ask(true))));
+        row()
+            .gap(4.0)
+            .items_center()
+            .children(newest)
+            .children(undo)
+            .children(clear)
+            .child(button("close-line", "Close snapshots", &art::CLOSE).on_press(|state: &mut S| state.line().close()))
+    };
     row()
         .key("header")
-        .absolute(0.0, 0.0)
-        .size(width, theme::HEADER)
-        .pl(19.0)
+        .absolute(0.0, 1.0)
+        .size(line.width, theme::HEADER - 1.0)
+        .pl(18.0)
         .pr(12.0)
-        .pt(2.0)
-        .gap(9.0)
-        .items_center()
-        .child(mark)
-        .child(count)
-        .child(spacer())
-        .child(buttons)
-}
-
-/// What hangs from the cord's middle while there is nothing else.
-fn empty(width: f32) -> El {
-    col()
-        .key("empty")
-        .absolute(0.0, 108.0)
-        .w(width)
-        .items_center()
         .gap(12.0)
-        .transition(theme::fade())
-        .child(icon(&art::CAMERA, 34.0).color(color(theme::MUTED)))
-        .child(text("No snapshots yet").font(theme::EMPTY).color(color(theme::MUTED)))
-        .child(art::peg().absolute(width / 2.0 - art::PEG.0 / 2.0, -46.0).rotate(theme::PEG_TILT[0] * theme::RADIANS))
+        .items_center()
+        .live_opacity(&line.titles)
+        .child(title)
+        .children(kept)
+        .child(spacer())
+        .child(actions)
 }
 
-/// A print with its peg, its caption and the zone around them, bound to where the line has it.
-/// `None` for one that doesn't exist now.
-fn print<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, index: usize) -> Option<El> {
+fn scrollbar<S: Embeds>(line: &Clothesline) -> El {
+    let (track, handle) = (line.track_width(), line.handle_width());
+    el().key("scrub")
+        .absolute(theme::TRACK_SIDE, theme::SCRUB)
+        .size(track, 19.0)
+        .cursor(Cursor::ResizeEw)
+        .role("scrollbar")
+        .label("Browse snapshots")
+        .live_opacity(&line.readout)
+        .on_drag(|state: &mut S, drag, tx: &mut Tx| scrolled(state, tx, |line| line.scrub(drag)))
+        .child(el().absolute(0.0, 8.0).size(track, 3.0).fill(paint(theme::TRACK)))
+        .child(el().absolute(0.0, 6.0).size(handle, 7.0).radius(2.0).fill(paint(theme::HANDLE)).live_offset(&line.handle))
+}
+
+/// A print with its peg and, level under it, when it was taken or what can be done with it. `None`
+/// for one that doesn't exist now.
+fn print<S: Embeds>(line: &Clothesline, index: usize) -> Option<El> {
     let shot = &line.shots[index];
     let id = shot.id;
-    let [width, height] = layout::print_size(shot.width, shot.height);
+    let [width, height] = print_size(shot.width, shot.height);
     let at = line.prints.get(&id)?;
     let hot = line.is_hot(id);
     let pivot = -theme::PIVOT / height;
     let straight = if hot { -resting_tilt(id) } else { 0.0 };
     let scale = if hot { theme::LIFT } else { 1.0 };
 
-    let paper = paper::<S>(line, shot, width, height)
+    let ring = (line.cursor == Some(id)).then(|| {
+        el().absolute(-5.0, -5.0).size(width + 10.0, height + 10.0).radius(11.0).border(2.0, paint(style::PAPER))
+    });
+    let paper = el()
+        .key(format!("paper-{id}"))
+        .size(width, height)
         .origin(0.5, pivot)
         .rotate(straight)
         .rotate_motion(theme::SETTLE)
         .scale(scale)
-        .scale_motion(theme::SETTLE);
+        .scale_motion(theme::SETTLE)
+        .child(paper::<S>(line, shot, width, height))
+        .children(ring);
     let peg_tilt = theme::PEG_TILT[id as usize % theme::PEG_TILT.len()] * theme::RADIANS;
     let swing = el()
         .key("swing")
@@ -142,36 +182,48 @@ fn print<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, index: usize) 
         .child(art::peg().absolute(width / 2.0 - art::PEG.0 / 2.0, -23.0).rotate(peg_tilt));
     let hanging = el()
         .key("hanging")
-        .absolute(theme::SLOT_SIDE, 0.0)
-        .live_offset(&at.hang)
+        .absolute(theme::SLOT_SIDE, theme::PRINT_Y - theme::SLOT)
+        .live_offset(&at.drop)
         .size(width, height)
         .child(swing);
 
     // The caption and the buttons fade into each other.
     let below = if hot { quick::<S>(line, id) } else { caption(shot) };
-    let below = below.absolute(0.0, theme::CAPTION - theme::ZONE.0).w(width + 2.0 * theme::SLOT_SIDE).transition(theme::fade());
-    let slot = el().key(format!("slot-{id}"));
-    let slot = if line.appeared.contains(&id) { slot } else { slot.mount_whole() };
-    let slot = slot
-        .absolute(0.0, theme::ZONE.0)
+    let below = below.transition(theme::fade());
+    let below = col()
+        .absolute(0.0, theme::CAPTION - theme::SLOT)
+        .size(width + 2.0 * theme::SLOT_SIDE, 32.0)
+        .items_center()
+        .live_opacity(&line.readout)
+        .child(below);
+    let slot = el()
+        .key(format!("slot-{id}"))
+        // Scrolling into sight shows nothing: only removing one fades it away.
+        .mount_whole()
+        .absolute(0.0, theme::SLOT)
+        .size(width + 2.0 * theme::SLOT_SIDE, theme::SCRUB - theme::SLOT)
         .live_offset(&at.slot)
-        .size(width + 2.0 * theme::SLOT_SIDE, theme::ZONE.1 - theme::ZONE.0)
-        .live_opacity(&at.presence)
-        .transition(theme::rise(16.0))
-        .on_hover_change(move |state: &mut S, over, tx: &mut Tx| state.borrow_mut().hover(id, over, tx))
+        .on_hover_change(move |state: &mut S, over, tx: &mut Tx| {
+            // Prints passing under the pointer don't change.
+            if !state.line().calm() {
+                tx.live_only();
+            }
+            state.line_mut().hover(id, over);
+            state.moved(tx);
+        })
         .child(hanging)
         .child(below);
     Some(slot)
 }
 
 /// The framed picture, which is also the button that opens it.
-fn paper<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, shot: &Arc<Snapshot>, width: f32, height: f32) -> El {
+fn paper<S: Embeds>(line: &Clothesline, shot: &Arc<Snapshot>, width: f32, height: f32) -> El {
     let id = shot.id;
     let index = line.shots.iter().position(|other| other.id == id).unwrap_or(0);
     let kind = match shot.kind {
-        super::Kind::Screen => "screen",
-        super::Kind::Window => "window",
-        super::Kind::Region => "region",
+        Kind::Screen => "screen",
+        Kind::Window => "window",
+        Kind::Region => "region",
     };
     let name = format!(
         "Snapshot {} of {}, {kind}, {}, {} by {} pixels",
@@ -181,36 +233,21 @@ fn paper<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, shot: &Arc<Sna
         shot.width,
         shot.height,
     );
-    let mut picture = el()
-        .size(width - 6.0, height - 6.0)
-        .radius(4.0)
-        .clip_rounded(4.0)
-        .fill(color(theme::MATTE));
+    let mut picture =
+        el().size(width - 6.0, height - 6.0).radius(4.0).clip_rounded(4.0).fill(color(theme::MATTE));
     if let Some(print) = line.prints.get(&id) {
         picture = picture.child(el().w_full().h_full().pixels_fit(&print.picture, SurfaceFit::Fit));
     }
     let paper = el()
-        .key(print_key(id))
+        .key("picture")
         .size(width, height)
         .padding(3.0)
         .radius(7.0)
         .fill(color(theme::WHITE))
+        .cursor(Cursor::Pointer)
         .role("button")
         .label(name)
-        // One tab stop among the prints: the arrows move it.
-        .focusable(line.selected == id)
-        .press_on_return()
-        .focus_ring(2.0, 6.0, color(theme::WHITE))
-        .on_focus_change(move |state: &mut S, focused, tx: &mut Tx| {
-            let line: &mut Clothesline = state.borrow_mut();
-            // A click focuses it too, but then the pointer says whether it is in use.
-            line.focus(id, 0, focused && tx.focus_visible());
-            if focused {
-                line.selected = id;
-            }
-        })
-        .on_press(move |state: &mut S, tx: &mut Tx| state.borrow_mut().open_viewer(id, tx))
-        .drag_out(move |state: &S| state.borrow().drag_item(id))
+        .drag_out(move |state: &S| state.line().drag_item(id))
         .drag_threshold(4.0)
         .child(picture);
     art::lifted(paper, theme::PRINT_SHADOW)
@@ -223,23 +260,25 @@ fn caption(shot: &Snapshot) -> El {
         .h(32.0)
         .gap(6.0)
         .center()
-        .child(icon(art::kind_icon(shot.kind), 15.0).color(color(theme::MUTED)))
-        .child(text(shot.time.clone()).font(theme::SMALL).color(color(theme::MUTED)))
+        .child(style::glyph(art::kind_icon(shot.kind), 16.0, style::SECONDARY))
+        .child(text(shot.time.clone()).font(theme::SMALL).color(paint(style::SECONDARY)))
 }
 
 /// The buttons that take the place of the caption.
-fn quick<S: BorrowMut<Clothesline> + 'static>(line: &Clothesline, id: u64) -> El {
+fn quick<S: Embeds>(line: &Clothesline, id: u64) -> El {
     let action = |action: Action| {
-        let (part, key) = match action {
-            Action::Copy => (1, "copy"),
-            Action::Save => (2, "save"),
+        let key = match action {
+            Action::Copy => "copy",
+            Action::Save => "save",
         };
         let (symbol, name) = line.face(id, action);
-        art::button(&format!("{key}-{id}"), name, symbol, Look::Raised, true)
-            .on_focus_change(move |state: &mut S, focused, tx: &mut Tx| {
-                state.borrow_mut().focus(id, part, focused && tx.focus_visible());
+        button(&format!("{key}-{id}"), name, symbol)
+            .w(34.0)
+            .fill(color(theme::MATTE))
+            .on_press(move |state: &mut S, tx: &mut Tx| {
+                state.line_mut().run::<S>(action, id, tx);
+                state.moved(tx);
             })
-            .on_press(move |state: &mut S, tx: &mut Tx| state.borrow_mut().run::<S>(action, id, tx))
     };
     row().key("quick").h(32.0).gap(3.0).center().child(action(Action::Copy)).child(action(Action::Save))
 }
