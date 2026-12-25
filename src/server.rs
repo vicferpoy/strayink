@@ -234,7 +234,11 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
                     // Only the computer says what is shared.
                     Ok(Incoming::Draw(Command::Share { .. } | Command::Screen { .. })) => true,
                     Ok(Incoming::Draw(command)) => {
-                        tablet.apply(command);
+                        if command.is_valid() {
+                            tablet.apply(command);
+                        } else {
+                            eprintln!("ignored a command with impossible measures");
+                        }
                         true
                     }
                     Ok(Incoming::Request(request)) => answer(&mut socket, request).await,

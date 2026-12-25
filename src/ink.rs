@@ -121,6 +121,21 @@ pub enum Command {
     Screen { screen: Option<[f32; 2]> },
 }
 
+impl Command {
+    /// Whether its measures are ones the page sends. Others could take forever to paint.
+    pub fn is_valid(&self) -> bool {
+        let unit = |value: &f32| (0.0..=1.0).contains(value);
+        match self {
+            Command::Begin { color, width, opacity, .. } => {
+                *color <= 0xffffff && (1.0..=64.0).contains(width) && unit(opacity)
+            }
+            Command::Points { points } => points.iter().flatten().all(unit),
+            Command::Hover { at } => at.iter().flatten().all(unit),
+            _ => true,
+        }
+    }
+}
+
 pub struct Ink {
     /// Size in points of what is shared, if something is.
     screen: Option<[f32; 2]>,
