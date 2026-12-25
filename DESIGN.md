@@ -74,14 +74,14 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - On first connection retire the window and leave the folded bar. Reopening keeps the picture and replaces setup with Ink on computer and Outline on screen.
 - The hidden ink switch moves left and its label becomes warm. The QR view instead needs the struck-out monitor and “Ink hidden on this computer”.
 - Group Clear ink and Add device on two equal 40 high buttons. Stop sharing owns the full row below.
-- Closing a window leaves the app running. Only Quit Strayink ends the session and empties snapshots. Until the bar is built, closing the window quits.
+- Closing a window leaves the app running. Only Quit Strayink ends the session and empties snapshots. Without an icon by the clock to bring it back, closing the window quits.
 - A change of screen takes the focus along: to Change on a shared source, to the selected tab in the chooser. Never leave it to fall on Close.
 - A source without a picture shows the icon of its kind in its place.
 
 ## The bar
 
 - Attach to the top center of the shared screen’s usable bounds. Stay clear of system menus and notches.
-- Folded, about 105 × 38. Mark opens Strayink, the monitor toggles computer ink, chevron expands.
+- Folded, about 108 × 38. Mark opens Strayink, the monitor toggles computer ink, chevron expands.
 - The monitor holds a short stroke, struck out when ink is hidden. If the last device leaves, replace the monitor with the broken rim and let it reopen pairing.
 - Expanded, 56 high. On each side reserve clamp(12, screen width / 32, 64). Keep the mark, monitor and chevron mounted through the fold.
 - Left group moves the bar and changes source. Center has matching Ink and Outline switches, Clear ink and snapshot count. Right has Stop sharing, a horizontal minimize stroke and Fold. Below 1071 wide drop the Stop label.
@@ -101,14 +101,15 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - Oldest left, newest right. Open at the newest. Continuous bounded travel, no pages or wrap. Show a bottom scrollbar on overflow. Home and End jump, arrows move one.
 - Fine hover or keyboard focus straightens and enlarges to 107.5% in 150, exposing Copy and Save as…. Tap opens a fit viewer. Keep Delete there.
 - Confirm Clear all inline. Undo restores one deletion or the cleared set. Preserve the reader’s place when a snapshot arrives away from the end.
-- Escape returns from viewer, cancels confirmation, retracts line, then folds bar. Outside press retracts. Leaving with the pointer alone does nothing.
+- Escape returns from viewer, cancels confirmation, then retracts the line. Outside press retracts. Leaving with the pointer alone does nothing.
+- Shift+Delete asks to clear all, and again clears. Enter and Escape cancel, as the highlighted Cancel says. Undo lasts until the line closes.
 
 ### Mechanics
 
 Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after speed adjustment. Carry the remainder across frames.
 
 1. Step h = 1/120. For a spring (k,c), v += h(k(target − x) − cv), then x += hv. Retarget without resetting either state.
-2. Open fraction p uses (550,43) toward 1 or, when folding, current drawer depth divided by open depth. Clamp presentation to [0,1]. Interpolate width from 105, height from 38, and retained control centers. Rotate chevron by πp. Fade secondary controls over the final 28% of progress, 8% when open width <945.
+2. Open fraction p uses (550,43) toward 1 or, when folding, current drawer depth divided by open depth. Clamp presentation to [0,1]. Interpolate width from 108, height from 38, and retained control centers. Rotate chevron by πp. Fade secondary controls over the final 28% of progress, 8% when open width <945.
 3. Drawer depth uses (390,32) to open and (530,43) to close. End anchors use (490,28), moving from −60 to 0 relative to y = 61 in the drawer.
 4. Sample 17 equally spaced heights y[0…16] from x = 21 to width − 21. Start all at −60 with zero velocity. Set both ends to current anchor height. Index each peg by fractional horizontal position × 16, clamped.
 5. Every interior knot gets load 1850. Each visible photo adds 6200m split linearly between its adjacent knots. Mass m = displayed width × height / 20000. Hover takes 40% of its load.
