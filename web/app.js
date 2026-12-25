@@ -598,10 +598,11 @@ function snap() {
 canvas.addEventListener("pointerdown", (event) => {
   if (!isPen(event) || !socket) return;
   dropTouches();
+  // Read before the toolbar changes anything, or reading would wait for the styles to be worked out.
+  const sample = isOnScreen(event) ? toSample(event) : null;
   toolbar.contact();
   // A second pen is ignored.
-  if (pen || !isOnScreen(event)) return;
-  const sample = toSample(event);
+  if (pen || !sample) return;
   if (sampler) {
     sampler(colorAt(sample));
     sampler = null;

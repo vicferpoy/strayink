@@ -81,6 +81,8 @@ const RECENTS = 6;
 const NOTICE_MS = 2500;
 const HIDDEN_MS = 1800;
 const HINT_MS = 480;
+/** A panel that began to leave this long ago may still be on the screen. */
+const LEAVING_MS = 250;
 const SETTINGS = "inkpane.toolbar";
 const SAMPLE_HINT = "Tap screen to sample";
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
@@ -269,10 +271,19 @@ export function createToolbar(actions) {
 
   // ---- Notices and hints ---------------------------------------------------
 
+  /** Whether a pen is on the screen. What comes up meanwhile waits, unseen, until it lifts. */
+  let penDown = false;
+  /** When the last panel began to leave. */
+  let panelLeft = -Infinity;
+  const holdBack = () => {
+    if (penDown) document.body.classList.add("contact");
+  };
+
   /** Shows `text` for `ms`, or until something else takes its place if `ms` is zero. */
   function notify(text, ms = NOTICE_MS) {
     const notice = byId("notice");
     clearTimeout(noticeTimer);
+    if (text) holdBack();
     // An empty notice has no box, so nothing lies over the canvas.
     notice.replaceChildren(...(text ? [Object.assign(document.createElement("span"), { textContent: text })] : []));
     if (text && ms) noticeTimer = setTimeout(notify, ms, "");
@@ -296,6 +307,7 @@ export function createToolbar(actions) {
     // Not for what is gone by now, nor over the panel a button has just opened.
     if (!hinted.checkVisibility({ visibilityProperty: true })
       || byId(hinted.getAttribute("popovertarget"))?.matches(":popover-open")) return;
+    holdBack();
     tip.textContent = hinted.dataset.tip;
     tip.showPopover();
     const box = hinted.getBoundingClientRect();
@@ -522,9 +534,11 @@ export function createToolbar(actions) {
       hideTip();
       // A panel that closes under a drag cancels it.
       if (newState !== "open") {
+        panelLeft = performance.now();
         cancelDrag();
         return;
       }
+      holdBack();
       place(panel, opener);
       if (panel.id === "color-panel") byId("hex").value = hex(color);
     });
@@ -804,7 +818,9 @@ export function createToolbar(actions) {
   // What `contact` took away may come back once the pen lifts.
   for (const type of ["pointerup", "pointercancel"]) {
     addEventListener(type, (event) => {
-      if (event.pointerType !== "touch") document.body.classList.remove("contact");
+      if (event.pointerType === "touch") return;
+      penDown = false;
+      document.body.classList.remove("contact");
     }, true);
   }
 
@@ -854,7 +870,11 @@ export function createToolbar(actions) {
      * on its way out, and stays gone until the pen lifts.
      */
     contact() {
-      document.body.classList.add("contact");
+      penDown = true;
+      // With nothing over the canvas, nothing is touched: any change would delay the stroke's start.
+      // A hint is already gone, as any press takes it.
+      if (!openPanel() && !byId("notice").firstChild && performance.now() - panelLeft > LEAVING_MS) return;
+      holdBack();
       dismiss();
     },
     /** Remembers a color something was drawn with. */
