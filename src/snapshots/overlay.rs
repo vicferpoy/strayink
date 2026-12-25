@@ -84,7 +84,9 @@ impl LineOverlay {
         };
         let mut spec = OverlaySpec::new("Inkpane snapshots", (1280.0, 720.0), Shown::view)
             .options(options)
-            .on_key(|shown: &mut Shown, event: &KeyEvent, tx: &mut Tx| shown.line.key::<Shown>(event, tx));
+            .on_key(|shown: &mut Shown, event: &KeyEvent, tx: &mut Tx| {
+                !shown.leaving && shown.line.key::<Shown>(event, tx)
+            });
         // Steps the row along the cord, frame by frame, while it moves.
         spec.poll = Some(|shown: &mut Shown, now, tx: &mut Tx| shown.line.tick(now, tx));
 
@@ -109,7 +111,7 @@ impl LineOverlay {
         let this = self.clone();
         self.runtime.spawn(async move {
             while changes.changed().await.is_ok() {
-                this.update(|shown, _| shown.line.changed());
+                this.update(|shown, tx| shown.line.changed(tx));
             }
         });
     }
@@ -122,17 +124,17 @@ impl LineOverlay {
     /// Brings the line down or sends it back up.
     pub fn set_open(&self, open: bool) {
         let this = self.clone();
-        self.update(move |shown, _| match open {
+        self.update(move |shown, tx| match open {
             true => this.open(shown),
-            false => this.close(shown),
+            false => this.close(shown, tx),
         });
     }
 
     /// Opens the line if it is away, and sends it away if it is not.
     pub fn toggle(&self) {
         let this = self.clone();
-        self.update(move |shown, _| match shown.open && !shown.leaving {
-            true => this.close(shown),
+        self.update(move |shown, tx| match shown.open && !shown.leaving {
+            true => this.close(shown, tx),
             false => this.open(shown),
         });
     }
@@ -152,14 +154,16 @@ impl LineOverlay {
         overlay.request_keys();
     }
 
-    fn close(&self, shown: &mut Shown) {
+    fn close(&self, shown: &mut Shown, tx: &mut Tx) {
         let Some(overlay) = self.overlay.get() else { return };
         if !shown.open || shown.leaving {
             return;
         }
-        // Clicks and keys go elsewhere while it leaves.
+        // Clicks go elsewhere while it leaves, and keys do nothing: `release_keys` alone leaves them
+        // coming on Windows and macOS.
         overlay.set_input(OverlayInput::None);
         overlay.release_keys();
+        tx.blur();
         shown.leaving = true;
         shown.closes += 1;
         let (this, number) = (self.clone(), shown.closes);
@@ -198,6 +202,7 @@ impl Shown {
         // The line stays under the viewer, so that it is there as the viewer leaves.
         el().w_full()
             .h_full()
+            .on_window_focus(|shown: &mut Shown, focused, tx: &mut Tx| shown.line.activate(focused, tx))
             .children(self.open.then(|| self.drop_in(width, reduced, cx)))
             .children(self.open.then(|| self.line.viewer::<Shown>([width, height])).flatten())
     }
