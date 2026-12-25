@@ -507,8 +507,9 @@ export function createToolbar(actions) {
     button.style.setProperty("--swatch", hex(value));
     button.ariaLabel = NAMES[value] ? `${NAMES[value]}, ${hex(value)}` : hex(value);
     button.addEventListener("click", () => {
-      selectColor(value);
+      // Closing first cancels a drag still going on, which would otherwise undo the choice.
       closePanel();
+      selectColor(value);
     });
     return button;
   }
@@ -700,12 +701,13 @@ export function createToolbar(actions) {
   }
 
   /**
-   * Picks with `at` while a contact is down on `element`. Any other contact is ignored until it
-   * lifts.
+   * Picks with `at` while a contact is down on `element`. A touch that comes meanwhile is ignored,
+   * and a pen or the mouse cancels what is held and takes over, as that may be a resting palm.
    */
   function draggable(element, at) {
     element.addEventListener("pointerdown", (event) => {
-      if (held || event.button !== 0) return;
+      if (event.button !== 0 || (held && event.pointerType === "touch")) return;
+      cancelDrag();
       event.preventDefault();
       element.setPointerCapture(event.pointerId);
       // A drag alone doesn't take the focus, and the hex field would keep showing the old color.
@@ -756,7 +758,6 @@ export function createToolbar(actions) {
     if (event.key === "Enter" || event.key === " ") {
       // Or the same key press would reach the button that gets the focus back.
       event.preventDefault();
-      selectColor(TONES[cell]);
       closePanel();
       return;
     }
@@ -764,7 +765,9 @@ export function createToolbar(actions) {
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -15, ArrowDown: 15, Home: -column, End: 14 - column }[event.key];
     if (step === undefined) return;
     event.preventDefault();
-    cell = Math.min(Math.max(cell + step, 0), TONES.length - 1);
+    // Past an edge the cursor stays where it is.
+    if (TONES[cell + step] === undefined) return;
+    cell += step;
     selectColor(TONES[cell]);
   });
 
