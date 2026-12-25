@@ -1,20 +1,17 @@
 //! Streams the primary display to the tablets and copies annotated screenshots.
 
 use std::error::Error;
+use std::io::Cursor;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 use axum::body::Bytes;
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
-use rune::OverlayHandle;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
-use xcap::image::RgbaImage;
+use xcap::image::{ImageFormat, ImageReader, RgbaImage, imageops};
 use xcap::{Monitor, VideoRecorderOptions};
-
-use crate::ink::Layers;
 
 const MAX_FPS: u32 = 15;
 const JPEG_QUALITY: u8 = 80;
@@ -23,8 +20,6 @@ const JPEG_BLOCK: usize = 8;
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 /// How often recording checks that a tablet is still there while the screen is still.
 const IDLE_CHECK: Duration = Duration::from_millis(500);
-/// How long the desktop takes to recompose after the overlay's visibility to captures changes.
-const RECOMPOSE_DELAY: Duration = Duration::from_millis(120);
 
 /// Whether the overlay must hide from every capture so the ink isn't streamed back to the tablet
 /// that drew it. macOS leaves this app's windows out of the recording instead.
@@ -73,6 +68,27 @@ impl Picture {
         Some(message.into())
     }
 
+    /// This picture with the drawing on top: a PNG of the same size, transparent where there is no
+    /// ink.
+    pub fn with_drawing(&self, png: &[u8]) -> Result<RgbaImage> {
+        let reader = || ImageReader::with_format(Cursor::new(png), ImageFormat::Png);
+        // Checked before decoding: the screen may have changed size since the tablet painted it.
+        let (width, height) = reader().into_dimensions()?;
+        if (width as usize, height as usize) != (self.width, self.height) {
+            let size = format!("{}x{}", self.width, self.height);
+            return Err(format!("the drawing is {width}x{height} and the screen {size}").into());
+        }
+        let drawing = reader().decode()?.into_rgba8();
+        let mut image = RgbaImage::from_raw(width, height, self.pixels.clone())
+            .expect("the pixels match the size");
+        // A screen is opaque, but recorders don't promise to say so, and blending rounds down.
+        let opaque = |image: &mut RgbaImage| image.pixels_mut().for_each(|pixel| pixel[3] = u8::MAX);
+        opaque(&mut image);
+        imageops::overlay(&mut image, &drawing, 0, 0);
+        opaque(&mut image);
+        Ok(image)
+    }
+
     /// The smallest area with every pixel that changed, grown to whole JPEG blocks so that its
     /// edges don't show.
     fn changed_area(&self, previous: Option<&Picture>) -> Option<Area> {
@@ -112,25 +128,16 @@ type Publisher = watch::Sender<Option<Arc<Picture>>>;
 #[derive(Clone)]
 pub struct Screen {
     pictures: watch::Receiver<Option<Arc<Picture>>>,
-    overlay: OverlayHandle<Layers>,
-    /// Set while a screenshot makes the overlay visible to captures.
-    paused: Arc<AtomicBool>,
 }
 
 impl Screen {
     /// Records on its own thread while `tablets` is above zero.
-    pub fn spawn(
-        runtime: Handle,
-        tablets: watch::Receiver<usize>,
-        overlay: OverlayHandle<Layers>,
-    ) -> Self {
+    pub fn spawn(runtime: Handle, tablets: watch::Receiver<usize>) -> Self {
         let (publisher, pictures) = watch::channel(None);
-        let paused = Arc::new(AtomicBool::new(false));
-        let screen = Self { pictures, overlay, paused: paused.clone() };
         std::thread::spawn(move || {
             let mut waiting = tablets.clone();
             while runtime.block_on(waiting.wait_for(|count| *count > 0)).is_ok() {
-                if let Err(error) = record(&publisher, &tablets, &paused) {
+                if let Err(error) = record(&publisher, &tablets) {
                     eprintln!("screen recording stopped, retrying: {error}");
                     std::thread::sleep(RETRY_DELAY);
                 }
@@ -138,13 +145,13 @@ impl Screen {
                 publisher.send_replace(None);
             }
         });
-        screen
+        Self { pictures }
     }
 
     /// A screen that shows `pictures` instead of recording.
     #[cfg(test)]
     pub fn showing(pictures: watch::Receiver<Option<Arc<Picture>>>) -> Self {
-        Self { pictures, overlay: OverlayHandle::disconnected(), paused: Arc::default() }
+        Self { pictures }
     }
 
     /// The latest picture of the screen.
@@ -152,35 +159,19 @@ impl Screen {
         self.pictures.clone()
     }
 
-    /// Puts a screenshot with the drawing on the computer's clipboard.
-    pub fn copy(&self) -> Result<()> {
-        let capture = || primary_monitor().and_then(|monitor| Ok(monitor.capture_image()?));
-        let image = if HIDE_OVERLAY { self.with_visible_overlay(capture) } else { capture() }?;
-        let (width, height) = (image.width() as usize, image.height() as usize);
+    /// Puts a screenshot on the computer's clipboard: the latest picture with `drawing`, a PNG
+    /// painted by a tablet, on top.
+    pub fn copy(&self, drawing: &[u8]) -> Result<()> {
+        let picture = self.pictures.borrow().clone().ok_or("there is no picture of the screen yet")?;
+        let image = picture.with_drawing(drawing)?;
+        let (width, height) = (picture.width, picture.height);
         let image = arboard::ImageData { width, height, bytes: image.into_raw().into() };
         Ok(arboard::Clipboard::new()?.set_image(image)?)
-    }
-
-    fn with_visible_overlay<T>(&self, capture: impl FnOnce() -> T) -> T {
-        let set_visible = |visible: bool| {
-            self.overlay.set_exclude_from_capture(!visible);
-            std::thread::sleep(RECOMPOSE_DELAY);
-        };
-        self.paused.store(true, Ordering::Release);
-        set_visible(true);
-        let captured = capture();
-        set_visible(false);
-        self.paused.store(false, Ordering::Release);
-        captured
     }
 }
 
 /// Publishes the screen every time it changes, until the last tablet leaves.
-fn record(
-    publisher: &Publisher,
-    tablets: &watch::Receiver<usize>,
-    paused: &AtomicBool,
-) -> Result<()> {
+fn record(publisher: &Publisher, tablets: &watch::Receiver<usize>) -> Result<()> {
     let monitor = primary_monitor()?;
     let publish = |picture: Picture| {
         publisher.send_replace(Some(Arc::new(picture)));
@@ -194,26 +185,15 @@ fn record(
     options.captures_cursor = false;
     let (recorder, frames) = monitor.video_recorder_with_options(options)?;
     recorder.start()?;
-    let mut missed_changes = false;
     while *tablets.borrow() > 0 {
-        let received = frames.recv_timeout(IDLE_CHECK);
-        if paused.load(Ordering::Acquire) {
-            missed_changes = true;
-        } else if missed_changes {
-            // A frame still queued from the pause may show the ink.
-            while frames.try_recv().is_ok() {}
-            publish(monitor.capture_image()?.into());
-            missed_changes = false;
-        } else {
-            match received {
-                Ok(frame) => publish(Picture {
-                    width: frame.width as usize,
-                    height: frame.height as usize,
-                    pixels: frame.raw,
-                }),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Err("the recorder closed".into()),
-            }
+        match frames.recv_timeout(IDLE_CHECK) {
+            Ok(frame) => publish(Picture {
+                width: frame.width as usize,
+                height: frame.height as usize,
+                pixels: frame.raw,
+            }),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Err("the recorder closed".into()),
         }
     }
     recorder.stop()?;

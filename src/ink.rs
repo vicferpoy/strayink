@@ -44,6 +44,8 @@ pub enum Command {
     Undo,
     Clear,
     Hover { at: Option<[f32; 2]> },
+    /// Whether the computer shows the drawing. Tablets always do.
+    Visibility { visible: bool },
 }
 
 /// Layers the overlay window paints. Setting one repaints it from any thread.
@@ -60,12 +62,14 @@ pub struct Ink {
     screen: [f32; 2],
     strokes: Vec<Stroke>,
     current: Option<Stroke>,
+    /// While unset the overlay paints nothing, so nobody at the computer notices the drawing.
+    visible: bool,
     layers: Layers,
 }
 
 impl Ink {
     pub fn new(screen: [f32; 2], layers: Layers) -> Self {
-        Self { screen, strokes: Vec::new(), current: None, layers }
+        Self { screen, strokes: Vec::new(), current: None, visible: true, layers }
     }
 
     pub fn screen(&self) -> [f32; 2] {
@@ -74,6 +78,10 @@ impl Ink {
 
     pub fn strokes(&self) -> &[Stroke] {
         &self.strokes
+    }
+
+    pub fn visible(&self) -> bool {
+        self.visible
     }
 
     pub fn apply(&mut self, command: Command) {
@@ -103,13 +111,20 @@ impl Ink {
                 self.paint_all();
             }
             Command::Hover { at } => {
-                let shape = at.map_or_else(Shape::new, |[x, y]| {
+                let shape = at.filter(|_| self.visible).map_or_else(Shape::new, |[x, y]| {
                     let point = self.to_points([x, y, 0.0]);
                     Shape::new()
                         .segment(point, point, CURSOR_SIZE, LineCap::Round, Color::srgb(0xffffff))
                         .segment(point, point, CURSOR_SIZE - 3.0, LineCap::Round, Color::srgb(0xe5484d))
                 });
                 self.layers.cursor.set(shape);
+            }
+            Command::Visibility { visible } => {
+                self.visible = visible;
+                if !visible {
+                    self.layers.cursor.set(Shape::new());
+                }
+                self.paint_all();
             }
         }
     }
@@ -124,14 +139,15 @@ impl Ink {
     }
 
     fn paint_all(&self) {
+        let strokes = if self.visible { self.strokes.as_slice() } else { &[] };
         self.layers.finished.update(|shape| {
-            self.strokes.iter().fold(shape, |shape, stroke| self.trace(shape, stroke))
+            strokes.iter().fold(shape, |shape, stroke| self.trace(shape, stroke))
         });
         self.paint_current();
     }
 
     fn paint_current(&self) {
-        self.layers.current.update(|shape| match &self.current {
+        self.layers.current.update(|shape| match self.current.as_ref().filter(|_| self.visible) {
             Some(stroke) => self.trace(shape, stroke),
             None => shape,
         });

@@ -67,10 +67,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             ..Default::default()
         };
         let spec = OverlaySpec::new("Inkpane overlay", (size[0], size[1]), overlay_view).options(options);
-        let overlay = app.overlay(spec, layers);
-        overlay.show();
+        app.overlay(spec, layers).show();
 
-        let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), overlay);
+        let screen = Screen::spawn(runtime.clone(), tablets.subscribe());
         runtime.spawn(server::serve(listener, Session { token, canvas, screen, tablets }));
         [WindowSpec::from_app("control", app)]
     });

@@ -160,6 +160,12 @@ fn shared_drawing() {
     author.send(points.clone());
     assert_eq!(viewer.receive(), points);
     assert_eq!(computer.join().1, json!([]));
+
+    // Hiding the drawing on the computer is shared too, with tablets that join later as well.
+    let hide = json!({ "type": "visibility", "visible": false });
+    author.send(hide.clone());
+    assert_eq!(next_change(&mut viewer), hide);
+    assert_eq!(computer.connect("ink", TOKEN).receive()["visible"], false);
 }
 
 #[test]

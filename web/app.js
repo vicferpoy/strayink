@@ -10,6 +10,8 @@ const CONNECTION_TIMEOUT_MS = 5000;
 const RETRY_MS = 1000;
 const NOTICE_MS = 3000;
 const INVALID_TOKEN = 4401;
+/** First byte of a binary message on /ink, as in src/server.rs. */
+const COPY = 0;
 
 const byId = (id) => document.getElementById(id);
 const stage = document.querySelector("main");
@@ -29,14 +31,16 @@ const composed = new OffscreenCanvas(1, 1).getContext("2d", { alpha: false });
 let screen = [16, 9];
 let strokes = [];
 let current = null;
+/** Whether the computer shows the drawing too. */
+let shownOnComputer = true;
 let previewRequest = 0;
 
-const toPixels = ([x, y]) => [x * canvas.width, y * canvas.height];
-
-/** Draws a stroke, or only what the samples from `start` on add to a pen stroke. */
+/** Draws a stroke, or only what the samples from `start` on add to a pen stroke, at any size. */
 function trace(context, { tool, color, points }, start = 0) {
   if (!points.length) return;
-  const scale = canvas.width / screen[0];
+  const { width, height } = context.canvas;
+  const scale = width / screen[0];
+  const toPixels = ([x, y]) => [x * width, y * height];
   const [fromX, fromY] = toPixels(points[0]);
   const [toX, toY] = toPixels(points.at(-1));
   context.strokeStyle = `#${color.toString(16).padStart(6, "0")}`;
@@ -124,6 +128,13 @@ function apply(command) {
       current = null;
       redraw();
       break;
+    case "visibility":
+      shownOnComputer = command.visible;
+      byId("hide").ariaPressed = String(!shownOnComputer);
+      byId("hidden-state").hidden = shownOnComputer;
+      // A notice would cover the label and may say the opposite of it.
+      if (!shownOnComputer) notify("");
+      break;
   }
   for (const id of ["undo", "clear"]) byId(id).ariaDisabled = String(!strokes.length && !current);
 }
@@ -158,6 +169,15 @@ function finishCurrent() {
 function issue(command) {
   apply(command);
   send(command);
+}
+
+/** Sends the computer the drawing as a picture of the screen's size, to put on top of the screen. */
+async function sendDrawing(action) {
+  const { width, height } = background.canvas;
+  const drawing = new OffscreenCanvas(width, height).getContext("2d");
+  for (const stroke of current ? [...strokes, current] : strokes) trace(drawing, stroke);
+  const png = await drawing.canvas.convertToBlob();
+  socket?.send(new Blob([Uint8Array.of(action), png]));
 }
 
 // ---- Pen input -------------------------------------------------------------
@@ -235,7 +255,11 @@ for (const type of ["undo", "clear"]) {
     if (currentTarget.ariaDisabled !== "true") issue({ type });
   });
 }
-byId("copy").addEventListener("click", () => send({ type: "copy" }));
+byId("copy").addEventListener("click", () => sendDrawing(COPY));
+byId("hide").addEventListener("click", () => {
+  issue({ type: "visibility", visible: !shownOnComputer });
+  if (shownOnComputer) notify("Shown on computer");
+});
 
 byId("fullscreen").hidden = !document.fullscreenEnabled;
 byId("fullscreen").addEventListener("click", () => {
@@ -333,6 +357,7 @@ function connect() {
         ({ screen, strokes } = message);
         current = null;
         apply({ type: "end" });
+        apply({ type: "visibility", visible: message.visible });
         fit();
         setState("ready");
         open("screen", showChange);

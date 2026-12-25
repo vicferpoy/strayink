@@ -7,7 +7,9 @@ computer's screen live to draw on.
 - Pen with pressure, arrows, rectangles and ellipses. Fingers never draw, so the palm can rest.
 - The drawing lives on the computer. Every tablet shows the same one, and undoing or clearing it
   anywhere does so everywhere.
-- The copy button puts a screenshot with the drawing on the computer's clipboard.
+- The eye button hides the drawing on the computer, so a person there notices nothing. Tablets keep
+  showing it, and can go on drawing.
+- The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
 
 Early prototype: it covers the primary display only, and it has only been run on Windows.
 
@@ -37,7 +39,8 @@ Open the `USB` address the program prints.
 
 The overlay hides from screen captures so the drawing isn't streamed back to the tablet that made
 it. Other capture tools (Snipping Tool, OBS, video calls) don't see the drawing either; use the copy
-button for screenshots.
+button for screenshots. It adds the tablet's drawing to the picture of the screen the computer
+already has, so nothing changes on the computer's screen.
 
 ## Security
 
