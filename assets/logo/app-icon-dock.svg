@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<defs><linearGradient id="slate" x1="0" x2="0.5" y1="0" y2="1"><stop stop-color="#30343a"/><stop offset="1" stop-color="#141619"/></linearGradient></defs>
+<g transform="translate(100 100) scale(.8046875)">
+<rect width="1024" height="1024" rx="230" fill="url(#slate)"/>
+<g transform="translate(104 104) scale(8.5)">
+  <path d="M14 34V26C14 18 18 14 26 14H51 M82 62V70C82 78 78 82 70 82H45" fill="none" stroke="#f3f5f7" stroke-width="10" stroke-linecap="round"/>
+  <path d="M4.4 60.94C15.53 43.06 46.1 24.04 61.94 24.04C72.36 24.04 74.77 32.28 65.84 42.12C60.16 48.4 51.49 53.54 45 59.5C64 53 82 40 93 28.5C88 46.03 57.07 70.98 38.95 70.98C27.94 70.98 26.59 61.76 33.92 52.71C38.45 47.11 46.46 41.37 52 36C37.99 41.99 21.25 55.17 12.71 66.83C11.81 68.05 10.91 69.4 8.59 69.4C5.45 69.4 3.33 66.94 3.33 64.12C3.33 62.76 3.81 61.89 4.4 60.94Z" fill="#e5484d"/>
+</g>
+</g>
+</svg>
