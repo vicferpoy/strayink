@@ -191,3 +191,23 @@ fn live_screen() {
     computer.show(RgbaImage::new(60, 100));
     assert_eq!(tablet.receive_change(), [60, 100, 0, 0]);
 }
+
+#[test]
+fn shared_drawing_follows_what_is_shared() {
+    let computer = Computer::start();
+    let (mut author, _) = computer.join();
+    let (mut viewer, _) = computer.join();
+
+    // Only the computer says what is shared: a tablet can't.
+    author.send(json!({ "type": "screen", "screen": [1.0, 1.0] }));
+    author.send(json!({ "type": "undo" }));
+    assert_eq!(viewer.receive(), json!({ "type": "undo" }));
+
+    // Resizing what is shared keeps the drawing, and choosing something else clears it.
+    computer.canvas.resize([200.0, 100.0]);
+    assert_eq!(viewer.receive(), json!({ "type": "screen", "screen": [200.0, 100.0] }));
+    computer.canvas.share([300.0, 100.0]);
+    assert_eq!(viewer.receive(), json!({ "type": "clear" }));
+    assert_eq!(viewer.receive(), json!({ "type": "screen", "screen": [300.0, 100.0] }));
+    assert_eq!(computer.connect("ink", TOKEN).receive()["screen"], json!([300.0, 100.0]));
+}

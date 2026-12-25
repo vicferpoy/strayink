@@ -46,6 +46,8 @@ pub enum Command {
     Hover { at: Option<[f32; 2]> },
     /// Whether the computer shows the drawing. Tablets always do.
     Visibility { visible: bool },
+    /// What is shared now has this size in points. Only the computer sends it.
+    Screen { screen: [f32; 2] },
 }
 
 /// Layers the overlay window paints. Setting one repaints it from any thread.
@@ -58,7 +60,7 @@ pub struct Layers {
 }
 
 pub struct Ink {
-    /// Screen size in points.
+    /// Size in points of what is shared.
     screen: [f32; 2],
     strokes: Vec<Stroke>,
     current: Option<Stroke>,
@@ -124,6 +126,11 @@ impl Ink {
                 if !visible {
                     self.layers.cursor.set(Shape::new());
                 }
+                self.paint_all();
+            }
+            Command::Screen { screen } => {
+                self.screen = screen;
+                self.layers.cursor.set(Shape::new());
                 self.paint_all();
             }
         }

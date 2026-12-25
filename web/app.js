@@ -271,6 +271,10 @@ function apply(command) {
       // A notice would cover the label and may say the opposite of it.
       if (!shownOnComputer) notify("");
       break;
+    case "screen":
+      screen = command.screen;
+      fit();
+      break;
   }
   for (const id of ["undo", "clear"]) byId(id).ariaDisabled = String(!strokes.length && !current);
 }
