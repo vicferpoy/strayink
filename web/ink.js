@@ -415,6 +415,26 @@ function fillFaded(context, areas, alpha, box) {
 }
 
 /**
+ * The box, in points, that can look different since a brush stroke had only `count` samples: its
+ * new samples and the end it had.
+ */
+export function changed({ tool, width, points }, count, screen) {
+  const path = toPoints(points, screen);
+  let from = Math.max(count - 1, 0);
+  // A resting pen repeats its position, and a new pressure there redraws the segment that led to it.
+  while (from > 0 && path[from][0] === path[count - 1][0] && path[from][1] === path[count - 1][1]) from--;
+  if (tool === "brush") {
+    // Its end was a tip: up to 0.32 of a short stroke, which changes all of it, or 2 widths.
+    let length = 0;
+    for (let index = 1; index < count; index++) length += distance(path[index - 1], path[index]);
+    if (length < 6.25 * width) from = 0;
+    for (let tip = 0; from > 0 && tip < 2 * width; from--) tip += distance(path[from - 1], path[from]);
+  }
+  // The angle of a nib takes the samples around it. The widest layer is the glow of neon.
+  return boxAround(path.slice(Math.max(from - 2, 0)), 2.5 * width + 1);
+}
+
+/**
  * Paints a stroke, or only what the samples from `start` on add to an `appendable` one. `target` is
  * where the whole screen falls on the context, in pixels, and `screen` its size in points. Without
  * `screen`, a point is a pixel. With `box`, in points, what doesn't show in it may be left out.

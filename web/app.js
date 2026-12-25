@@ -1,4 +1,4 @@
-import { appendable, bounds, draws, hits, isBrush, paint, reaches } from "./ink.js";
+import { appendable, bounds, changed, draws, hits, isBrush, paint, reaches } from "./ink.js";
 
 const PING_INTERVAL_MS = 250;
 const PING_HISTORY = 20;
@@ -45,6 +45,8 @@ const finished = new OffscreenCanvas(1, 1).getContext("2d");
 const background = new OffscreenCanvas(1, 1).getContext("2d", { alpha: false });
 /** Where frames are put together. A desynchronized canvas would show them half painted. */
 const composed = new OffscreenCanvas(1, 1).getContext("2d", { alpha: false });
+/** The stroke being drawn, on a layer of its own, so that a frame copies it instead of tracing it. */
+const live = new OffscreenCanvas(1, 1).getContext("2d");
 
 let screen = [16, 9];
 /** The finished strokes, from bottom to top. */
@@ -70,6 +72,8 @@ let view = { scale: 1, x: 0.5, y: 0.5 };
 let area = { left: 0, top: 0, width: 1, height: 1 };
 /** The `area` the finished strokes were traced for. */
 let traced = area;
+/** What `live` holds: a stroke, how many of its samples, and the `area` they were traced for. */
+let sketched = { stroke: null, samples: 0, area };
 
 /** Where `paint` puts a stroke on the canvas. */
 const target = () => ({ ...area, screen });
@@ -142,9 +146,25 @@ function present(box = null) {
     composed.fillRect(...part);
     drawScreen();
     drawLayer(finished, traced);
-    if (current) onScreen(composed, () => paint(composed, current, target(), 0, box));
+    if (current) drawLayer(live, sketched.area);
   });
   visible.drawImage(composed.canvas, ...part, ...part);
+}
+
+/**
+ * Brings the layer of the stroke being drawn up to date, tracing only what its new samples can have
+ * changed. Returns the box of that, in points, or `null` for all of it.
+ */
+function sketch() {
+  const more = current && current === sketched.stroke && area === sketched.area && isBrush(current.tool);
+  const box = more ? changed(current, sketched.samples, screen) : null;
+  const part = pixels(box);
+  within(live, part, () => {
+    live.clearRect(...part);
+    if (current) onScreen(live, () => paint(live, current, target(), 0, box));
+  });
+  sketched = { stroke: current, samples: current?.points.length ?? 0, area };
+  return box;
 }
 
 /** Traces the finished strokes again and shows them, or only what of them is in `box`. */
@@ -161,13 +181,14 @@ function redraw(box = null) {
     });
   });
   traced = area;
+  if (!box) sketch();
   present(box);
 }
 
 function fit() {
   // Without a size there is nothing to draw, and the view would be lost to divisions by zero.
   if (!stage.clientWidth || !stage.clientHeight) return;
-  for (const surface of [canvas, finished.canvas, composed.canvas]) {
+  for (const surface of [canvas, finished.canvas, live.canvas, composed.canvas]) {
     surface.width = Math.round(stage.clientWidth * devicePixelRatio);
     surface.height = Math.round(stage.clientHeight * devicePixelRatio);
   }
@@ -263,6 +284,7 @@ function apply(command) {
       const { type, ...style } = command;
       current = { ...style, points: [] };
       if (current.tool === "number") current.number = nextNumber();
+      sketch();
       break;
     }
     case "points":
@@ -352,12 +374,14 @@ function extendCurrent(samples) {
   current.points.push(...samples);
   // A shape keeps the two corners it is dragged between.
   if (!isBrush(current.tool)) current.points = [current.points[0], current.points.at(-1)].slice(0, current.points.length);
-  if (appendable(current)) {
-    onScreen(visible, () => paint(visible, current, target(), start));
+  if (appendable(current) && current === sketched.stroke && area === sketched.area) {
+    // Straight to the visible canvas, without waiting for a frame.
+    for (const context of [visible, live]) onScreen(context, () => paint(context, current, target(), start));
+    sketched.samples = current.points.length;
   } else {
     previewRequest ||= requestAnimationFrame(() => {
       previewRequest = 0;
-      present();
+      if (current) present(sketch());
     });
   }
 }
