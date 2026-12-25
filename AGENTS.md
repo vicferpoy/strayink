@@ -153,6 +153,8 @@ CI has two independent workflows, and each one starts only when its files change
   the recorded picture matched the chosen area, and a shared window was followed as it moved, changed
   size and was minimized. The region selector covered both displays and worked with the keyboard.
   Dragging a region with a pointer and using the control window by hand have not been tried there.
+  An overlay that moves to a display with another scale can be one pixel too large, because Rune
+  sizes it before it moves it.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
 - **USB:** never tried.
 
