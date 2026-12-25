@@ -618,6 +618,12 @@ function connect() {
         if (current) send(message);
         apply(message);
         break;
+      case "screen":
+        // What was under the pen and the fingers is not there any more, so their gestures end.
+        if (current) issue({ type: "end" });
+        dropTouches();
+        apply(message);
+        break;
       default:
         apply(message);
     }
