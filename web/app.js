@@ -606,7 +606,7 @@ function erase(touched) {
 /** Erases all it crosses on the way to `event`, once the pen has moved from where it came down. */
 function sweep(event) {
   const [x, y] = pen.contact;
-  pen.swept ||= Math.hypot(event.clientX - x, event.clientY - y) > TREMBLE_PX;
+  pen.swept ||= Math.hypot(event.clientX - x, event.clientY - y) > (pen.dismissing ? FINGER_SLOP_PX : TREMBLE_PX);
   if (!pen.swept) return;
   const to = toSample(event);
   erase(crossed(pen.at, to));
@@ -662,12 +662,16 @@ function snap() {
   reshape();
 }
 
-/** Starts what a contact on the screen does: sampling a color, erasing or a stroke. */
-function press(event, sample) {
+/**
+ * Starts what a contact on the screen does: sampling a color, erasing or a stroke. A finger that is
+ * `dismissing` a panel only does it once it moves.
+ */
+function press(event, sample, dismissing = false) {
   const finger = !isPen(event);
   const down = {
     pointer: event.pointerId,
     finger,
+    dismissing,
     contact: [event.clientX, event.clientY],
     since: performance.now(),
     /** The farthest a finger has gone from where it came down, and where it is on the canvas. */
@@ -692,7 +696,7 @@ function press(event, sample) {
   if (style.tool === "eraser") {
     pen = { ...down, erased: new Set(), at: sample, swept: false };
     // A tap takes only the stroke in front of those under it.
-    erase(crossed(sample, sample).slice(-1));
+    if (!dismissing) erase(crossed(sample, sample).slice(-1));
     return;
   }
   const id = Math.floor(Math.random() * 2 ** 53);
@@ -772,8 +776,9 @@ function dropPen() {
 /** Finishes what the pen is doing, or takes it back if the contact was `cancelled`. */
 function liftPen(cancelled = false) {
   if (!pen) return;
-  // A finger that lifted without moving leaves its dot. With a shape it is a tap, jitter and all.
-  if (pen.held && !cancelled) begin(isBrush(pen.style.tool) ? pen.held : pen.held.slice(0, 1));
+  // A finger that lifted without moving leaves its dot, unless the tap was to close a panel. With a
+  // shape it is a tap, jitter and all.
+  if (pen.held && !cancelled && !pen.dismissing) begin(isBrush(pen.style.tool) ? pen.held : pen.held.slice(0, 1));
   const { id, erased, sampling, color } = pen;
   dropPen();
   if (sampling) {
@@ -886,10 +891,10 @@ canvas.addEventListener("pointerdown", (event) => {
     if (!drawing.sampling && performance.now() - drawing.since > PINCH_MS && drawing.reach > PINCH_PX) return;
     liftPen(true);
   } else if (!penDevice && !pen && !touches.size && isOnScreen(event)) {
-    // What lies over the canvas goes, as for the pen.
+    // What lies over the canvas goes, as for the pen. But tapping outside is how a panel is closed,
+    // and nobody means to draw with that.
     const sample = toSample(event);
-    toolbar.dismiss();
-    press(event, sample);
+    press(event, sample, toolbar.dismiss());
     return;
   }
   if (!moving) untouched = view;

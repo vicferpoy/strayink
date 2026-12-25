@@ -142,8 +142,11 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 - Snap switches on square, circle and 45° constraints. Keep “Or hold still at the end.” Point sampling reads the clean image.
 - Copy keeps the ink. Snapshot saves and clears only after success. Update the count in place. Undo restores marks without taking another snapshot.
 - More holds the mark, latency, handedness and full screen. A usable toolbar implies connection.
+- On a phone, narrow or as short as one on its side, use two rows upright and one on its side. Undo and redo join the actions, Clear ink and Collapse move to More. Panels rise from the bottom. The color grid is 7 × 6, with cells of at least 44.
 - On loss, disable input, dismiss panels and dim the last frame. Show the broken tablet, “Reconnecting…” and the recovery instruction. An expired QR needs a new scan.
-- A pen contact removes panels, notices and their animations before sample zero. Fingers on the picture only move the view.
+- A pen contact removes panels, notices and their animations before sample zero.
+- Until the device has shown a pen, one finger draws and two move the view. A finger’s tap that closes a panel draws nothing. From the first pen event, fingers only move the view.
+- Above a finger that drags a shape or samples a color, show what it hides. Near the top, put it beside the finger.
 
 ## Motion
 

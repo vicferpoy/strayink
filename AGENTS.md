@@ -67,7 +67,8 @@ Rules that are easy to break:
   canvas: trace through it, and send positions relative to the screen.
 - **A finger draws only on a device where no pen was ever seen** (`penDevice` in `web/app.js`).
   Otherwise fingers only move the view. A drawing finger goes the way of the pen, but sends nothing
-  until it has moved or lifted, so that the start of a pinch leaves no mark anywhere.
+  until it has moved or lifted, so that the start of a pinch leaves no mark anywhere. A finger's tap
+  that closes a panel draws nothing; every contact of the pen counts.
 - **The phone layout is one media query,** the same in `web/style.css` and `web/toolbar.js` (`PHONE`):
   narrow, or as short as a phone on its side. There the toolbar leaves Clear and Collapse to "More",
   undo and redo change rows, panels are sheets and the color grid is coarser.

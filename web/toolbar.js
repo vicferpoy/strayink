@@ -863,13 +863,15 @@ export function createToolbar(actions) {
     }, true);
   }
 
-  /** Gets panels, notices and hints out of the way. */
+  /** Gets panels, notices and hints out of the way. Returns whether a panel was open. */
   function dismiss() {
+    const panel = openPanel();
     hideTip();
     closePanel();
     // A touch beside the picture samples nothing, so the hint stays until something does.
     if (sampling) notify(SAMPLE_HINT, 0);
     else notify("");
+    return Boolean(panel);
   }
 
   arrange();
