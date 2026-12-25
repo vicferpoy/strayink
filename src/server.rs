@@ -15,7 +15,7 @@ use axum::routing::get;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, watch};
 
-use crate::ink::{Command, Ink, Stroke};
+use crate::ink::{Command, Ink, Step, Stroke};
 use crate::screen::{Picture, Screen};
 
 pub const PORT: u16 = 7420;
@@ -62,9 +62,7 @@ impl Canvas {
 
     /// Starts over with something else to share, of `screen` points.
     pub fn share(&self, screen: [f32; 2]) {
-        let mut ink = self.lock();
-        self.record(&mut ink, None, Command::Clear);
-        self.record(&mut ink, None, Command::Screen { screen: Some(screen) });
+        self.apply(None, Command::Share { screen });
     }
 
     /// Tells the tablets that nothing is shared any more.
@@ -104,7 +102,9 @@ impl Canvas {
         self.apply(None, Command::End);
         let ink = self.lock();
         let strokes = ink.strokes().to_vec();
-        let ready = Reply::Ready { screen: ink.screen(), strokes, visible: ink.visible() };
+        let (undo, redo) = ink.history();
+        let (undo, redo) = (undo.to_vec(), redo.to_vec());
+        let ready = Reply::Ready { screen: ink.screen(), strokes, undo, redo, visible: ink.visible() };
         (ready, self.changes.subscribe())
     }
 
@@ -165,7 +165,8 @@ enum Request {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Reply {
-    Ready { screen: Option<[f32; 2]>, strokes: Vec<Stroke>, visible: bool },
+    /// The drawing and its history, so that a tablet that joins can undo and redo too.
+    Ready { screen: Option<[f32; 2]>, strokes: Vec<Stroke>, undo: Vec<Step>, redo: Vec<Step>, visible: bool },
     Pong { sent: f64 },
     Copied { ok: bool },
 }
@@ -189,6 +190,7 @@ pub async fn serve(listener: TcpListener, session: Session) -> std::io::Result<(
         .route("/", get(|| async { Html(include_str!("../web/index.html")) }))
         .route("/style.css", page("text/css", include_str!("../web/style.css")))
         .route("/app.js", page("text/javascript", include_str!("../web/app.js")))
+        .route("/ink.js", page("text/javascript", include_str!("../web/ink.js")))
         .route("/favicon.svg", page("image/svg+xml", include_str!("../assets/logo/app-icon-small.svg")))
         .route("/ink", get(|socket, state| upgrade(socket, state, serve_ink)))
         .route("/screen", get(|socket, state| upgrade(socket, state, serve_screen)))
@@ -230,7 +232,7 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
             message = tokio::time::timeout(TABLET_TIMEOUT, socket.recv()) => match message {
                 Ok(Some(Ok(Message::Text(text)))) => match serde_json::from_str(&text) {
                     // Only the computer says what is shared.
-                    Ok(Incoming::Draw(Command::Screen { .. })) => true,
+                    Ok(Incoming::Draw(Command::Share { .. } | Command::Screen { .. })) => true,
                     Ok(Incoming::Draw(command)) => {
                         tablet.apply(command);
                         true

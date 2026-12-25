@@ -8,7 +8,7 @@ use rune::{DisplayTarget, OverlayHandle, OverlayPlacement};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
-use crate::ink::Layers;
+use crate::paint::Layers;
 use crate::server::Canvas;
 use crate::source::{Area, Source};
 
