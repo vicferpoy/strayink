@@ -10,6 +10,7 @@ on:
       - src/source.rs
       - src/sharing.rs
       - src/bar/motion.rs
+      - src/control/drawer.rs
       - src/spring.rs
       - src/flows.rs
       - src/snapshots/rope.rs

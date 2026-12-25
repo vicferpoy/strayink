@@ -60,7 +60,7 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
 fn drawer(bar: &Bar, cx: &mut Cx<Bar>) -> El {
     let live = &bar.live;
     let (width, depth) = (bar.line.width, Clothesline::DEEPEST);
-    let held = el().absolute(0.0, 0.0).size(width, depth).live_offset(&live.drawer).child(bar.line.view(cx));
+    let held = el().absolute(0.0, 0.0).size(width, depth).live_offset(&live.drawer).child(bar.line.view("Tap Snapshot on your device.", cx));
     let follows = el().absolute(0.0, 0.0).size(width, depth).clip_rounded(0.0).live_offset(&live.reveal).child(held);
     el().key("drawer")
         .absolute(0.0, 0.0)
@@ -255,12 +255,8 @@ fn end(bar: &Bar) -> El {
     let stop = style::pressable(base.hover_fill(paint(style::HOVER)), "stop", "Stop sharing")
         .help("Stop sharing")
         .child(glyph(&style::STOP, 16.0))
-        .children(labelled.then(|| style::label("Stop sharing", style::CONTROL, style::PAPER).a11y_hidden()));
-    // With nothing shared, the bar is only there for the snapshots.
-    let stop = match bar.sharing {
-        true => stop.on_press(|bar: &mut Bar| bar.run(Action::StopSharing)),
-        false => stop.disabled(true).opacity(0.36),
-    };
+        .children(labelled.then(|| style::label("Stop sharing", style::CONTROL, style::PAPER).a11y_hidden()))
+        .on_press(|bar: &mut Bar| bar.run(Action::StopSharing));
     let hide = button("hide", "Hide bar", 36.0)
         .child(glyph(&style::AWAY, 20.0))
         .on_press(|bar: &mut Bar| bar.run(Action::HideBar));

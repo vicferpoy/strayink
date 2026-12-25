@@ -27,7 +27,7 @@ use crate::actions::{Action, Actions};
 use crate::screen;
 use crate::sharing::{self, BarMode, Status};
 use crate::snapshots::viewer::Viewer;
-use crate::snapshots::{Change, Clothesline, Embeds, Host, Snapshots, Stamp};
+use crate::snapshots::{BAR, Change, Clothesline, Embeds, Host, Snapshots, Stamp};
 use crate::source::Source;
 use motion::Motion;
 
@@ -54,18 +54,55 @@ enum Kind {
 pub struct Handle {
     overlay: Arc<OnceLock<OverlayHandle<Bar>>>,
     keys: Arc<OnceLock<OverlayHandle<keys::Keys>>>,
-    /// Whether the line of snapshots is wanted out.
-    out: watch::Sender<bool>,
+    owner: watch::Sender<Owner>,
+}
+
+/// Which of the two shows the line of snapshots. Only one does at a time.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum Owner {
+    #[default]
+    Neither,
+    /// The bar, over what is shared.
+    Bar,
+    /// The control window, under its header.
+    Window,
 }
 
 impl Handle {
-    /// Lets the line of snapshots out, or takes it back if it is out.
+    /// Lets the line of snapshots out of the bar, or takes it back if it is out there.
     pub fn toggle_snapshots(&self) {
-        self.out.send_modify(|out| *out = !*out);
+        self.owner.send_modify(|owner| {
+            *owner = if *owner == Owner::Bar { Owner::Neither } else { Owner::Bar };
+        });
+    }
+
+    /// The control window shows the line now: what the bar shows of it goes at once.
+    pub fn give_to_window(&self) {
+        self.owner.send_replace(Owner::Window);
+        self.update(|bar, tx| bar.retire(tx));
+    }
+
+    /// The control window put its line away.
+    pub fn window_done(&self) {
+        self.release(Owner::Window);
+    }
+
+    pub fn owner(&self) -> watch::Receiver<Owner> {
+        self.owner.subscribe()
     }
 
     fn take_back(&self) {
-        self.out.send_if_modified(|out| std::mem::replace(out, false));
+        self.release(Owner::Bar);
+    }
+
+    fn release(&self, from: Owner) {
+        self.owner.send_if_modified(|owner| {
+            let held = *owner == from;
+            if held {
+                *owner = Owner::Neither;
+            }
+            held
+        });
     }
 
     /// Changes what is shown.
@@ -78,7 +115,6 @@ impl Handle {
 
 /// What the bar shows of the app.
 struct Model {
-    sharing: bool,
     /// Whether the line of snapshots is wanted out.
     out: bool,
     title: String,
@@ -142,7 +178,6 @@ pub struct Bar {
     /// Where the overlay starts on its display, and its pixels per point.
     inset: [f32; 2],
     scale: f32,
-    sharing: bool,
     title: String,
     kind: Kind,
     tablets: usize,
@@ -195,7 +230,7 @@ impl Bar {
             }),
             close: Arc::new(move || close.take_back()),
         };
-        let line = Clothesline::new(snapshots, host);
+        let line = Clothesline::new(snapshots, host, BAR);
         Self {
             run,
             handle,
@@ -205,7 +240,6 @@ impl Bar {
             openings: 0,
             inset: [0.0; 2],
             scale: 1.0,
-            sharing: false,
             title: String::new(),
             kind: Kind::default(),
             tablets: 0,
@@ -268,7 +302,7 @@ impl Bar {
         live.rest.set(parts.rest);
         let pinned = place.y < 0.5;
         let squared = std::mem::replace(&mut self.pinned, pinned) != pinned;
-        self.line.publish(self.motion.drawer()) || squared
+        self.line.publish_from_bar(self.motion.drawer()) || squared
     }
 
     /// Takes in a change, and asks for frames while something of the bar is on its way.
@@ -287,6 +321,7 @@ impl Bar {
     /// Drops the line once it is all the way back.
     fn put_away(&mut self) {
         if self.line.out() && !self.motion.line() && self.motion.drawer() == 0.0 {
+            self.line.forget();
             self.line.put_away();
             self.stale = true;
         }
@@ -322,6 +357,21 @@ impl Bar {
             self.line.retract();
             self.handle.take_back();
         }
+        self.animate(tx);
+    }
+
+    /// The control window took the line: what shows of it here goes at once, and keeps what Undo
+    /// would bring back.
+    fn retire(&mut self, tx: &mut Tx) {
+        if !self.line.out() {
+            return;
+        }
+        self.drop_viewer();
+        self.line.retract();
+        self.motion.set_line(false);
+        self.motion.settle();
+        self.line.put_away();
+        self.stale = true;
         self.animate(tx);
     }
 
@@ -444,7 +494,7 @@ impl Bar {
 
     /// Shows what the app is doing now, on a screen of `room`, coming in if it was away.
     fn follow(&mut self, model: Model, room: [f32; 2], tx: &mut Tx) {
-        (self.sharing, self.title, self.kind, self.tablets) = (model.sharing, model.title, model.kind, model.tablets);
+        (self.title, self.kind, self.tablets) = (model.title, model.kind, model.tablets);
         (self.hidden_ink, self.inked, self.outline, self.snapshots) =
             (model.hidden_ink, model.inked, model.outline, model.snapshots);
         self.room = room;
@@ -553,7 +603,7 @@ pub fn install<S>(
     let mut visibility = canvas.visibility();
     let mut inked = canvas.inked();
     let mut taken = snapshots.changes();
-    let mut out = handle.out.subscribe();
+    let mut owner = handle.owner();
     runtime.spawn(async move {
         let mut shown = false;
         // What it was like last time, to see what changed.
@@ -575,36 +625,24 @@ pub fn install<S>(
                 handle.take_back();
             }
             (was_sharing, was_hidden) = (shared.is_some(), hidden);
-            let line = *out.borrow_and_update();
+            let owns = *owner.borrow_and_update();
+            let line = owns == Owner::Bar;
             // Asking for the snapshots brings the bar, and so does the first device.
             let asked = line && !was_out;
             if shared.is_some() && screen.bar != BarMode::Shown && (asked || (connected > 0 && !hidden)) {
                 sharing.set_bar(BarMode::Shown);
             }
-            let is_sharing = shared.is_some();
-            let shared = shared.filter(|_| screen.bar == BarMode::Shown || line);
-            // With nothing shared it is only there for the snapshots, on the main screen.
-            let wanted = (shared.is_some() || (line && !is_sharing)).then_some(shared).and_then(|shared| {
+            let wanted = shared.filter(|_| screen.bar == BarMode::Shown || line).and_then(|shared| {
                 let displays = sharing.displays();
-                let (display, title, kind) = match shared {
-                    Some(shared) => {
-                        let display = sharing::display_of(&displays, shared.area)?;
-                        let kind = match shared.source {
-                            Source::Display(_) => Kind::Screen,
-                            Source::Window(_) => Kind::Window,
-                            Source::Region(..) => Kind::Region,
-                        };
-                        (display.clone(), shared.title, kind)
-                    }
-                    None => {
-                        let main = displays.iter().find(|display| display.primary).or(displays.first())?;
-                        (main.clone(), "Choose what to share".to_owned(), Kind::Screen)
-                    }
+                let display = sharing::display_of(&displays, shared.area)?;
+                let kind = match shared.source {
+                    Source::Display(_) => Kind::Screen,
+                    Source::Window(_) => Kind::Window,
+                    Source::Region(..) => Kind::Region,
                 };
                 let model = Model {
-                    sharing: is_sharing,
                     out: line,
-                    title,
+                    title: shared.title,
                     kind,
                     tablets: connected,
                     hidden_ink: !*visibility.borrow_and_update(),
@@ -612,7 +650,7 @@ pub fn install<S>(
                     outline: screen.outline,
                     snapshots: snapshots.kept().len(),
                 };
-                Some((display, model))
+                Some((display.clone(), model))
             });
             match wanted {
                 Some((display, model)) => {
@@ -639,7 +677,8 @@ pub fn install<S>(
                         keys.request_keys();
                     }
                     false => {
-                        if let Some(window) = before.take() {
+                        // The control window has the keyboard already when it takes the line over.
+                        if let Some(window) = before.take().filter(|_| owns != Owner::Window) {
                             overlay.update(move |bar, _| bar.give_back(window));
                         }
                         keys.release_keys();
@@ -649,7 +688,7 @@ pub fn install<S>(
                 was_out = line;
             }
             let changed = tokio::select! {
-                changed = out.changed() => changed,
+                changed = owner.changed() => changed,
                 changed = status.changed() => changed,
                 changed = on_screen.changed() => changed,
                 changed = tablets.changed() => changed,

@@ -11,18 +11,20 @@ use super::theme::{self, color};
 use super::{Kind, Snapshot};
 use crate::control::style::{self, paint};
 
-pub fn view<S: Embeds>(line: &Clothesline) -> El {
-    let (width, depth) = (line.width, Clothesline::DEEPEST);
+pub fn view<S: Embeds>(line: &Clothesline, empty: &'static str) -> El {
+    let setting = line.setting;
+    let (width, depth) = (line.width, setting.depth[1]);
     // Under the prints: pulling the bare cord runs the row.
     let pull = line.scrolls().then(|| {
         el().key("pull")
-            .absolute(0.0, theme::HEADER)
-            .size(width, theme::SCRUB - theme::HEADER)
+            .absolute(0.0, setting.header)
+            .size(width, setting.scrub[0] - setting.header)
             .cursor(Cursor::Grab)
             .on_drag(|state: &mut S, drag, tx: &mut Tx| scrolled(state, tx, |line| line.pull(drag)))
     });
-    let wire = rune::canvas_live(&line.wire).key("wire").absolute(0.0, 0.0).size(width, theme::SLOT).a11y_hidden();
-    // The cord and the prints come down from behind the bar together.
+    let slot = setting.cord + theme::SLOT;
+    let wire = rune::canvas_live(&line.wire).key("wire").absolute(0.0, 0.0).size(width, slot).a11y_hidden();
+    // The cord and the prints come down from behind what is above together.
     let rail = el()
         .key("rail")
         .absolute(0.0, 0.0)
@@ -34,11 +36,11 @@ pub fn view<S: Embeds>(line: &Clothesline) -> El {
     let empty = line.shots.is_empty().then(|| {
         row()
             .key("empty")
-            .absolute(0.0, theme::EMPTY_Y)
+            .absolute(0.0, setting.cord + theme::EMPTY_Y)
             .w(width)
             .justify_center()
             .live_opacity(&line.readout)
-            .child(style::label("Tap Snapshot on your device.", style::PROSE, style::SECONDARY))
+            .child(style::label(empty, style::PROSE, style::SECONDARY))
     });
     el().key("line")
         .size(width, depth)
@@ -48,9 +50,11 @@ pub fn view<S: Embeds>(line: &Clothesline) -> El {
             scrolled(state, tx, |line| line.wheel(event));
             true
         })
-        .child(el().key("edge").absolute(18.0, 0.0).size(width - 36.0, 1.0).fill(paint(style::RULE)))
+        .children((setting.header > 0.0).then(|| {
+            el().key("edge").absolute(18.0, 0.0).size(width - 36.0, 1.0).fill(paint(style::RULE))
+        }))
         .child(rail)
-        .child(header::<S>(line))
+        .children((setting.header > 0.0).then(|| header::<S>(line)))
         .children(empty)
         .children(line.scrolls().then(|| scrollbar::<S>(line)))
 }
@@ -88,63 +92,68 @@ fn word(key: &str, words: String, light: bool) -> El {
     style::pressable(base, key, words.clone()).child(style::label(words, style::CONTROL, ink).a11y_hidden())
 }
 
-fn header<S: Embeds>(line: &Clothesline) -> El {
-    let title = style::label("Snapshots", theme::TITLE, style::PAPER);
-    let kept = (!line.confirming && line.width >= 528.0 && line.removed == 0 && line.arrived == 0)
-        .then(|| style::label("Kept until you quit", style::SMALL, style::SECONDARY));
-    let actions = if line.confirming {
+/// What can be done with all of the line: answering whether to clear it, or else going to what is
+/// new, Undo and Clear all.
+pub fn actions<S: Embeds>(line: &Clothesline) -> Vec<El> {
+    if line.confirming {
         let count = line.shots.len();
         let question = format!("Clear {count} snapshot{}?", if count == 1 { "" } else { "s" });
-        row()
-            .gap(8.0)
-            .items_center()
-            .child(style::label(question, style::CONTROL, style::PAPER))
-            .child(word("keep", "Cancel".into(), true).on_press(act::<S>(|line| line.ask(false))))
-            .child(word("confirm", "Clear".into(), false).on_press(act::<S>(Clothesline::clear)))
-    } else {
-        let newest = (line.arrived > 0)
-            .then(|| word("latest", format!("{} new", line.arrived), false).on_press(act::<S>(Clothesline::latest)));
-        let undo = (line.removed > 0).then(|| {
-            let name = if line.removed == 1 { "Undo delete" } else { "Undo clear all" };
-            button("undo", name, &style::UNDO).on_press(act::<S>(Clothesline::undo))
-        });
-        let clear = (!line.shots.is_empty())
-            .then(|| button("clear-all", "Clear all snapshots", &style::TRASH).on_press(act::<S>(|line| line.ask(true))));
-        row()
-            .gap(4.0)
-            .items_center()
-            .children(newest)
-            .children(undo)
-            .children(clear)
-            .child(button("close-line", "Close snapshots", &style::CLOSE).on_press(|state: &mut S| state.line().close()))
-    };
+        return vec![
+            style::label(question, style::CONTROL, style::PAPER).mx(4.0),
+            word("keep", "Cancel".into(), true).on_press(act::<S>(|line| line.ask(false))),
+            word("confirm", "Clear".into(), false).ml(4.0).on_press(act::<S>(Clothesline::clear)),
+        ];
+    }
+    let newest = (line.arrived > 0)
+        .then(|| word("latest", format!("{} new", line.arrived), false).on_press(act::<S>(Clothesline::latest)));
+    let undo = (line.removed > 0).then(|| {
+        let name = if line.removed == 1 { "Undo delete" } else { "Undo clear all" };
+        button("undo", name, &style::UNDO).on_press(act::<S>(Clothesline::undo))
+    });
+    let clear = (!line.shots.is_empty())
+        .then(|| button("clear-all", "Clear all snapshots", &style::TRASH).on_press(act::<S>(|line| line.ask(true))));
+    [newest, undo, clear].into_iter().flatten().collect()
+}
+
+/// How long snapshots last, while nothing else is said about them.
+pub fn kept(line: &Clothesline) -> Option<El> {
+    (!line.confirming && line.removed == 0 && line.arrived == 0)
+        .then(|| style::label("Kept until you quit", style::SMALL, style::SECONDARY))
+}
+
+fn header<S: Embeds>(line: &Clothesline) -> El {
+    let title = style::label("Snapshots", theme::TITLE, style::PAPER);
+    let close = (!line.confirming)
+        .then(|| button("close-line", "Close snapshots", &style::CLOSE).on_press(|state: &mut S| state.line().close()));
+    let actions = row().gap(4.0).items_center().children(actions::<S>(line)).children(close);
     row()
         .key("header")
         .absolute(0.0, 1.0)
-        .size(line.width, theme::HEADER - 1.0)
+        .size(line.width, line.setting.header - 1.0)
         .pl(18.0)
         .pr(12.0)
         .gap(12.0)
         .items_center()
         .live_opacity(&line.titles)
         .child(title)
-        .children(kept)
+        .children(kept(line).filter(|_| line.width >= 528.0))
         .child(spacer())
         .child(actions)
 }
 
 fn scrollbar<S: Embeds>(line: &Clothesline) -> El {
     let (track, handle) = (line.track_width(), line.handle_width());
+    let [top, height, middle] = line.setting.scrub;
     el().key("scrub")
-        .absolute(theme::TRACK_SIDE, theme::SCRUB)
-        .size(track, 19.0)
+        .absolute(theme::TRACK_SIDE, top)
+        .size(track, height)
         .cursor(Cursor::ResizeEw)
         .role("scrollbar")
         .label("Browse snapshots")
-        .live_opacity(&line.readout)
+        .live_opacity(&line.scroller)
         .on_drag(|state: &mut S, drag, tx: &mut Tx| scrolled(state, tx, |line| line.scrub(drag)))
-        .child(el().absolute(0.0, 8.0).size(track, 3.0).fill(paint(theme::TRACK)))
-        .child(el().absolute(0.0, 6.0).size(handle, 7.0).radius(2.0).fill(paint(theme::HANDLE)).live_offset(&line.handle))
+        .child(el().absolute(0.0, middle - 1.5).size(track, 3.0).fill(paint(theme::TRACK)))
+        .child(el().absolute(0.0, middle - 3.5).size(handle, 7.0).radius(2.0).fill(paint(theme::HANDLE)).live_offset(&line.handle))
 }
 
 /// A print with its peg and, level under it, when it was taken or what can be done with it. `None`
@@ -202,8 +211,8 @@ fn print<S: Embeds>(line: &Clothesline, index: usize) -> Option<El> {
         .key(format!("slot-{id}"))
         // Scrolling into sight shows nothing: only removing one fades it away.
         .mount_whole()
-        .absolute(0.0, theme::SLOT)
-        .size(width + 2.0 * theme::SLOT_SIDE, theme::SCRUB - theme::SLOT)
+        .absolute(0.0, line.setting.cord + theme::SLOT)
+        .size(width + 2.0 * theme::SLOT_SIDE, theme::SLOT_END - theme::SLOT)
         .live_offset(&at.slot)
         .on_hover_change(move |state: &mut S, over, tx: &mut Tx| {
             // Prints passing under the pointer don't change.

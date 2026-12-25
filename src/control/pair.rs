@@ -1,10 +1,11 @@
 //! Connecting a tablet, with the QR code or over USB.
 
 use qrcode::QrCode;
-use rune::{Align, Color, El, Shape, Tx, canvas, col, row};
+use rune::{Align, Color, El, Shape, Tx, canvas, col, el, row};
 
-use super::State;
 use super::style::{self, Weight};
+use super::{State, drawer, session};
+use crate::spring::mix;
 
 const QR_SIZE: f32 = 208.0;
 /// Modules of white around the code.
@@ -12,32 +13,44 @@ const QUIET_ZONE: usize = 4;
 /// The longest line of the sentence under the code.
 const LINE: f32 = 341.0;
 
-pub fn code(state: &State) -> El {
-    col()
+/// The QR code with what to do with it, placed in the column at `x`, `width` wide, of a room
+/// `height` high. The code gets smaller with the line of snapshots out, so that it all fits.
+pub fn code(state: &State, [x, width]: [f32; 2], height: f32) -> El {
+    // What is under the code: the sentence, the ways and, while the ink is hidden, its warning.
+    let tail = if state.hidden { 117.0 } else { 96.0 };
+    let over = |depth: f32| mix(22.0, 12.0, drawer::portion(depth));
+    let side = move |depth: f32| QR_SIZE.min(height - depth - over(depth) - tail - 24.0);
+    let top = move |depth: f32| depth + session::center(height, depth) - (side(depth) + over(depth) + tail) / 2.0;
+    let moves = &state.shelf.moves;
+    let (at, offset) = moves.place(move |depth| [x + (width - side(depth)) / 2.0, top(depth)]);
+    let (size, scale) = moves.size(side);
+    let code = canvas(qr_shape(&state.control.url).view_box(QR_SIZE, QR_SIZE))
+        .key("qr")
+        .size(size, size)
+        .label("QR code to connect");
+    let (below, under) = moves.place(move |depth| [x, top(depth) + side(depth) + over(depth)]);
+    let text = col()
+        .absolute(below[0], below[1])
+        .w(width)
         .items_center()
-        .child(
-            canvas(qr_shape(&state.control.url))
-                .key("qr")
-                .size(QR_SIZE, QR_SIZE)
-                .label("QR code to connect"),
-        )
+        .live_offset(&under)
         .child(
             style::label("On the same network, scan with your phone or tablet.", style::LEAD, style::PAPER)
-                .mt(22.0)
                 .max_w(LINE)
                 .align(Align::Center)
                 .wrap(),
         )
-        .child(ways(state, "usb", "Over USB"))
+        .child(ways(state, "usb", "Over USB").mt(8.0))
         .children(state.hidden.then(|| {
             row()
-                .mt(6.0)
                 .gap(5.0)
                 .items_center()
                 .role("status")
                 .child(style::glyph(&style::HIDDEN, 17.0, style::HIDDEN_INK))
                 .child(style::label("Ink hidden on this computer", style::PROSE, style::HIDDEN_INK))
-        }))
+        }));
+    el().child(el().absolute(at[0], at[1]).size(size, size).origin(0.0, 0.0).live_offset(&offset).live_scale(&scale).child(code))
+        .child(text)
 }
 
 pub fn usb(state: &State) -> El {
@@ -45,7 +58,7 @@ pub fn usb(state: &State) -> El {
         .child(style::label("Needs USB debugging", style::LEAD, style::PAPER))
         .child(value(state, "Computer", "usb-command", "Copy computer command", &state.control.usb_command))
         .child(value(state, "Device", "usb-url", "Copy link", &state.control.usb_url))
-        .child(ways(state, "qr-code", "QR code"))
+        .child(ways(state, "qr-code", "QR code").mt(14.0))
 }
 
 /// The switch to the other way of connecting and, when adding a tablet, the way back.
@@ -57,7 +70,6 @@ fn ways(state: &State, key: &str, other: &str) -> El {
     });
     row()
         .key("ways")
-        .mt(14.0)
         .justify_center()
         .child(style::button(key, other, other, None, Weight::Quiet).on_press(|state: &mut State, tx: &mut Tx| {
             state.usb = !state.usb;

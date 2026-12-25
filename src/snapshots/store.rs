@@ -112,7 +112,10 @@ impl Snapshots {
 
     /// Drops what the last removal took away, for good.
     pub fn forget_removed(&self) {
-        self.lock().removed = Vec::new();
+        let forgotten = std::mem::take(&mut self.lock().removed);
+        if !forgotten.is_empty() {
+            self.changed.send_replace(());
+        }
     }
 
     /// Brings back what the last removal took, among the ones taken since. Returns their ids.
