@@ -17,7 +17,7 @@ computer's screen live to draw on.
   draw, so the palm can rest.
 - Hold the pen still before lifting it to make a rectangle or ellipse as wide as it is tall, or to
   turn a line or arrow to the nearest 45°. A switch in the shapes panel does it without waiting.
-- Twelve colors, the latest ones used, any other one, or one picked from the shared screen.
+- A grid of 165 tones, the latest colors used, any other one, or one picked from the shared screen.
 - The toolbar folds away, and its drawing tools can move to the other side for the left hand. With a
   keyboard: `Ctrl+Z` undoes, `Ctrl+Shift+Z` redoes and `0` shows the whole screen.
 - Pinch with two fingers to zoom in up to 800% and draw on small details. Tap the percentage to

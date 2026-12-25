@@ -66,8 +66,10 @@ Rules that are easy to break:
 - **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
   canvas: trace through it, and send positions relative to the screen. Fingers only move the view.
 - **Nothing may stay over the canvas,** or it loses its low latency. The toolbar takes its own space,
-  also in portrait, where `park` in `web/app.js` moves it down to the picture. Its panels and notices
-  lie over the canvas only for a moment, and a pen that touches the screen closes them and draws.
+  also in portrait, where `park` in `web/app.js` moves it down to the picture. Its panels, notices and
+  hints lie over the canvas only for a moment. A pen that touches the screen removes them at once and
+  draws (`toolbar.contact()`): no animation may delay it, one that is leaving takes no input, and only
+  `transform` and `opacity` move.
 - **`web/toolbar.js` never touches the canvas or the socket.** It asks `web/app.js` for things through
   the actions it is created with, and `web/app.js` reads and updates it through what `createToolbar`
   returns.
@@ -198,8 +200,8 @@ CI has two independent workflows, and each one starts only when its files change
 
 - **Windows:** works. The first version was tried on the real tablet over Wi-Fi, with round trips below
   100 ms. The current one adds the live screen, shapes and the shared drawing. It passed checks with
-  simulated tablets and was run once by the owner, without detailed feedback yet. The toolbar, the new
-  brushes and shapes, the eraser and redo have only been checked headless.
+  simulated tablets and was run once by the owner, without detailed feedback yet. The toolbar and its
+  look, the new brushes and shapes, the eraser and redo have only been checked headless.
 - **Choosing what to share:** on a Windows desktop with two displays (125% and 100%), the overlay and
   the recorded picture matched the chosen area, and a shared window was followed as it moved, changed
   size and was minimized. The region selector covered both displays and worked with the keyboard.

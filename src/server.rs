@@ -222,6 +222,7 @@ pub async fn serve(listener: TcpListener, session: Session) -> std::io::Result<(
         .route("/ink.js", page("text/javascript", include_bytes!("../web/ink.js")))
         .route("/toolbar.js", page("text/javascript", include_bytes!("../web/toolbar.js")))
         .route("/favicon.svg", page("image/svg+xml", include_bytes!("../assets/logo/app-icon-small.svg")))
+        .route("/lockup.svg", page("image/svg+xml", include_bytes!("../assets/logo/lockup-on-dark.svg")))
         .route("/museo-moderno.woff2", page("font/woff2", include_bytes!("../assets/fonts/museo-moderno.woff2")))
         .route("/ink", get(|socket, state| upgrade(socket, state, serve_ink)))
         .route("/screen", get(|socket, state| upgrade(socket, state, serve_screen)))

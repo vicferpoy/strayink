@@ -203,6 +203,7 @@ function redraw(box = null) {
  */
 function park() {
   dock.style.marginTop = "";
+  stage.style.removeProperty("--lift");
   lift = 0;
   if (!portrait.matches) return;
   const style = getComputedStyle(dock);
@@ -213,7 +214,9 @@ function park() {
   const picture = Math.min((stage.clientWidth * screen[1]) / screen[0], height - reserved);
   const margin = Math.max((height + reserved - picture) / 2 - PARK_GAP - dock.offsetHeight, top);
   dock.style.marginTop = `${margin}px`;
-  lift = ((margin - top) / 2) * devicePixelRatio;
+  const shift = (margin - top) / 2;
+  stage.style.setProperty("--lift", `${shift}px`);
+  lift = shift * devicePixelRatio;
 }
 
 function fit() {
@@ -590,13 +593,12 @@ function snap() {
   if (!pen || current?.id !== pen.id) return;
   pen.snapped = true;
   reshape();
-  toolbar.notify("Constrained", 700);
 }
 
 canvas.addEventListener("pointerdown", (event) => {
   if (!isPen(event) || !socket) return;
   dropTouches();
-  toolbar.dismiss();
+  toolbar.contact();
   // A second pen is ignored.
   if (pen || !isOnScreen(event)) return;
   const sample = toSample(event);
@@ -809,9 +811,8 @@ function send(message) {
 
 function setState(state, title = "", detail = "") {
   document.body.dataset.state = state;
-  const heading = Object.assign(document.createElement("strong"), { textContent: title });
-  const text = Object.assign(document.createElement("span"), { textContent: detail });
-  byId("message").replaceChildren(...(title ? [heading, text] : []));
+  byId("message").querySelector("strong").textContent = title;
+  byId("message").querySelector("span").textContent = detail;
   refresh();
 }
 
@@ -859,7 +860,7 @@ function connect() {
     socket = null;
     latency = null;
     if (code === INVALID_TOKEN) {
-      setState("expired", "This code has expired", "Scan the one Inkpane shows on your computer now.");
+      setState("expired", "QR code expired", "Scan the new QR code in Inkpane.");
     } else {
       setState("connecting", "Reconnecting…", "Check that Inkpane is open on your computer.");
       setTimeout(connect, RETRY_MS);
@@ -903,7 +904,7 @@ function connect() {
         break;
       }
       case "copied":
-        toolbar.notify(message.ok ? "Copied to computer" : "Couldn't copy");
+        toolbar.notify(message.ok ? "Copied to computer" : "Couldn't copy. Try again.");
         break;
       case "snapshot":
         snapshots = message.count;
@@ -923,7 +924,7 @@ function connect() {
           liftPen();
         } else {
           dropPen();
-          // A notice may offer to undo what is dropped here.
+          // What a panel or a notice was about is gone.
           toolbar.dismiss();
         }
         dropTouches();
@@ -967,5 +968,5 @@ new ResizeObserver(fit).observe(stage);
 addEventListener("hashchange", () => location.reload());
 document.addEventListener("visibilitychange", keepAwake);
 keepAwake();
-setState("connecting", "Connecting…", "Looking for your computer.");
+setState("connecting", "Connecting…");
 connect();
