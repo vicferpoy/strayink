@@ -20,19 +20,24 @@ pub fn view(state: &State, [width, _]: [f32; 2]) -> El {
         (false, false) => ("pair", pair::code(state)),
         (false, true) => ("usb", pair::usb(state)),
     };
-    // Only this side changes while the source stays the same.
-    let panel = panel
+    // Only this side changes while the source stays the same. It takes the whole height, with the
+    // panel in its middle, so that one of another height doesn't drift while it arrives.
+    let panel = col()
         .key(key)
-        .w(right)
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .justify_center()
         .transition(Transition::offset(0.0, 10.0).combined(Transition::opacity()))
-        .transition_motion(style::ARRIVE, style::fade(0.125));
+        .transition_motion(style::ARRIVE, style::fade(0.125))
+        .child(panel.w(right));
     row()
         .px(SIDE)
         .pb(58.0)
         .gap(gap)
         .items_center()
         .child(source(state, shared, left))
-        .child(el().key("actions").w(right).child(panel))
+        .child(el().key("actions").w(right).h_full().child(panel))
 }
 
 /// The shared source: its picture, its name and what the tablet sees of it.
