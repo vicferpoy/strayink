@@ -114,6 +114,10 @@ Rules that are easy to break:
   has no clock and no UI. Its step never grows: the cord is close to the fastest thing it can follow.
 - **The bar never takes the keyboard, not even for the line.** While the line is out a window of one
   point, in `bar/keys.rs`, has it, and losing it there is how a press elsewhere takes the line back.
+  Windows activates the bar anyway on a press while that window has it, so the line goes back only
+  when neither has the focus. The keys return to it on the first pointer move with no button held: a
+  change of focus during a press cancels the click or drag. When the line closes, the window that
+  was in front gets the keyboard back.
 - **The viewer is another window over the whole display**, with no snapshots of its own: the bar sends
   it what to show and hears what is done in it. A picture leaves its print in order, so that it is
   never missing or seen twice: the viewer draws over the print and is presented, the bar takes the
@@ -234,17 +238,20 @@ CI has two independent workflows, and each one starts only when its files change
   ended the process. The icon's menu has not been clicked.
 - **The bar:** on a Windows desktop at 125% it came in when a simulated tablet joined, unfolded and
   folded at the display's 143 Hz, drew no frame at rest, took the pointer only where it shows, left the
-  focus where it was and was left out of captures. Dragging it has only been replayed headless.
+  focus where it was, was left out of captures and was dragged by its grip.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
-- **Snapshots:** on a Windows desktop the button opened and closed the line, clicks outside it reached
-  other windows, its overlay was excluded from capture, and scrolling 30 snapshots kept pace with a
-  143 Hz display. After scrolling, the app used no frames and 0.4% of one core for a minute. 40
-  snapshots of 4K with little detail took about 140 MB. A print dragged into an Explorer folder
-  arrived as a PNG file once; later scripted tries left the folder empty, with the build that had
-  worked too, so try it by hand. A print dragged onto a page in Edge made the browser write a copy
-  into `%TEMP%`, still there after Edge was stopped, and the page never got the drop. The toolbar
-  button and what it erases were checked with headless Chrome and a simulated computer. Not tried
-  with the real tablet. Copying and saving a print have not been tried on a real desktop.
+- **Snapshots:** on the same desktop, with 30 made-up snapshots and a simulated tablet, scripted
+  clicks and keys let the line out, opened a photo, walked and closed it, and the keyboard went back
+  to the app below once the line closed. Dropping and scrolling the line and opening a photo drew
+  mostly at 143 Hz, about 1.5 ms of CPU a frame and under 3 ms for 95 in 100, and nothing was drawn at
+  rest. CPU at rest, 25% to 50% of a core, was the recorder's: the screen behind kept changing, and
+  with sharing stopped it was none. 40 snapshots of 4K with little detail took about 140 MB. With the
+  line still in a window of its own, a print dragged into an Explorer folder arrived as a PNG file
+  once; later scripted tries left the folder empty, with the build that had worked too, so try it by
+  hand. A print dragged onto a page in Edge made the browser write a copy into `%TEMP%`, still there
+  after Edge was stopped, and the page never got the drop. The toolbar button and what it erases were
+  checked with headless Chrome and a simulated computer. Not tried with the real tablet. Copying and
+  saving a print have not been tried on a real desktop.
 - **USB:** never tried.
 
 Possible next steps, none of them started:
