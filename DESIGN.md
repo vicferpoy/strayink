@@ -25,7 +25,7 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 | Rule | #45484D | Between groups only, 1 thick |
 | Paper | #F6F5F1 | Text, selected tool, focus, active tab stroke |
 | Secondary | #BCBEC2 | Source detail, captions and hints |
-| Hidden ink | #FFCC87 | Crossed eye or hidden setting, dark glyph on light amber on tablet |
+| Hidden ink | #FFCC87 | Struck-out ink or hidden setting, dark glyph on light amber on tablet |
 | Brand red | #E5484D | Logo and actual ink, including tool samples |
 
 - A floating surface may have one static shadow, black 20%, y 8, blur 24, plus 1 px light edge at 12%.
@@ -38,8 +38,9 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - Space in 4s. Typical gaps 4, 8, 12, 16, 24 and 36. Group by proximity before adding a rule.
 - Radius 4 on thumbs, 5 on source pictures, 7 on controls, 11 on floating surfaces. Pinned edges are square.
 - Standard hit area 36 × 36 on computer, 44 × 44 on tablet. Compact computer controls may use 32.
-- Icons use a 24 grid, 1.75 stroke, round caps and joins. Render at 18–21 on computer, 21–24 on tablet.
-- Use an eraser with a short baseline for Clear ink on the computer. Reserve the bin for deleting snapshots.
+- Icons are one set for both sides, in assets/icons, on a 24 grid: filled shapes from a 2 unit cut, with a round entry and one end that tapers or leaves on a diagonal. Shape previews are literal, in a round 1.95 line. Render at 16–21 on computer, 20–25 on tablet.
+- A state changes the drawing. The stroke on the monitor is struck out when ink is hidden on the computer, and the outline’s frame when it is off. A waiting device has a broken rim, a connected one a home bar inside.
+- Clear ink is the broom everywhere. Reserve the bin for deleting snapshots.
 - Keep the logo intact. Use mark-small.svg through 24 physical px, mark.svg above. Never animate its paths.
 
 ## Shared controls
@@ -69,9 +70,9 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - Region selection shades the outside. Drag, move or resize with eight handles. Show dimensions, Cancel and Share. Esc cancels, Enter confirms.
 - The chosen picture lands on the left. The QR code takes the right, with a four-module quiet zone.
 - “On the same network, scan with your phone or tablet.” Over USB replaces the QR in place. Keep copy actions beside each value.
-- The action to connect a device has an interrupted frame when waiting. On connection its frame closes around a short pen stroke.
+- The action to connect a device has an interrupted frame when waiting. On connection its frame closes, with a short home bar inside.
 - On first connection retire the window and leave the folded bar. Reopening keeps the picture and replaces setup with Ink on computer and Outline on screen.
-- The hidden ink switch moves left and its label becomes warm. The QR view instead needs the crossed eye and “Ink hidden on this computer”.
+- The hidden ink switch moves left and its label becomes warm. The QR view instead needs the struck-out monitor and “Ink hidden on this computer”.
 - Group Clear ink and Add device on two equal 40 high buttons. Stop sharing owns the full row below.
 - Closing a window leaves the app running. Only Quit Strayink ends the session and empties snapshots. Until the bar is built, closing the window quits.
 - A change of screen takes the focus along: to Change on a shared source, to the selected tab in the chooser. Never leave it to fall on Close.
@@ -80,11 +81,11 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 ## The bar
 
 - Attach to the top center of the shared screen’s usable bounds. Stay clear of system menus and notches.
-- Folded, about 105 × 38. Mark opens Strayink, eye in a tablet toggles computer ink, chevron expands.
-- The eye sits inside the complete tablet frame. A slash means hidden. If the last tablet leaves, replace the eye with the interrupted tablet and let it reopen pairing.
-- Expanded, 56 high. On each side reserve clamp(12, screen width / 32, 64). Keep the mark, eye and chevron mounted through the fold.
+- Folded, about 105 × 38. Mark opens Strayink, the monitor toggles computer ink, chevron expands.
+- The monitor holds a short stroke, struck out when ink is hidden. If the last device leaves, replace the monitor with the broken rim and let it reopen pairing.
+- Expanded, 56 high. On each side reserve clamp(12, screen width / 32, 64). Keep the mark, monitor and chevron mounted through the fold.
 - Left group moves the bar and changes source. Center has matching Ink and Outline switches, Clear ink and snapshot count. Right has Stop sharing, a horizontal minimize stroke and Fold. Below 1071 wide drop the Stop label.
-- Elide the source before reducing targets. Expose the full name on hover. The eye keeps working while folded.
+- Elide the source before reducing targets. Expose the full name on hover. The monitor keeps working while folded.
 - Drag mark or grip after 4 points. Follow without easing. Clamp to usable bounds. Snap flush within 10 of the top. Record the desired center and top separately from the clamped position.
 - Hide removes bar, line and outline. Preserve the outline preference, sharing and ink. The clock-area icon restores the bar or the main window.
 - No invisible edge trigger. No polling, passive keyboard capture, hit areas in shadows or clicks replayed to another app.
@@ -135,7 +136,7 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 - Keep the toolbar in its own strip above the canvas. Safe insets outside. Single row in wide landscape, two in portrait or through 980 wide. Through 1150 the single row is compact: 44 wide buttons, closer groups and one ink less.
 - Preserve tool, color, history, visibility, capture and view groups. Reverse group order for the other hand. Keep focus in visual order.
 - Fold to active tool and color, Undo and visibility. Keep zoom reset when zoomed. Never resize the picture for a panel.
-- Keep ink on every tablet when hidden on the computer. Cross the eye, use amber and briefly say “Ink hidden on computer”.
+- Keep ink on every tablet when hidden on the computer. Strike out the monitor’s stroke, use amber and briefly say “Ink hidden on computer”.
 - Brushes 386 wide, Shapes 368, Color 862, Text 348, More 312. The opener provides the title. Keep brush names beside real stroke samples.
 - Color is one surface. 15 × 11 contiguous cells, 44 square at full size. Keep the 11-tone neutral axis at right and a continuous saturation/value field beside it. Hue below the field. Put selected color, hex entry, six recent inks and sampler on one baseline.
 - OKLCH hue columns 23, 46, 71, 97, 125, 151, 179, 202, 229, 254, 279, 306, 330, 350°. Lightness .955, .892, .829, .762, .691, .628, .55, .47, .384, .292, .212. Maximize sRGB chroma up to .245. Override row 6 column 1 with #E5484D.
@@ -161,10 +162,10 @@ For elapsed t seconds, displacement d = x − target and b = v + ωd, use x′ =
 | Switch release | Thumb 18 in 220, track crossfade 160, Settle | Reverse the remaining distance. Never queue two toggles. |
 | Tab | Stroke and incoming content move together at ω 34. Content moves 26 toward the chosen side. Prior pane leaves at ω 49. | Retarget the stroke. Old panes become inert immediately. |
 | Source | Move one image at ω 28. Fade siblings out 125, details in 200 and setup in 240 Settle. | Return from the visible rectangle. Drop a vanished source immediately. |
-| Connection | Window recedes 16 up to .97 in 160. Folded bar descends 14 in 260 Settle. | A reopen cancels the hide. A lost tablet swaps the eye for reconnect. |
+| Connection | Window recedes 16 up to .97 in 160. Folded bar descends 14 in 260 Settle. | A reopen cancels the hide. A lost device swaps the monitor for the broken rim. |
 | Bar | Use the open fraction and direct movement above. Keep one body. | Reverse at the current width and velocity. Maintain pointer capture. |
 | Panel or menu | Scale .94 to 1 from the trigger, descend from 8 above, 220 Settle. Opacity 140. Exit 125. Menu alone travels 7 in 180. | Reverse from current transform. New trigger owns input immediately. Pen closes instantly. |
-| Tool feedback | Eye 0.7 to 1 in 160. Caret turns 180° in 180. Toolbar descends 5 in 180 with type at full width. | Replace on input. Never animate the live picture. |
+| Tool feedback | Ink icon 0.7 to 1 in 160. Caret turns 180° in 180. Toolbar descends 5 in 180 with type at full width. | Replace on input. Never animate the live picture. |
 | Drawer, rope, peg and scroll | Integrate together using Mechanics. | Carry the current positions and velocities into the next input. |
 | Color | Direct under pointer, no easing. | Cancel restores prior ink. A pen on the picture dismisses instantly. |
 | Hint or notice | Hint fades in 90. Notice rises 5 in 140. Count rises 6 in 200. Settle. | Replace and restart expiry. No delayed exits. |

@@ -1,51 +1,9 @@
 // The dock and its panels: everything on the page that isn't the shared screen. It holds the current
 // choice of tool, color and style, and never touches the canvas or the socket.
 
+// The drawings of assets/icons, which the computer draws too.
+import ICONS from "./icons.js";
 import { createText } from "./text.js";
-
-/** Icons on a 24 unit grid. */
-const ICONS = {
-  pen: "M4 20l1.2-5L16 4.2q2-2 4 .1t-.2 4L9 19Z M14.5 5.7l3.8 3.8 M5.2 15 9 19",
-  fineliner: "M3 21l4-4m-1-2 3 3 3-2L21 7l-4-4-9 9Z M14 6l4 4",
-  marker: "m4 15 5 5L21 8l-5-5Z M5 16l-2 5 5-2M12 7l5 5",
-  highlighter: "M8 17l-2 3H2l4-5m0 0 2-4 9-9 5 5-9 9-4 2Zm2-4 5 5M13 21h9",
-  brush: "M9 14C4 12 6 19 2 20q10 2 9-4Zm0-1Q13 6 21 3q-3 8-10 12",
-  calligraphy: "M4 20 7 9 19 3 21 5 15 17ZM4 20l7-7m1-1 1-1",
-  dashed: "M3 19l3-3m3-3 3-3m3-3 4-4",
-  neon: "M3 16C8 3 12 23 21 8M11 6V3M5 7 3 5m14 1 2-3m-6 15v3",
-  line: "M4 20 20 4",
-  arrow: "M4 20 20 4M7.5 4H20v12.5",
-  doublearrow: "M4 20 20 4M11 4h9v9M4 11v9h9",
-  elbow: "M4 20v-9q0-4 4-4h12m-5-5 5 5-5 5",
-  rectangle: "M3 5h18v14H3Z",
-  rounded: "M8 5h8q5 0 5 5v4q0 5-5 5H8q-5 0-5-5v-4q0-5 5-5Z",
-  ellipse: "M21.5 12a9.5 7.5 0 1 1-19 0 9.5 7.5 0 1 1 19 0",
-  triangle: "M12 3 22 20H2Z",
-  diamond: "M12 2 22 12 12 22 2 12Z",
-  star: "M12 2l3 6.4 7 1-5 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-5 7-1Z",
-  bracket: "M8 3H4v18h4M16 3h4v18h-4",
-  bubble: "M7 4h10q4 0 4 4v6q0 4-4 4h-6l-6 4v-4q-2-1-2-4V8q0-4 4-4Z",
-  check: "M3 13l6 6L21 5",
-  cross: "M5 5l14 14M5 19 19 5",
-  text: "M5 7V4h14v3M12 4v16M9 20h6",
-  number: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M10 10l2.5-2v8M10 16h5",
-  eraser: "m3 13 10-10q1-1 2 0l6 6q1 1 0 2l-9 9H8l-5-5q-1-1 0-2Zm4-4 8 8m-3 3h9",
-  undo: "M9 5 3 11l6 6M3 11h11q7 0 7 8",
-  redo: "M15 5l6 6-6 6m6-6H10q-7 0-7 8",
-  clear: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7",
-  visibility: "M2 12q10-16 20 0-10 16-20 0Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
-  hide: "m3 3 18 18M9 5q8-2 13 7l-3 4M6 7l-4 5q6 9 14 6m-7-9a4 4 0 0 0 6 6",
-  copy: "M9 10q0-2 2-2h8q2 0 2 2v9q0 2-2 2h-8q-2 0-2-2ZM15 8V5q0-2-2-2H5q-2 0-2 2v8q0 2 2 2h4",
-  camera: "M4 7h3l2-3h6l2 3h3q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 2-2Zm12 6a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
-  full: "M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5",
-  exit: "M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5",
-  flip: "M3 7h18l-4-4M21 17H3l4 4",
-  up: "M5 15l7-7 7 7",
-  down: "M5 9l7 7 7-7",
-  close: "M6 6l12 12M6 18 18 6",
-  drop: "M5 16 15 6l3 3L8 19l-5 2ZM12 5l7 7m-4-5 4-4q2-2 3 1l-5 5",
-  more: "M5 11.5v1m7-1v1m7-1v1",
-};
 
 /** Name, thickness in points with its range, and opacity in percent. */
 const BRUSHES = {
@@ -122,7 +80,7 @@ function toHsv(color, hue) {
   return [hue, value ? range / value : 0, value];
 }
 
-const svg = (name) => `<svg data-icon="${name}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+const svg = (name) => `<svg data-icon="${name}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
 /**
  * The most colorful sRGB color of an OKLCH lightness and hue, up to `MAX_CHROMA`. Worked out here,
@@ -169,7 +127,7 @@ function isDim(color) {
 function setIcon(element, name) {
   if (element.dataset.icon === name) return;
   element.dataset.icon = name;
-  element.innerHTML = `<path d="${ICONS[name]}"/>`;
+  element.innerHTML = ICONS[name];
 }
 
 /** A short wave drawn the way each brush draws. */
@@ -270,7 +228,7 @@ export function createToolbar(actions) {
   for (const icon of document.querySelectorAll("svg[data-icon]")) {
     icon.setAttribute("viewBox", "0 0 24 24");
     icon.setAttribute("aria-hidden", "true");
-    icon.innerHTML = `<path d="${ICONS[icon.dataset.icon]}"/>`;
+    icon.innerHTML = ICONS[icon.dataset.icon];
   }
 
   // ---- Notices and hints ---------------------------------------------------

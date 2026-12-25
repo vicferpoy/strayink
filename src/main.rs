@@ -7,6 +7,7 @@ mod bar;
 mod control;
 #[cfg(test)]
 mod flows;
+mod icons;
 mod ink;
 mod outline;
 mod paint;

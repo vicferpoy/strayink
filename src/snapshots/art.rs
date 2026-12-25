@@ -1,17 +1,17 @@
-//! The shapes of the clothesline and its viewer: the pegs and the shadows.
+//! The shapes of the clothesline and its viewer: their pegs and shadows, and the icons of what was
+//! shared.
 
 use rune::{El, Icon, LineCap, Shadow, Shape, canvas};
 
-use crate::control::style;
-
 use super::Kind;
 use super::theme::color;
+use crate::icons::{DISPLAY, REGION, WINDOW};
 
 pub fn kind_icon(kind: Kind) -> &'static Icon {
     match kind {
-        Kind::Screen => &style::DISPLAY,
-        Kind::Window => &style::WINDOW,
-        Kind::Region => &style::REGION,
+        Kind::Screen => &DISPLAY,
+        Kind::Window => &WINDOW,
+        Kind::Region => &REGION,
     }
 }
 
