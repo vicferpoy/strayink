@@ -5,6 +5,8 @@ overlay that lets every click through; the tablet only needs a browser, where it
 computer's screen live to draw on.
 
 - Pen with pressure, arrows, rectangles and ellipses. Fingers never draw, so the palm can rest.
+- Pinch with two fingers to zoom in up to 800% and draw on small details. Tap the percentage to
+  see the whole screen again. With a mouse or trackpad, hold `Ctrl` and use the wheel.
 - The drawing lives on the computer. Every tablet shows the same one, and undoing or clearing it
   anywhere does so everywhere.
 - The eye button hides the drawing on the computer, so a person there notices nothing. Tablets keep

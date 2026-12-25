@@ -132,6 +132,15 @@ svg {
 #hidden-state { color: var(--text); font-weight: 600; }
 /* A notice takes its place for a moment. */
 #notice:not(:empty) ~ #hidden-state { display: none; }
+#zoom {
+  flex: none;
+  padding-inline: 14px;
+  background: var(--raised);
+  font-variant-numeric: tabular-nums;
+}
+#zoom:active { background: var(--line); }
+/* The zoom and another message leave no room for the latency. */
+:is(#notice:not(:empty), #hidden-state:not([hidden])) ~ #zoom:not([hidden]) ~ #latency { display: none; }
 #latency { font-variant-numeric: tabular-nums; }
 #latency::before {
   content: "";
@@ -144,14 +153,22 @@ svg {
 }
 
 main {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: grid;
   place-items: center;
 }
 
-main > * { grid-area: 1 / 1; }
-canvas { touch-action: none; user-select: none; }
+/* Out of the flow, so the size of what it draws never changes the size of the stage. */
+canvas {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  touch-action: none;
+  user-select: none;
+}
 
 #message {
   z-index: 1;
@@ -178,6 +195,9 @@ body:not([data-state="ready"]) canvas { opacity: .25; }
 @media (width < 1000px) {
   #connection { white-space: normal; text-align: end; line-height: 1.1; }
   :is(#notice:not(:empty), #hidden-state:not([hidden])) ~ #latency { display: none; }
+  #notice:not(:empty) ~ #zoom { display: none; }
+  /* Zoomed, the pressed button is what says it. */
+  #hidden-state:has(~ #zoom:not([hidden])) { display: none; }
 }
 
 @media (forced-colors: active) {

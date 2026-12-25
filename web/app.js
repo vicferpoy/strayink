@@ -12,10 +12,21 @@ const NOTICE_MS = 3000;
 const INVALID_TOKEN = 4401;
 /** First byte of a binary message on /ink, as in src/server.rs. */
 const COPY = 0;
+const MAX_ZOOM = 8;
+/** Pinches that end closer than this to the whole screen show the whole screen. */
+const SNAP_ZOOM = 1.05;
+/** Touches this soon after the pen was seen are taken for the palm of the hand holding it. */
+const PALM_GRACE_MS = 500;
+/** With more points than this in the drawing, a gesture moves the traced layer instead. */
+const MAX_LIVE_POINTS = 5000;
+const WHEEL_SETTLE_MS = 150;
+/** Device pixels a picture pixel covers before it is drawn without smoothing. */
+const SHARP_PIXELS = 4;
 
 const byId = (id) => document.getElementById(id);
 const stage = document.querySelector("main");
 const canvas = byId("canvas");
+const surround = getComputedStyle(document.documentElement).getPropertyValue("--background");
 
 // ---- Drawing ---------------------------------------------------------------
 
@@ -35,12 +46,18 @@ let current = null;
 let shownOnComputer = true;
 let previewRequest = 0;
 
-/** Draws a stroke, or only what the samples from `start` on add to a pen stroke, at any size. */
-function trace(context, { tool, color, points }, start = 0) {
+/** How far the screen is zoomed in, and the point of it at the middle of the canvas, 0..1. */
+let view = { scale: 1, x: 0.5, y: 0.5 };
+/** Where the whole screen falls on the canvas, in device pixels. Zoomed, it reaches beyond it. */
+let area = { left: 0, top: 0, width: 1, height: 1 };
+/** The `area` the finished strokes were traced for. */
+let traced = area;
+
+/** Draws a stroke, or only what the samples from `start` on add to a pen stroke. */
+function trace(context, { tool, color, points }, start = 0, target = area) {
   if (!points.length) return;
-  const { width, height } = context.canvas;
-  const scale = width / screen[0];
-  const toPixels = ([x, y]) => [x * width, y * height];
+  const toPixels = ([x, y]) => [target.left + x * target.width, target.top + y * target.height];
+  const scale = target.width / screen[0];
   const [fromX, fromY] = toPixels(points[0]);
   const [toX, toY] = toPixels(points.at(-1));
   context.strokeStyle = `#${color.toString(16).padStart(6, "0")}`;
@@ -76,32 +93,151 @@ function trace(context, { tool, color, points }, start = 0) {
   context.stroke();
 }
 
+/** Keeps ink that runs over the edge of the screen off the bars around it. */
+function onScreen(context, draw) {
+  context.save();
+  context.beginPath();
+  context.rect(area.left, area.top, area.width, area.height);
+  context.clip();
+  draw();
+  context.restore();
+}
+
+/** Draws the part of the computer's screen that is in view, from the picture's own pixels. */
+function drawScreen() {
+  const { width, height } = background.canvas;
+  const [perX, perY] = [area.width / width, area.height / height];
+  // Whole picture pixels, so the picture doesn't wobble while it is panned.
+  const left = Math.max(Math.floor(-area.left / perX), 0);
+  const top = Math.max(Math.floor(-area.top / perY), 0);
+  const right = Math.min(Math.ceil((canvas.width - area.left) / perX), width);
+  const bottom = Math.min(Math.ceil((canvas.height - area.top) / perY), height);
+  if (right <= left || bottom <= top) return;
+  // Smoothing keeps small text readable when reducing and at small enlargements. Once a picture
+  // pixel covers several device pixels it only blurs. The good smoothing is slow: it is only worth
+  // it to reduce, and a moving view waits for it until it stops.
+  composed.imageSmoothingEnabled = perX < SHARP_PIXELS;
+  composed.imageSmoothingQuality = perX < 1 && !moving ? "high" : "low";
+  composed.drawImage(
+    background.canvas,
+    left, top, right - left, bottom - top,
+    area.left + left * perX, area.top + top * perY, (right - left) * perX, (bottom - top) * perY,
+  );
+}
+
 function present() {
-  const { width, height } = canvas;
-  composed.drawImage(background.canvas, 0, 0, width, height);
-  composed.drawImage(finished.canvas, 0, 0);
-  if (current) trace(composed, current);
+  composed.fillStyle = surround;
+  composed.fillRect(0, 0, canvas.width, canvas.height);
+  drawScreen();
+  // During a gesture the finished strokes may still be those of an earlier view.
+  const ratio = area.width / traced.width;
+  composed.drawImage(
+    finished.canvas,
+    area.left - traced.left * ratio, area.top - traced.top * ratio,
+    canvas.width * ratio, canvas.height * ratio,
+  );
+  if (current) onScreen(composed, () => trace(composed, current));
   visible.drawImage(composed.canvas, 0, 0);
 }
 
 function redraw() {
   finished.clearRect(0, 0, canvas.width, canvas.height);
-  for (const stroke of strokes) trace(finished, stroke);
+  onScreen(finished, () => {
+    for (const stroke of strokes) trace(finished, stroke);
+  });
+  traced = area;
   present();
 }
 
 function fit() {
-  const scale = Math.min(stage.clientWidth / screen[0], stage.clientHeight / screen[1]);
-  const [width, height] = screen.map((side) => side * scale);
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
+  // Without a size there is nothing to draw, and the view would be lost to divisions by zero.
+  if (!stage.clientWidth || !stage.clientHeight) return;
   for (const surface of [canvas, finished.canvas, composed.canvas]) {
-    surface.width = Math.round(width * devicePixelRatio);
-    surface.height = Math.round(height * devicePixelRatio);
+    surface.width = Math.round(stage.clientWidth * devicePixelRatio);
+    surface.height = Math.round(stage.clientHeight * devicePixelRatio);
   }
-  composed.imageSmoothingQuality = "high";
+  setView(view);
   redraw();
 }
+
+// ---- View ------------------------------------------------------------------
+
+/** Changes what is in view, as far as the screen can't be lost, without drawing it. */
+function setView({ scale, x, y }) {
+  scale = Math.min(Math.max(scale, 1), MAX_ZOOM);
+  const fitted = Math.min(canvas.width / screen[0], canvas.height / screen[1]) * scale;
+  // Whole pixels, so a picture that fits the canvas exactly is not resampled.
+  const [width, height] = screen.map((side) => Math.round(side * fitted));
+  // A side that fits stays centered; a longer one can't leave a gap at either end.
+  const limit = (center, shown, size) => {
+    const half = Math.min(shown / size, 1) / 2;
+    return Math.min(Math.max(center, half), 1 - half);
+  };
+  view = { scale, x: limit(x, canvas.width, width), y: limit(y, canvas.height, height) };
+  area = {
+    left: Math.round(canvas.width / 2 - view.x * width),
+    top: Math.round(canvas.height / 2 - view.y * height),
+    width,
+    height,
+  };
+  byId("zoom").hidden = view.scale === 1;
+  byId("zoom").textContent = `${Math.round(view.scale * 100)}%`;
+}
+
+let viewRequest = 0;
+/** Whether the view is moving under the fingers or the wheel. */
+let moving = false;
+let settleTimer = 0;
+
+/** Draws the view on the next frame, however often it changed until then. */
+function move(next) {
+  setView(next);
+  moving = true;
+  viewRequest ||= requestAnimationFrame(() => {
+    viewRequest = 0;
+    const points = strokes.reduce((total, stroke) => total + stroke.points.length, 0);
+    if (points > MAX_LIVE_POINTS) present();
+    else redraw();
+  });
+}
+
+/** Ends a gesture: whatever was moved along is traced again where it now is. */
+function settle() {
+  clearTimeout(settleTimer);
+  if (!moving) return;
+  moving = false;
+  cancelAnimationFrame(viewRequest);
+  viewRequest = 0;
+  redraw();
+}
+
+function showAll() {
+  move({ scale: 1, x: 0.5, y: 0.5 });
+  settle();
+}
+
+/** A client position in device pixels of the canvas. */
+function onCanvas({ clientX, clientY }) {
+  const box = canvas.getBoundingClientRect();
+  return [
+    (clientX - box.left) * (canvas.width / box.width),
+    (clientY - box.top) * (canvas.height / box.height),
+  ];
+}
+
+/** Zooms to `scale` keeping the point of the screen `anchor` under `[x, y]` of the canvas. */
+function zoomAround(anchor, [x, y], scale) {
+  scale = Math.min(Math.max(scale, 1), MAX_ZOOM);
+  const fitted = Math.min(canvas.width / screen[0], canvas.height / screen[1]) * scale;
+  move({
+    scale,
+    x: anchor[0] + (canvas.width / 2 - x) / (screen[0] * fitted),
+    y: anchor[1] + (canvas.height / 2 - y) / (screen[1] * fitted),
+  });
+}
+
+/** The point of the screen at `[x, y]` of the canvas. */
+const onArea = ([x, y]) => [(x - area.left) / area.width, (y - area.top) / area.height];
 
 // ---- Commands --------------------------------------------------------------
 
@@ -143,7 +279,7 @@ function extendCurrent(samples) {
   const start = current.points.length;
   current.points.push(...samples);
   if (current.tool === "pen") {
-    trace(visible, current, start);
+    onScreen(visible, () => trace(visible, current, start));
   } else {
     current.points = [current.points[0], current.points.at(-1)].slice(0, current.points.length);
     previewRequest ||= requestAnimationFrame(() => {
@@ -160,7 +296,9 @@ function finishCurrent() {
   // A shape needs two corners; a tap with one draws nothing.
   if (stroke.points.length >= (stroke.tool === "pen" ? 1 : 2)) {
     strokes.push(stroke);
-    trace(finished, stroke);
+    // A layer left behind by a gesture is traced again where the view is now.
+    if (traced !== area) redraw();
+    else onScreen(finished, () => trace(finished, stroke));
   }
   present();
 }
@@ -175,7 +313,8 @@ function issue(command) {
 async function sendDrawing(action) {
   const { width, height } = background.canvas;
   const drawing = new OffscreenCanvas(width, height).getContext("2d");
-  for (const stroke of current ? [...strokes, current] : strokes) trace(drawing, stroke);
+  const target = { left: 0, top: 0, width, height };
+  for (const stroke of current ? [...strokes, current] : strokes) trace(drawing, stroke, 0, target);
   const png = await drawing.canvas.convertToBlob();
   socket?.send(new Blob([Uint8Array.of(action), png]));
 }
@@ -190,16 +329,19 @@ const clamp = (value) => Math.min(Math.max(value, 0), 1);
 const isPen = (event) => event.pointerType !== "touch";
 
 function toSample(event) {
-  const box = canvas.getBoundingClientRect();
-  return [
-    clamp((event.clientX - box.left) / box.width),
-    clamp((event.clientY - box.top) / box.height),
-    event.pressure,
-  ];
+  const [x, y] = onArea(onCanvas(event));
+  return [clamp(x), clamp(y), event.pressure];
+}
+
+/** Whether the pointer is over the screen and not over the bars around it. */
+function isOnScreen(event) {
+  return onArea(onCanvas(event)).every((side) => side >= 0 && side <= 1);
 }
 
 canvas.addEventListener("pointerdown", (event) => {
   if (!isPen(event) || !socket) return;
+  dropTouches();
+  if (!isOnScreen(event)) return;
   canvas.setPointerCapture(event.pointerId);
   send({ type: "hover", at: null });
   issue({ type: "begin", tool, color });
@@ -214,7 +356,7 @@ canvas.addEventListener(moveEvent, (event) => {
     const coalesced = event.getCoalescedEvents?.() ?? [];
     issue({ type: "points", points: (coalesced.length ? coalesced : [event]).map(toSample) });
   } else {
-    send({ type: "hover", at: toSample(event).slice(0, 2) });
+    send({ type: "hover", at: isOnScreen(event) ? toSample(event).slice(0, 2) : null });
   }
 });
 
@@ -228,6 +370,96 @@ canvas.addEventListener("pointerleave", (event) => {
 });
 // The S Pen side button opens a context menu.
 canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+
+// ---- Zoom gestures ---------------------------------------------------------
+
+/** The fingers that may move the view, by pointer id, in device pixels of the canvas. */
+const touches = new Map();
+/** The distance, zoom and point of the screen the two fingers of a pinch started from. */
+let pinch = null;
+/** The view before the fingers moved it. */
+let untouched = view;
+let penTouching = false;
+let penSeen = -Infinity;
+
+/** The distance between the first two fingers and the point halfway. */
+function span() {
+  const [a, b] = touches.values();
+  return [Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]];
+}
+
+/** Starts the pinch over from the fingers there are now, so adding or lifting one never jumps. */
+function grip() {
+  if (touches.size < 2) {
+    pinch = null;
+    return;
+  }
+  const [distance, middle] = span();
+  pinch = { distance, scale: view.scale, anchor: onArea(middle) };
+}
+
+function release() {
+  if (moving && view.scale < SNAP_ZOOM) setView({ scale: 1, x: 0.5, y: 0.5 });
+  settle();
+}
+
+function dropTouches() {
+  touches.clear();
+  pinch = null;
+  release();
+}
+
+// The pen counts wherever it is, also over the toolbar. Boundary events don't: browsers make them up
+// when the page changes under a pointer that stays still.
+for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) {
+  addEventListener(type, (event) => {
+    // A mouse isn't held in the hand that touches the screen.
+    if (event.pointerType !== "pen") return;
+    penSeen = performance.now();
+    if (type === "pointerdown") penTouching = true;
+    else if (type === "pointerup" || type === "pointercancel") penTouching = false;
+    // A pen coming near while fingers move the view means they were the palm.
+    if (!touches.size) return;
+    if (moving) setView(untouched);
+    dropTouches();
+  }, true);
+}
+
+// Whether a touch counts is decided as it lands, so a palm never turns into a finger later.
+canvas.addEventListener("pointerdown", (event) => {
+  if (isPen(event) || !socket || penTouching || performance.now() - penSeen < PALM_GRACE_MS) return;
+  if (!moving) untouched = view;
+  touches.set(event.pointerId, onCanvas(event));
+  grip();
+});
+canvas.addEventListener("pointermove", (event) => {
+  if (!touches.has(event.pointerId)) return;
+  touches.set(event.pointerId, onCanvas(event));
+  if (!pinch) return;
+  const [distance, middle] = span();
+  zoomAround(pinch.anchor, middle, (pinch.scale * distance) / pinch.distance);
+});
+for (const type of ["pointerup", "pointercancel"]) {
+  canvas.addEventListener(type, (event) => {
+    if (!touches.delete(event.pointerId)) return;
+    grip();
+    if (!pinch) release();
+  });
+}
+
+// Browsers report a trackpad pinch as the wheel with Ctrl held.
+canvas.addEventListener("wheel", (event) => {
+  if (!event.ctrlKey) return;
+  event.preventDefault();
+  // One notch of a mouse wheel reports far more than a step of a trackpad.
+  const delta = Math.min(Math.max(event.deltaY, -25), 25);
+  let scale = view.scale * Math.exp(-delta / 100);
+  if (delta > 0 && scale < SNAP_ZOOM) scale = 1;
+  const at = onCanvas(event);
+  zoomAround(onArea(at), at, scale);
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(settle, WHEEL_SETTLE_MS);
+}, { passive: false });
 
 // ---- Toolbar ---------------------------------------------------------------
 
@@ -260,6 +492,7 @@ byId("hide").addEventListener("click", () => {
   issue({ type: "visibility", visible: !shownOnComputer });
   if (shownOnComputer) notify("Shown on computer");
 });
+byId("zoom").addEventListener("click", showAll);
 
 byId("fullscreen").hidden = !document.fullscreenEnabled;
 byId("fullscreen").addEventListener("click", () => {

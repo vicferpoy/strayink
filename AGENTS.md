@@ -37,6 +37,9 @@ Rules that are easy to break:
   repeat the pen and shape sizes. Change them together.
 - **Visibility is part of the shared drawing.** While it is off, the overlay paints nothing, the
   pointer included, and tablets keep showing everything.
+- **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
+  canvas: trace through it, and send positions relative to the screen. Fingers only move the view.
+  Nothing may cover the canvas, or it loses its low latency.
 - **Messages on `/screen`** are four little-endian `u16`s (screen width and height, left and top of the
   change) followed by a JPEG. The tablet acknowledges each one before it gets the next.
 - **Ink must not be streamed back to the tablet.** On Windows the overlay is excluded from every
