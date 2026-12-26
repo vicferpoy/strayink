@@ -11,7 +11,7 @@ use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use xcap::image::{ImageFormat, ImageReader, RgbaImage, imageops};
-use xcap::{Monitor, VideoRecorderOptions};
+use xcap::{CaptureRegion, FrameBufferPool, Monitor, VideoRecorderOptions};
 
 use crate::sharing::Status;
 use crate::snapshots::Kind;
@@ -44,6 +44,15 @@ pub struct Picture {
     height: usize,
     /// RGBA rows from top to bottom.
     pixels: Vec<u8>,
+    pool: Option<FrameBufferPool>,
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        if let Some(pool) = &self.pool {
+            pool.recycle(std::mem::take(&mut self.pixels));
+        }
+    }
 }
 
 /// A rectangle in pixels. `right` and `bottom` are exclusive.
@@ -65,9 +74,11 @@ impl Picture {
         if (width, height) == (self.width, self.height) {
             return self.clone();
         }
-        let rows = self.pixels.chunks_exact(self.width * 4).skip(top).take(height);
-        let pixels = rows.flat_map(|row| &row[left * 4..(left + width) * 4]).copied().collect();
-        Arc::new(Picture { width, height, pixels })
+        let mut pixels = Vec::with_capacity(width * height * 4);
+        for row in self.pixels.chunks_exact(self.width * 4).skip(top).take(height) {
+            pixels.extend_from_slice(&row[left * 4..(left + width) * 4]);
+        }
+        Arc::new(Picture { width, height, pixels, pool: None })
     }
 
     /// What a tablet showing `previous` needs to show this picture, if they differ: the width and
@@ -76,9 +87,18 @@ impl Picture {
     pub fn changes_since(&self, previous: Option<&Picture>) -> Option<Bytes> {
         let area = self.changed_area(previous)?;
         let (width, height) = (area.right - area.left, area.bottom - area.top);
-        let rows = self.pixels.chunks_exact(self.width * 4).skip(area.top).take(height);
-        let pixels: Vec<u8> =
-            rows.flat_map(|row| &row[area.left * 4..area.right * 4]).copied().collect();
+        let stride = self.width * 4;
+        let cropped;
+        let pixels: &[u8] = if area.left == 0 && area.right == self.width {
+            &self.pixels[area.top * stride..area.bottom * stride]
+        } else {
+            let mut buf = Vec::with_capacity(width * height * 4);
+            for row in self.pixels.chunks_exact(stride).skip(area.top).take(height) {
+                buf.extend_from_slice(&row[area.left * 4..area.right * 4]);
+            }
+            cropped = buf;
+            &cropped
+        };
 
         let to_u16 = |side: usize| u16::try_from(side).expect("screens are below 65536 pixels");
         let header = [self.width, self.height, area.left, area.top];
@@ -88,7 +108,7 @@ impl Picture {
         // Halving the colour resolution, the usual default, smears small coloured text.
         encoder.set_sampling_factor(SamplingFactor::F_1_1);
         encoder
-            .encode(&pixels, to_u16(width), to_u16(height), ColorType::Rgba)
+            .encode(pixels, to_u16(width), to_u16(height), ColorType::Rgba)
             .expect("the pixels match the size and writing to memory can't fail");
         Some(message.into())
     }
@@ -144,7 +164,7 @@ impl Picture {
 impl From<RgbaImage> for Picture {
     fn from(image: RgbaImage) -> Self {
         let (width, height) = (image.width() as usize, image.height() as usize);
-        Self { width, height, pixels: image.into_raw() }
+        Self { width, height, pixels: image.into_raw(), pool: None }
     }
 }
 
@@ -156,7 +176,9 @@ struct Cropper<'a> {
     stalled: &'a watch::Sender<bool>,
     status: &'a watch::Receiver<Status>,
     display: u32,
-    /// The latest picture of the whole display.
+    /// Whether the recorder already crops frames to the shared rectangle.
+    fixed_region: bool,
+    /// The latest picture of the whole display, or of the fixed region.
     full: Option<Arc<Picture>>,
     /// The part of it that was published, if it was.
     published: Option<Rect>,
@@ -197,7 +219,13 @@ impl Cropper<'_> {
         if since.elapsed() < SETTLE || !status.in_place() {
             return;
         }
-        self.publisher.send_replace(Some(full.cropped(rect)));
+        let next = if self.fixed_region { full.clone() } else { full.cropped(rect) };
+        let same = self.publisher.borrow().as_ref().is_some_and(|prev| {
+            (prev.width, prev.height) == (next.width, next.height) && prev.pixels == next.pixels
+        });
+        if !same {
+            self.publisher.send_replace(Some(next));
+        }
         recovered(self.stalled);
         self.published = Some(rect);
     }
@@ -304,22 +332,57 @@ fn record(
     let Some(area) = status.borrow().area() else { return Ok(()) };
     let monitor = monitor(area.display)?;
     let display = area.display;
-    let mut cropper = Cropper { publisher, stalled, status, display, full: None, published: None, place: None };
+    // A fixed region never moves, so the recorder can crop on the GPU without ever reopening.
+    // Reopening DXGI on Windows takes ~210–350 ms, so moving windows keep full-display capture.
+    let fixed = match &*status.borrow() {
+        Status::Sharing(shared) if matches!(shared.source, Source::Region(..)) && !shared.area.whole => {
+            let rect = shared.area.rect;
+            // CaptureRegion uses monitor units: points on macOS, pixels on Windows.
+            let divisor = if cfg!(target_os = "macos") { shared.area.scale } else { 1.0 };
+            let units = |value: f32| (value / divisor).round().max(0.0) as u32;
+            Some(CaptureRegion {
+                x: units(rect.x.max(0) as f32),
+                y: units(rect.y.max(0) as f32),
+                width: units(rect.width as f32).max(1),
+                height: units(rect.height as f32).max(1),
+            })
+        }
+        _ => None,
+    };
+    let mut cropper = Cropper {
+        publisher,
+        stalled,
+        status,
+        display,
+        fixed_region: fixed.is_some(),
+        full: None,
+        published: None,
+        place: None,
+    };
     if HIDE_OVERLAY {
         // Windows only records changes, so a still screen needs a first picture of its own. On
         // macOS it would show the ink, and the recording starts with a picture anyway.
-        cropper.show(monitor.capture_image()?.into());
+        let initial = match fixed {
+            Some(region) => monitor.capture_region(region.x, region.y, region.width, region.height)?,
+            None => monitor.capture_image()?,
+        };
+        cropper.show(initial.into());
     }
-    let mut options = VideoRecorderOptions::default().fps(MAX_FPS);
+    let pool = FrameBufferPool::new(4);
+    let mut options = VideoRecorderOptions::default().fps(MAX_FPS).buffer_pool(pool.clone());
     options.captures_cursor = false;
+    if let Some(region) = fixed {
+        options = options.region(region);
+    }
     let (recorder, frames) = monitor.video_recorder_with_options(options)?;
     recorder.start()?;
-    while *tablets.borrow() > 0 && cropper.rect().is_some() {
+    while *tablets.borrow() > 0 && cropper.rect().is_some_and(|rect| fixed.is_none() || rect == area.rect) {
         match frames.recv_timeout(IDLE_CHECK) {
             Ok(frame) => cropper.show(Picture {
                 width: frame.width as usize,
                 height: frame.height as usize,
                 pixels: frame.raw,
+                pool: Some(pool.clone()),
             }),
             Err(RecvTimeoutError::Timeout) => cropper.follow(),
             Err(RecvTimeoutError::Disconnected) => return Err("the recorder closed".into()),
@@ -345,7 +408,7 @@ mod tests {
         for (x, y) in white {
             pixels[(y * width + x) * 4..][..4].fill(255);
         }
-        Picture { width, height, pixels }
+        Picture { width, height, pixels, pool: None }
     }
 
     #[test]
