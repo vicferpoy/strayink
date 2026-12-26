@@ -21,6 +21,8 @@ const MAX_FPS: u32 = 15;
 const JPEG_QUALITY: u8 = 80;
 /// JPEG compresses blocks of this many pixels per side.
 const JPEG_BLOCK: usize = 8;
+/// Keep small buffers between updates even when only a few pixels change.
+const SMALL_BUFFER: usize = 256 * 1024;
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 /// How long recording has to keep failing before anyone is told.
 const STALLED_AFTER: Duration = Duration::from_secs(3);
@@ -64,11 +66,32 @@ struct Area {
     bottom: usize,
 }
 
+impl Area {
+    fn bytes(self) -> usize {
+        (self.right - self.left) * (self.bottom - self.top) * 4
+    }
+}
+
 /// Kept by one tablet for as long as it is watching the screen.
 #[derive(Default)]
 pub struct EncodeScratch {
     cropped: Vec<u8>,
     encoded: Vec<u8>,
+}
+
+impl EncodeScratch {
+    pub fn is_large(&self) -> bool {
+        self.cropped.capacity().max(self.encoded.capacity()) > SMALL_BUFFER
+    }
+
+    /// Keep some room for changes of different sizes, but let go of a past spike.
+    fn trim(&mut self) {
+        for buffer in [&mut self.cropped, &mut self.encoded] {
+            if buffer.capacity() > SMALL_BUFFER.max(buffer.len().saturating_mul(4)) {
+                *buffer = Vec::new();
+            }
+        }
+    }
 }
 
 impl Picture {
@@ -103,7 +126,7 @@ impl Picture {
 
     fn copy_rows(&self, area: Area, pixels: &mut Vec<u8>) {
         pixels.clear();
-        pixels.reserve((area.right - area.left) * (area.bottom - area.top) * 4);
+        pixels.reserve(area.bytes());
         for row in self.rows(area) {
             pixels.extend_from_slice(row);
         }
@@ -114,7 +137,7 @@ impl Picture {
             return self.clone();
         }
         let (width, height) = (area.right - area.left, area.bottom - area.top);
-        let mut pixels = pool.take(width * height * 4);
+        let mut pixels = pool.take(area.bytes());
         self.copy_rows(area, &mut pixels);
         Arc::new(Picture { width, height, pixels, pool: Some(pool.clone()) })
     }
@@ -122,15 +145,12 @@ impl Picture {
     /// What a tablet showing `previous` needs to show this picture, if they differ: the width and
     /// height of the screen and the left and top of the change, as little-endian `u16`s, and then
     /// the change as a JPEG.
-    pub fn changes_since_with(&self, previous: Option<&Picture>, scratch: &mut EncodeScratch) -> Option<Bytes> {
+    pub fn changes_since(&self, previous: Option<&Picture>, scratch: &mut EncodeScratch) -> Option<Bytes> {
         let area = self.changed_area(previous)?;
         let (width, height) = (area.right - area.left, area.bottom - area.top);
-        // Keep room for fluctuating changes, but release large buffers after a big screen resize.
-        if scratch.cropped.capacity().max(scratch.encoded.capacity()) / 4 > self.pixels.len() {
-            *scratch = EncodeScratch::default();
-        }
         let stride = self.width * 4;
         let pixels = if area.left == 0 && area.right == self.width {
+            scratch.cropped.clear();
             &self.pixels[area.top * stride..area.bottom * stride]
         } else {
             self.copy_rows(area, &mut scratch.cropped);
@@ -149,7 +169,9 @@ impl Picture {
         encoder
             .encode(pixels, to_u16(width), to_u16(height), ColorType::Rgba)
             .expect("the pixels match the size and writing to memory can't fail");
-        Some(Bytes::copy_from_slice(message))
+        let changes = Bytes::copy_from_slice(message);
+        scratch.trim();
+        Some(changes)
     }
 
     /// This picture with the drawing on top: a PNG of the same size, transparent where there is no
@@ -240,6 +262,8 @@ struct Cropper<'a> {
     /// The region the recorder already crops to, if any.
     fixed_region: Option<Target>,
     crop_pool: FrameBufferPool,
+    /// Largest crop in this pool, in bytes, even through a gradual resize.
+    crop_peak: usize,
     /// The latest picture of the whole display, or of the fixed region.
     full: Option<Arc<Picture>>,
     /// Where the latest picture was published or rejected. Only retry it elsewhere.
@@ -302,6 +326,14 @@ impl Cropper<'_> {
             return;
         }
         if !same {
+            // xcap won't reuse a buffer more than twice the requested size, but can keep it
+            // indefinitely. Pictures still in flight return to their old pool when dropped.
+            let needed = if area == full.whole() { 0 } else { area.bytes() };
+            if self.crop_peak > needed.saturating_mul(2) {
+                self.crop_pool = FrameBufferPool::new(3);
+                self.crop_peak = 0;
+            }
+            self.crop_peak = self.crop_peak.max(needed);
             self.publisher.send_replace(Some(full.cropped(area, &self.crop_pool)));
         } else if area == full.whole() {
             // Return the duplicate capture to the pool even if no more frames arrive.
@@ -440,6 +472,7 @@ fn record(
         display,
         fixed_region: fixed.map(|_| (source, area.rect)),
         crop_pool: FrameBufferPool::new(3),
+        crop_peak: 0,
         full: None,
         checked: None,
         place: None,

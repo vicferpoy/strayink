@@ -464,6 +464,11 @@ async fn serve_screen(mut socket: WebSocket, session: Session) {
         // A tablet can leave while the screen is still. Release its picture and buffers then.
         tokio::select! {
             changed = pictures.changed() => if changed.is_err() { return },
+            // A large change can be the last one for a long time.
+            _ = tokio::time::sleep(Duration::from_secs(2)), if scratch.is_large() => {
+                scratch = EncodeScratch::default();
+                continue;
+            },
             message = socket.recv() => match message {
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
                 _ => continue,
@@ -476,7 +481,7 @@ async fn serve_screen(mut socket: WebSocket, session: Session) {
         };
         let previous: Option<Arc<Picture>> = shown.replace(picture.clone());
         let compare = move || {
-            let changes = picture.changes_since_with(previous.as_deref(), &mut scratch);
+            let changes = picture.changes_since(previous.as_deref(), &mut scratch);
             (scratch, changes)
         };
         let Ok((buffers, changes)) = tokio::task::spawn_blocking(compare).await else { return };
