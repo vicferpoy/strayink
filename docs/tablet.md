@@ -1,0 +1,44 @@
+# The tablet page
+
+Plain HTML, CSS and JavaScript in `web/`, embedded in the binary at build time. A new file needs a route
+in `src/server.rs`. For strokes and messages, see [drawing.md](drawing.md).
+
+- **`/icons.js` is not in `web/`.** The server makes it from `assets/icons`. To serve the page without
+  the app, see [assets/icons](../assets/icons/README.md).
+- **Over Wi-Fi the page is not a secure context**, so `pointerrawupdate` and the wake lock are missing.
+  They work over USB (`localhost`). Every feature has to work without them.
+- **`web/toolbar.js` never touches the canvas or the socket.** It asks `web/app.js` through the actions it
+  is created with, and `web/app.js` reads and updates it through what `createToolbar` returns.
+- **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
+  canvas. Trace through it, and send positions relative to the screen.
+
+## Nothing may stay over the canvas
+
+It would lose its low latency.
+
+- The toolbar takes its own space, also in portrait, where `park` in `web/app.js` moves it down to the
+  picture.
+- Panels, notices and hints lie over the canvas only for a moment. A pen that touches the screen removes
+  them at once and draws (`toolbar.contact()`). No animation may delay it, one that is leaving takes no
+  input, and only `transform` and `opacity` move.
+- Only `#loupe` may be there during a stroke. It shows what a finger hides while it drags a shape or
+  picks a color.
+
+## Fingers
+
+- A finger draws only where no pen was ever seen, or where "Draw with finger" is on (`fingerDraws` in
+  `web/app.js`). Otherwise fingers only move the view. The switch is in "More" once a pen has been seen,
+  and the pen never turns it off.
+- A drawing finger goes the way of the pen, but sends nothing until it has moved or lifted, so that the
+  start of a pinch leaves no mark anywhere.
+- With the text tool a finger places the note, or asks for one, on lifting after a short tap. The pen
+  places it on contact.
+- A finger's tap that closes a panel draws nothing. Every contact of the pen counts.
+- A thumb that rests beside the picture takes no part.
+
+## Phones
+
+- The phone layout is one media query, the same in `web/style.css` and `web/toolbar.js` (`PHONE`):
+  narrow, or as short as a phone on its side. Below 360 wide a second pair (`tight`) puts the actions on
+  two lines. Change each pair together.
+- Which control moves to "More", and when, is under Tablet in [DESIGN.md](../DESIGN.md).

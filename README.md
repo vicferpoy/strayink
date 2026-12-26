@@ -49,7 +49,7 @@ computer's screen live to draw on.
   until reopened from that icon. Closing the window doesn't quit, and only one copy runs: opening the
   app again brings the window back.
 
-Early prototype: it has only been run on Windows.
+Early prototype.
 
 ## Run it
 
