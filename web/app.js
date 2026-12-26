@@ -434,7 +434,7 @@ function apply(command) {
       break;
     case "visibility":
       shownOnComputer = command.visible;
-      if (!shownOnComputer) resetHover();
+      if (!shownOnComputer) cancelHover();
       break;
     case "share":
       // Nothing drawn over what was shared fits what is shared now, and undo must not bring it back.
@@ -659,7 +659,7 @@ function cancelHover() {
   hoverRequest = pendingHover = null;
 }
 
-/** Once the pointer is cleared, hidden or disconnected, the next position is new. */
+/** Once the pointer is cleared or disconnected, the next position is new. */
 function resetHover() {
   cancelHover();
   lastHover = null;
