@@ -116,7 +116,6 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     let server = Background::start()?;
     let runtime = server.handle.clone();
-    rune::set_gpu_power_preference(rune::wgpu::PowerPreference::LowPower);
     // The icon `build.rs` puts in the executable. On macOS there is no bundle to carry one.
     #[cfg(windows)]
     rune::set_app_icon_resource(1);
@@ -170,6 +169,10 @@ fn run() -> Result<(), Box<dyn Error>> {
         let window = app.handle();
         let copy: server::CopyImage = Arc::new(move |image, done| {
             window.update(move |_, tx| {
+                // A stalled window may wake after the tablet's request has timed out.
+                if done.is_closed() {
+                    return;
+                }
                 let content = ClipboardContent::new("").with_image(image);
                 tx.copy_rich_then(content, move |_: &mut control::State, result, _| {
                     done.send(result.is_ok()).ok();

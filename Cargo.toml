@@ -13,6 +13,7 @@ jpeg-encoder = { version = "0.7", features = ["simd"] }
 qrcode = { version = "0.15", default-features = false }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
     "accessibility",
+    "aat",
     "icons",
     "layer-effects",
     "macos-standard-menus",

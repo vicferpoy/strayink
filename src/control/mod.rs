@@ -136,6 +136,16 @@ fn picture_id(source: Source) -> String {
     format!("picture-{source:?}")
 }
 
+/// At most one thumbnail job shares the blocking pool with screen encoding.
+enum Listing {
+    Idle,
+    Running,
+    /// Once the current job finishes, list the latest tab once.
+    Again,
+    /// The window was hidden while the job was running.
+    Discard,
+}
+
 pub struct State {
     control: Control,
     handle: AppHandle<State>,
@@ -148,8 +158,7 @@ pub struct State {
     /// The displays and windows to pick from, `None` until they are listed.
     screens: Option<Vec<Card>>,
     windows: Option<Vec<Card>>,
-    /// Ignore thumbnails still being taken when the window was hidden.
-    listing: u64,
+    listing: Listing,
     status: Status,
     /// What the shared source looked like when it was chosen.
     preview: Option<Pixels>,
@@ -191,18 +200,26 @@ pub struct State {
 
 impl State {
     /// Lists what can be shared in the current mode, off the UI thread.
-    fn list(&self) {
+    fn list(&mut self) {
         let mode = self.mode;
         if mode == Mode::Region {
             return;
         }
+        if !matches!(self.listing, Listing::Idle) {
+            self.listing = Listing::Again;
+            return;
+        }
+        self.listing = Listing::Running;
         let handle = self.handle.clone();
-        let listing = self.listing;
         self.control.runtime.spawn_blocking(move || {
             let choices = if mode == Mode::Screen { source::displays() } else { source::windows() };
             handle.update(move |state, _| {
-                if state.listing != listing {
+                let listing = std::mem::replace(&mut state.listing, Listing::Idle);
+                if state.page != Page::Choose || matches!(listing, Listing::Discard) {
                     return;
+                }
+                if matches!(listing, Listing::Again) {
+                    return state.list();
                 }
                 let cards = Some(choices.into_iter().map(Card::from).collect());
                 match mode {
@@ -281,7 +298,9 @@ impl State {
     }
 
     fn hide(&mut self) {
-        self.listing += 1;
+        if !matches!(self.listing, Listing::Idle) {
+            self.listing = Listing::Discard;
+        }
         self.screens = None;
         self.windows = None;
         self.handle.hide();
@@ -552,7 +571,7 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         direction: 0.0,
         screens: None,
         windows: None,
-        listing: 0,
+        listing: Listing::Idle,
         status: Status::Idle,
         preview: None,
         lost: None,

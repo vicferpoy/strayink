@@ -1,5 +1,6 @@
 //! Serves the tablet page, shares the drawing with every tablet and streams the screen.
 
+use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, TcpListener, UdpSocket};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -25,6 +26,10 @@ pub const PORT: u16 = 7420;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Tablets ping several times per second, so a silent one is gone.
 const TABLET_TIMEOUT: Duration = Duration::from_secs(5);
+/// Tell the tablet if the window never answers a clipboard request.
+const COPY_TIMEOUT: Duration = Duration::from_secs(5);
+/// Allow a second press without queuing an unbounded number of pictures on a stalled window.
+const COPY_LIMIT: usize = 2;
 /// How long a tablet has to answer that the app is quitting.
 const GOODBYE: Duration = Duration::from_millis(500);
 const CHANGE_BACKLOG: usize = 1024;
@@ -356,6 +361,7 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
         stalled.mark_changed();
     }
     let mut quitting = session.canvas.quitting.subscribe();
+    let mut copying = VecDeque::new();
     // Leaving is a close frame, or whatever ends a page that said it went to the background.
     // Silence, an error and an end without either lose the tablet.
     let (mut closed, mut away) = (false, false);
@@ -398,7 +404,7 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
                     let mut stop = quitting.clone();
                     tokio::select! {
                         _ = stop.changed() => true,
-                        open = receive_drawing(&mut socket, &session, data) => open,
+                        open = receive_drawing(&mut socket, &session, data, &mut copying) => open,
                     }
                 }
                 Ok(Some(Ok(Message::Close(_)))) => {
@@ -408,6 +414,9 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
                 Ok(Some(Ok(_))) => true,
                 Ok(Some(Err(_)) | None) | Err(_) => false,
             },
+            // The tablet disconnects after five seconds without a reply. Keep answering
+            // pings and relaying strokes while the window has the clipboard request.
+            ok = copy_result(&mut copying) => send(&mut socket, &Reply::Copied { ok }).await,
             change = changes.recv() => match change {
                 Ok(change) if change.origin == Some(tablet.id) => true,
                 Ok(change) => send(&mut socket, &change.command).await,
@@ -445,11 +454,25 @@ async fn answer(socket: &mut WebSocket, request: Request) -> bool {
     }
 }
 
-async fn receive_drawing(socket: &mut WebSocket, session: &Session, data: Bytes) -> bool {
+type PendingCopy = std::pin::Pin<Box<tokio::time::Timeout<oneshot::Receiver<bool>>>>;
+
+async fn copy_result(copying: &mut VecDeque<PendingCopy>) -> bool {
+    let Some(copied) = copying.front_mut() else { return std::future::pending().await };
+    let ok = matches!(copied.await, Ok(Ok(true)));
+    copying.pop_front();
+    ok
+}
+
+async fn receive_drawing(
+    socket: &mut WebSocket, session: &Session, data: Bytes, copying: &mut VecDeque<PendingCopy>,
+) -> bool {
     let Some(&action @ (COPY | SNAPSHOT)) = data.first() else {
         eprintln!("ignored a binary message with an unknown action");
         return true;
     };
+    if action == COPY && copying.len() >= COPY_LIMIT {
+        return send(socket, &Reply::Copied { ok: false }).await;
+    }
     let (screen, snapshots) = (session.screen.clone(), session.snapshots.clone());
     let keep = move || -> Result<Option<ClipboardImage>, Box<dyn std::error::Error>> {
         let kind = screen.kind();
@@ -469,7 +492,8 @@ async fn receive_drawing(socket: &mut WebSocket, session: &Session, data: Bytes)
         Ok(Ok(Some(image))) => {
             let (done, copied) = oneshot::channel();
             (session.copy)(image, done);
-            copied.await.unwrap_or(false)
+            copying.push_back(Box::pin(tokio::time::timeout(COPY_TIMEOUT, copied)));
+            return true;
         }
         Ok(Ok(None)) => true,
         _ => false,

@@ -302,7 +302,9 @@ fn snapshots() {
         send(&mut tablet, 0, &drawing);
         let (image, done) = computer.clipboard.recv_timeout(REPLY_TIMEOUT).unwrap();
         assert_eq!(xcap::image::load_from_memory(image.png()).unwrap().into_rgba8(), png);
-        tablet.assert_silence();
+        // The tablet must still hear from the computer while the clipboard is busy.
+        tablet.send(json!({ "type": "ping", "sent": 1.0 }));
+        assert_eq!(tablet.next_change(), json!({ "type": "pong", "sent": 1.0 }));
         done.send(ok).unwrap();
         assert_eq!(tablet.next_change(), json!({ "type": "copied", "ok": ok }));
     }
