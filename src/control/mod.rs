@@ -521,12 +521,15 @@ impl State {
             self.stopped(tx);
         }
         if lost {
+            let was_visible = self.handle.is_visible();
             self.choose(self.mode, tx);
             // Also when the list was open already: the card that had the focus may be gone.
             tx.focus(self.mode.name(), tx.by_keys());
             // Say why, without taking the keyboard from whoever is working.
             self.handle.show();
-            self.list();
+            if !was_visible {
+                self.list();
+            }
         } else if self.page == Page::Session && self.panel() != panel && tx.focus_within("actions") {
             // The button that had the focus leaves with its side.
             tx.focus("change", tx.by_keys());

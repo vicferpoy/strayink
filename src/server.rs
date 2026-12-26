@@ -28,7 +28,7 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 const TABLET_TIMEOUT: Duration = Duration::from_secs(5);
 /// Tell the tablet if the window never answers a clipboard request.
 const COPY_TIMEOUT: Duration = Duration::from_secs(5);
-/// Allow a second press without queuing an unbounded number of pictures on a stalled window.
+/// Maximum pending clipboard replies per tablet.
 const COPY_LIMIT: usize = 2;
 /// How long a tablet has to answer that the app is quitting.
 const GOODBYE: Duration = Duration::from_millis(500);
@@ -399,8 +399,7 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
                     }
                 },
                 Ok(Some(Ok(Message::Binary(data)))) => {
-                    // The window can go away with a clipboard write still pending. Leave the
-                    // quit notice unread for the close handshake below.
+                    // Leave the quit notice unread for the close handshake below while encoding runs.
                     let mut stop = quitting.clone();
                     tokio::select! {
                         _ = stop.changed() => true,
