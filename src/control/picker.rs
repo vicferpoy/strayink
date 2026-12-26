@@ -44,6 +44,7 @@ pub struct Pickers {
 }
 
 pub struct Picker {
+    runtime: tokio::runtime::Handle,
     index: usize,
     origin: (i32, i32),
     scale: f32,
@@ -71,12 +72,13 @@ impl Pickers {
 
     /// Puts a layer over each of `displays`, with `current` selected on its own. That one gets the
     /// keys, so that they act on the selection; a press on another layer moves them there.
-    pub fn open(&self, displays: &[rune::Display], current: Option<Area>) {
+    pub fn open(&self, displays: &[rune::Display], current: Option<Area>, runtime: &tokio::runtime::Handle) {
         close(&self.open);
         let selected = current.and_then(|area| displays.iter().position(|display| origin(display) == area.origin));
         for (index, display) in displays.iter().enumerate() {
             let (scale, size) = measure(display);
             let picker = Picker {
+                runtime: runtime.clone(),
                 index,
                 origin: origin(display),
                 scale,
@@ -133,11 +135,13 @@ impl Picker {
         let rect = Rect { x: x as i32, y: y as i32, width: width as u32, height: height as u32 };
         let (app, origin) = (self.app.clone(), self.origin);
         close(&self.open);
-        std::thread::spawn(move || {
-            std::thread::sleep(HIDE_DELAY);
-            let Some(display) = source::display_at(origin) else { return app.focus() };
-            let source = Source::Region(display, rect);
-            let preview = source::preview(source);
+        self.runtime.spawn(async move {
+            tokio::time::sleep(HIDE_DELAY).await;
+            let capture = tokio::task::spawn_blocking(move || {
+                let source = Source::Region(source::display_at(origin)?, rect);
+                Some((source, source::preview(source)))
+            });
+            let Ok(Some((source, preview))) = capture.await else { return app.focus() };
             app.update(move |state, tx| {
                 let detail = format!("{} × {}", rect.width, rect.height);
                 // From another window, so no input of this one asks for the motion.

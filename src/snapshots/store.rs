@@ -1,13 +1,13 @@
 //! The snapshots taken since the app started. They live in memory and nowhere else.
 
 use std::error::Error;
-use std::io::Cursor;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use axum::body::Bytes;
 use rune::Pixels;
 use tokio::sync::watch;
-use xcap::image::{ImageFormat, RgbaImage, imageops};
+use xcap::image::{RgbaImage, imageops};
+
+use crate::screen;
 
 /// The largest preview, in pixels: a hanging print at its largest on a screen with two pixels per
 /// point.
@@ -29,9 +29,8 @@ pub struct Snapshot {
     pub kind: Kind,
     /// The local time it was taken, as `HH:MM:SS`.
     pub time: String,
-    /// The picture with the drawing. A 4K one is 33 MB as pixels, so it is only decoded to be shown
-    /// or copied.
-    pub png: Bytes,
+    /// Share the encoded picture with the clipboard. Only the viewer needs the full pixels.
+    pub png: Arc<[u8]>,
     pub preview: Pixels,
 }
 
@@ -57,19 +56,13 @@ impl Snapshots {
     pub fn add(&self, image: RgbaImage, kind: Kind) -> Result<u64, Box<dyn Error>> {
         // To the second: several are often taken in one minute, one after another.
         let time = chrono::Local::now().format("%H:%M:%S").to_string();
-        let mut png = Cursor::new(Vec::new());
-        image.write_to(&mut png, ImageFormat::Png)?;
+        let png = screen::png(&image)?;
         let (width, height) = image.dimensions();
         let shrink = (width as f32 / PREVIEW.0 as f32).max(height as f32 / PREVIEW.1 as f32).max(1.0);
         let side = |pixels: u32| ((pixels as f32 / shrink).round() as u32).max(1);
         let preview = imageops::thumbnail(&image, side(width), side(height));
         let (preview_width, preview_height) = preview.dimensions();
         let preview = Pixels::from_rgba(preview_width, preview_height, preview.into_raw());
-
-        let mut png = png.into_inner();
-        // The encoder leaves room to spare, which would be kept as long as the snapshot.
-        png.shrink_to_fit();
-        let png = png.into();
 
         let mut inner = self.lock();
         let id = inner.taken;

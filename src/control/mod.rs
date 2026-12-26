@@ -148,6 +148,8 @@ pub struct State {
     /// The displays and windows to pick from, `None` until they are listed.
     screens: Option<Vec<Card>>,
     windows: Option<Vec<Card>>,
+    /// Ignore thumbnails still being taken when the window was hidden.
+    listing: u64,
     status: Status,
     /// What the shared source looked like when it was chosen.
     preview: Option<Pixels>,
@@ -195,9 +197,13 @@ impl State {
             return;
         }
         let handle = self.handle.clone();
-        std::thread::spawn(move || {
+        let listing = self.listing;
+        self.control.runtime.spawn_blocking(move || {
             let choices = if mode == Mode::Screen { source::displays() } else { source::windows() };
             handle.update(move |state, _| {
+                if state.listing != listing {
+                    return;
+                }
                 let cards = Some(choices.into_iter().map(Card::from).collect());
                 match mode {
                     Mode::Screen => state.screens = cards,
@@ -274,13 +280,20 @@ impl State {
         self.tray.as_ref().is_some_and(|tray| tray.host_shown() == Some(true))
     }
 
+    fn hide(&mut self) {
+        self.listing += 1;
+        self.screens = None;
+        self.windows = None;
+        self.handle.hide();
+    }
+
     /// Takes the window off the screen. Without the icon next to the clock it couldn't be reached
     /// again, so the app quits instead.
     fn close(&mut self) {
         // It comes back with the line closed.
         self.retire_line();
         match self.has_tray() {
-            true => self.handle.hide(),
+            true => self.hide(),
             false => self.control.actions.run(Action::Quit),
         }
     }
@@ -294,7 +307,7 @@ impl State {
             return;
         }
         self.retired = true;
-        self.handle.hide();
+        self.hide();
         if self.status.area().is_some() {
             self.control.actions.run(Action::HideBar);
         }
@@ -308,7 +321,7 @@ impl State {
             // Not while someone is looking at the snapshots in it.
             if !self.shelf.open() {
                 self.retire_line();
-                self.handle.hide();
+                self.hide();
             }
         }
     }
@@ -415,8 +428,8 @@ impl State {
         self.copied = Some(key);
         self.copies += 1;
         let (handle, copies) = (self.handle.clone(), self.copies);
-        std::thread::spawn(move || {
-            std::thread::sleep(COPIED_FOR);
+        self.control.runtime.spawn(async move {
+            tokio::time::sleep(COPIED_FOR).await;
             handle.update(move |state, _| {
                 if state.copies == copies {
                     state.copied = None;
@@ -433,7 +446,7 @@ impl State {
         };
         // Out of the way, so that what is under this window can be selected.
         tx.minimize();
-        self.pickers.open(&self.control.sharing.displays(), current);
+        self.pickers.open(&self.control.sharing.displays(), current, &self.control.runtime);
     }
 
     /// Takes in what changed elsewhere. Returns whether there is anything new to show.
@@ -520,7 +533,7 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
     let follow = move |_: &rune::DisplayEvent, displays: &[rune::Display]| {
         sharing.set_displays(displays.to_vec());
     };
-    let shelf = Shelf::new(handle.clone(), control.snapshots.clone());
+    let shelf = Shelf::new(handle.clone(), control.snapshots.clone(), &control.runtime);
     let app = app
         .on_close_request(|state, _| {
             state.close();
@@ -539,6 +552,7 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         direction: 0.0,
         screens: None,
         windows: None,
+        listing: 0,
         status: Status::Idle,
         preview: None,
         lost: None,

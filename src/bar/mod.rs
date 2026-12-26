@@ -228,9 +228,11 @@ impl Bar {
         handle: Handle,
         snapshots: Snapshots,
         viewer: Option<OverlayHandle<Viewer>>,
+        runtime: runtime::Handle,
     ) -> Self {
         let (post, close) = (handle.clone(), handle.clone());
         let host = Host {
+            runtime,
             post: Arc::new(move |change: Change| {
                 post.update(move |bar, tx| {
                     change(&mut bar.line);
@@ -624,8 +626,9 @@ pub fn install<S>(
         let actions = actions.clone();
         Arc::new(move |action| actions.run(action))
     };
-    let viewer = viewing::install(app, handle.clone());
-    let overlay = app.overlay(spec, Bar::new(run, handle.clone(), snapshots.clone(), Some(viewer.clone())));
+    let viewer = viewing::install(app, handle.clone(), runtime.clone());
+    let bar = Bar::new(run, handle.clone(), snapshots.clone(), Some(viewer.clone()), runtime.clone());
+    let overlay = app.overlay(spec, bar);
     overlay.set_suspend_during_file_dialog(true);
     handle.overlay.set(overlay.clone()).ok();
     let keys = keys::install(app, handle.clone());

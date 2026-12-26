@@ -13,7 +13,7 @@ use crate::screen;
 use crate::snapshots::Embeds;
 use crate::snapshots::viewer::{self, Event, Scene, Viewer};
 
-pub fn install<S>(app: &mut App<S>, bar: Handle) -> OverlayHandle<Viewer> {
+pub fn install<S>(app: &mut App<S>, bar: Handle, runtime: tokio::runtime::Handle) -> OverlayHandle<Viewer> {
     let options = OverlayOptions {
         placement: Some(over([1280.0, 720.0])),
         level: OverlayLevel::AboveOverlays,
@@ -27,7 +27,7 @@ pub fn install<S>(app: &mut App<S>, bar: Handle) -> OverlayHandle<Viewer> {
         .on_key(|viewer: &mut Viewer, event: &KeyEvent, tx: &mut Tx| viewer.key::<Viewer>(event, tx));
     spec.poll = Some(Viewer::tick);
     let tell = move |event| bar.update(move |bar, tx| bar.heard(event, tx));
-    let overlay = app.overlay(spec, Viewer::new(tell));
+    let overlay = app.overlay(spec, Viewer::new(runtime, tell));
     overlay.set_suspend_during_file_dialog(true);
     overlay
 }
@@ -117,7 +117,7 @@ impl Bar {
                 self.handle.take_back();
             }
             event => {
-                deleted = self.line.heard(&event);
+                deleted = self.line.heard(&event, tx);
                 if matches!(event, Event::Delete) && self.line.viewing().is_none() {
                     overlay.update(|viewer, tx| viewer.dismiss(tx));
                 }

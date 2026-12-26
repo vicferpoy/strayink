@@ -427,11 +427,11 @@ impl Screen {
     }
 }
 
-/// Puts a picture on the computer's clipboard.
-pub fn copy_image(image: RgbaImage) -> Result<()> {
-    let (width, height) = (image.width() as usize, image.height() as usize);
-    let image = arboard::ImageData { width, height, bytes: image.into_raw().into() };
-    Ok(arboard::Clipboard::new()?.set_image(image)?)
+/// Copy and Snapshot use the same fast PNG encoder, off the UI and server threads.
+pub fn png(image: &RgbaImage) -> Result<Arc<[u8]>> {
+    let mut png = Cursor::new(Vec::new());
+    image.write_to(&mut png, ImageFormat::Png)?;
+    Ok(png.into_inner().into())
 }
 
 /// Publishes what is shared every time it changes, until the last tablet leaves or sharing moves

@@ -12,7 +12,10 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use rune::{Color, Cx, DragItem, El, FileDialogOptions, Icon, Key, KeyEvent, Live, LiveShape, Phase, Pixels, Shape, Tx, WheelEvent};
+use rune::{
+    ClipboardContent, ClipboardImage, Color, Cx, DragItem, El, FileDialogOptions, Icon, Key, KeyEvent,
+    Live, LiveShape, Phase, Pixels, Shape, Tx, WheelEvent,
+};
 use xcap::image;
 
 use super::rope::{self, CORD_END, KNOTS, Rope};
@@ -20,7 +23,6 @@ use super::theme::{self, Setting};
 use super::viewer::{Event, Plane, Pose, Scene};
 use super::{Snapshot, Snapshots, art, line};
 use crate::control::style;
-use crate::screen;
 use crate::spring::smooth;
 
 /// What a snapshot's buttons do with it.
@@ -36,6 +38,7 @@ pub type Change = Box<dyn FnOnce(&mut Clothesline) + Send>;
 /// What the clothesline needs from the view that embeds it, from any thread.
 #[derive(Clone)]
 pub struct Host {
+    pub runtime: tokio::runtime::Handle,
     /// Makes a change later on the UI thread, then draws it.
     pub post: Arc<dyn Fn(Change) + Send + Sync>,
     /// Takes the line back.
@@ -628,13 +631,13 @@ impl Clothesline {
 
     /// Does to the line what was asked for in the viewer. Gives where the snapshot it showed was, if
     /// that one is gone. Closing it, and what follows, is for whoever has the viewer.
-    pub fn heard(&mut self, event: &Event) -> Option<usize> {
+    pub fn heard(&mut self, event: &Event, tx: &mut Tx) -> Option<usize> {
         let mut deleted = None;
         match *event {
             Event::Step(delta) => self.look(delta),
             Event::Copy => {
                 if let Some(id) = self.viewing {
-                    self.copy(id);
+                    self.copy(id, tx);
                 }
             }
             Event::Saving => self.saving = true,
@@ -682,7 +685,7 @@ impl Clothesline {
             return;
         }
         let host = self.host.clone();
-        std::thread::spawn(move || {
+        self.host.runtime.spawn_blocking(move || {
             let picture = image::load_from_memory(&shot.png).ok().map(|picture| {
                 let rgba = picture.into_rgba8();
                 let (width, height) = rgba.dimensions();
@@ -707,7 +710,7 @@ impl Clothesline {
     pub fn run<S: Embeds>(&mut self, action: Action, id: u64, tx: &mut Tx) {
         self.selected = id;
         match action {
-            Action::Copy => self.copy(id),
+            Action::Copy => self.copy(id, tx),
             Action::Save => self.save::<S>(id, tx),
         }
     }
@@ -900,8 +903,8 @@ impl Clothesline {
         self.done = Some((id, action, worked));
         self.dones += 1;
         let (host, number) = (self.host.clone(), self.dones);
-        std::thread::spawn(move || {
-            std::thread::sleep(theme::FEEDBACK);
+        self.host.runtime.spawn(async move {
+            tokio::time::sleep(theme::FEEDBACK).await;
             // A later action has its own moment.
             host.post(move |line| {
                 if line.dones == number {
@@ -912,16 +915,15 @@ impl Clothesline {
     }
 
     /// Puts a snapshot on the computer's clipboard.
-    pub fn copy(&mut self, id: u64) {
-        let Some(shot) = self.shots.iter().find(|shot| shot.id == id).cloned() else { return };
+    fn copy(&mut self, id: u64, tx: &mut Tx) {
+        let Some(shot) = self.shots.iter().find(|shot| shot.id == id) else { return };
+        let Some(image) = ClipboardImage::from_png(shot.png.clone()) else {
+            return self.tell(id, Action::Copy, false);
+        };
         let host = self.host.clone();
-        std::thread::spawn(move || {
-            let copied = image::load_from_memory(&shot.png)
-                .map_err(Into::into)
-                .and_then(|picture| screen::copy_image(picture.into_rgba8()))
-                .map_err(|error| eprintln!("copy failed: {error}"))
-                .is_ok();
-            host.post(move |line| line.tell(id, Action::Copy, copied));
+        let content = ClipboardContent::new("").with_image(image);
+        tx.copy_rich_then_erased(content, move |_, result, _| {
+            host.post(move |line| line.tell(id, Action::Copy, result.is_ok()));
         });
     }
 
@@ -931,6 +933,7 @@ impl Clothesline {
         self.saving = true;
         let host = self.host.clone();
         save_dialog(
+            self.host.runtime.clone(),
             shot,
             tx,
             |state: &mut S| state.line_mut().saving = false,
@@ -986,7 +989,7 @@ impl Clothesline {
             _ if event.is_command('z') => self.undo(),
             _ if event.is_command('c') => {
                 if let Some(id) = acted {
-                    self.copy(id);
+                    self.copy(id, tx);
                 }
             }
             _ if event.is_command('s') => {
@@ -1012,6 +1015,7 @@ pub fn drag_item(shot: &Arc<Snapshot>) -> DragItem {
 /// `done`, from any thread, once it is known whether the file was written: `None` if the person
 /// didn't want it after all.
 pub fn save_dialog<S: 'static>(
+    runtime: tokio::runtime::Handle,
     shot: Arc<Snapshot>,
     tx: &mut Tx,
     answered: impl FnOnce(&mut S) + 'static,
@@ -1027,7 +1031,7 @@ pub fn save_dialog<S: 'static>(
         answered(state);
         match answer {
             Ok(Some(path)) => {
-                std::thread::spawn(move || {
+                runtime.spawn_blocking(move || {
                     let saved = std::fs::write(path, &shot.png).map_err(|error| eprintln!("could not save: {error}"));
                     done(Some(saved.is_ok()));
                 });

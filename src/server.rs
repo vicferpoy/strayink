@@ -12,8 +12,9 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::http::header::CONTENT_TYPE;
 use axum::response::{Html, IntoResponse};
 use axum::routing::get;
+use rune::ClipboardImage;
 use serde::{Deserialize, Serialize};
-use tokio::sync::{broadcast, watch};
+use tokio::sync::{broadcast, oneshot, watch};
 
 use crate::icons;
 use crate::ink::{Command, Ink, Step, Stroke};
@@ -195,8 +196,12 @@ impl Canvas {
     }
 }
 
+/// The window answers once the system has accepted or refused the image.
+pub type CopyImage = Arc<dyn Fn(ClipboardImage, oneshot::Sender<bool>) + Send + Sync>;
+
 #[derive(Clone)]
 pub struct Session {
+    pub copy: CopyImage,
     pub token: Arc<str>,
     pub canvas: Canvas,
     pub screen: Screen,
@@ -387,7 +392,15 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
                         true
                     }
                 },
-                Ok(Some(Ok(Message::Binary(data)))) => receive_drawing(&mut socket, &session, data).await,
+                Ok(Some(Ok(Message::Binary(data)))) => {
+                    // The window can go away with a clipboard write still pending. Leave the
+                    // quit notice unread for the close handshake below.
+                    let mut stop = quitting.clone();
+                    tokio::select! {
+                        _ = stop.changed() => true,
+                        open = receive_drawing(&mut socket, &session, data) => open,
+                    }
+                }
                 Ok(Some(Ok(Message::Close(_)))) => {
                     closed = true;
                     true
@@ -438,16 +451,29 @@ async fn receive_drawing(socket: &mut WebSocket, session: &Session, data: Bytes)
         return true;
     };
     let (screen, snapshots) = (session.screen.clone(), session.snapshots.clone());
-    let keep = move || {
+    let keep = move || -> Result<Option<ClipboardImage>, Box<dyn std::error::Error>> {
         let kind = screen.kind();
         let image = screen.annotated(&data[1..])?;
-        match action {
-            COPY => screen::copy_image(image),
-            _ => snapshots.add(image, kind).map(drop),
+        if action == SNAPSHOT {
+            snapshots.add(image, kind)?;
+            return Ok(None);
         }
+        // Rune's slower encoder can sometimes fit a large picture under its 32 MiB limit.
+        let image = ClipboardImage::from_png(screen::png(&image)?)
+            .or_else(|| ClipboardImage::from_rgba(image.width(), image.height(), &image))
+            .ok_or("the picture is too large for the clipboard")?;
+        Ok(Some(image))
     };
-    let keep = move || keep().map_err(|error| eprintln!("could not keep the picture: {error}")).is_ok();
-    let ok = tokio::task::spawn_blocking(keep).await.unwrap_or(false);
+    let keep = move || keep().map_err(|error| eprintln!("could not keep the picture: {error}"));
+    let ok = match tokio::task::spawn_blocking(keep).await {
+        Ok(Ok(Some(image))) => {
+            let (done, copied) = oneshot::channel();
+            (session.copy)(image, done);
+            copied.await.unwrap_or(false)
+        }
+        Ok(Ok(None)) => true,
+        _ => false,
+    };
     let reply = match action {
         COPY => Reply::Copied { ok },
         _ => Reply::Snapshot { saved: ok, count: session.snapshots.taken() },

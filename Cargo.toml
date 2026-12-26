@@ -6,7 +6,6 @@ license-file = "LICENSE"
 description = "Draw on top of any computer screen from a tablet with a stylus"
 
 [dependencies]
-arboard = "3"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 getrandom = "0.3"
@@ -14,9 +13,6 @@ jpeg-encoder = { version = "0.7", features = ["simd"] }
 qrcode = { version = "0.15", default-features = false }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
     "accessibility",
-    "aat",
-    "autohint",
-    "cpu-boot",
     "icons",
     "layer-effects",
     "macos-standard-menus",
@@ -26,13 +22,12 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958
     "png",
     "retained-paint",
     "text-full",
-    "tt-hinting",
 ] }
 # Rune's own SVG renderer, for the icon next to the clock. Keep the revision the same.
 rune-svg = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["svg"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 xcap = "0.11"
 
 # A build script's `cfg` is the system it runs on.
@@ -43,5 +38,29 @@ embed-resource = "3"
 tungstenite = "0.29"
 
 [profile.release]
-lto = "thin"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
 strip = "symbols"
+
+# Keep the screen diff and image codecs optimized for throughput.
+[profile.release.package.strayink]
+opt-level = 3
+# The package override otherwise resets stripping to debuginfo on our toolchain.
+strip = "symbols"
+
+[profile.release.package.jpeg-encoder]
+opt-level = 3
+
+[profile.release.package.png]
+opt-level = 3
+
+[profile.release.package.flate2]
+opt-level = 3
+
+[profile.release.package.fdeflate]
+opt-level = 3
+
+[profile.release.package.miniz_oxide]
+opt-level = 3

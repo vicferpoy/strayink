@@ -187,6 +187,7 @@ struct Parts {
 }
 
 pub struct Viewer {
+    runtime: tokio::runtime::Handle,
     tell: Arc<dyn Fn(Event) + Send + Sync>,
     scene: Option<Scene>,
     state: State,
@@ -217,8 +218,9 @@ pub struct Viewer {
 }
 
 impl Viewer {
-    pub fn new(tell: impl Fn(Event) + Send + Sync + 'static) -> Self {
+    pub fn new(runtime: tokio::runtime::Handle, tell: impl Fn(Event) + Send + Sync + 'static) -> Self {
         Self {
+            runtime,
             tell: Arc::new(tell),
             scene: None,
             state: State::Landed,
@@ -427,6 +429,7 @@ impl Viewer {
         (self.tell)(Event::Saving);
         let tell = self.tell.clone();
         save_dialog(
+            self.runtime.clone(),
             shot,
             tx,
             |state: &mut S| state.viewer().saving = false,

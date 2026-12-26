@@ -7,6 +7,8 @@
 - Sharing something else drops the drawing. Resizing a shared window keeps it.
 - A shared window's picture goes out only once the window has been in its place for a moment (`SETTLE` in
   `src/screen.rs`), or it would show what is behind.
+- `source::Locator` caches display geometry. Keep Rune's display events wired to `Sharing::set_displays`
+  so the follower and recorder refresh it.
 
 ## Recording
 

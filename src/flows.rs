@@ -6,11 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::runtime::Runtime;
 use tokio::sync::watch;
 use tungstenite::{Error, Message, WebSocket};
 use xcap::image::{ImageFormat, Rgba, RgbaImage};
 
+use crate::Background;
 use crate::ink::Ink;
 use crate::paint::Layers;
 use crate::screen::{Picture, Screen};
@@ -31,7 +31,8 @@ struct Computer {
     snapshots: Snapshots,
     /// How many tablets are on `/ink`.
     tablets: watch::Receiver<usize>,
-    runtime: Runtime,
+    clipboard: std::sync::mpsc::Receiver<(rune::ClipboardImage, tokio::sync::oneshot::Sender<bool>)>,
+    runtime: Background,
 }
 
 impl Computer {
@@ -44,23 +45,27 @@ impl Computer {
         let snapshots = Snapshots::default();
         let tablets = watch::Sender::new(0);
         let count = tablets.subscribe();
+        let (copy, clipboard) = std::sync::mpsc::channel();
         let session = Session {
             token: TOKEN.into(),
             canvas: canvas.clone(),
             screen: Screen::showing(shown),
             snapshots: snapshots.clone(),
             tablets,
+            copy: Arc::new(move |image, done| {
+                copy.send((image, done)).ok();
+            }),
         };
-        let runtime = Runtime::new().unwrap();
-        runtime.spawn(server::serve(listener, session));
-        Self { address, canvas, pictures, snapshots, tablets: count, runtime }
+        let runtime = Background::start().unwrap();
+        runtime.handle.spawn(server::serve(listener, session));
+        Self { address, canvas, pictures, snapshots, tablets: count, clipboard, runtime }
     }
 
     /// Waits until this many tablets are connected. The server is done with one that left by then.
     fn await_tablets(&self, expected: usize) {
         let mut tablets = self.tablets.clone();
         let reached = async { tokio::time::timeout(REPLY_TIMEOUT, tablets.wait_for(|&count| count == expected)).await.map(|_| ()) };
-        self.runtime.block_on(reached).expect("the tablets that should be connected");
+        self.runtime.handle.block_on(reached).expect("the tablets that should be connected");
     }
 
     fn connect(&self, path: &str, token: &str) -> Tablet {
@@ -274,17 +279,17 @@ fn snapshots() {
     let computer = Computer::start();
     let (mut tablet, _) = computer.join();
     computer.show(RgbaImage::from_pixel(100, 60, Rgba([0, 0, 255, 255])));
-    let take = |tablet: &mut Tablet, drawing: &RgbaImage| {
-        let mut message = Cursor::new(vec![1]);
+    let send = |tablet: &mut Tablet, action, drawing: &RgbaImage| {
+        let mut message = Cursor::new(vec![action]);
         message.set_position(1);
         drawing.write_to(&mut message, ImageFormat::Png).unwrap();
         tablet.0.send(Message::binary(message.into_inner())).unwrap();
-        tablet.next_change()
     };
 
     let mut drawing = RgbaImage::new(100, 60);
     drawing.put_pixel(30, 20, Rgba([255, 0, 0, 255]));
-    let reply = take(&mut tablet, &drawing);
+    send(&mut tablet, 1, &drawing);
+    let reply = tablet.next_change();
     assert_eq!(reply, json!({ "type": "snapshot", "saved": true, "count": 1 }));
     let kept = computer.snapshots.kept();
     let png = xcap::image::load_from_memory(&kept[0].png).unwrap().into_rgba8();
@@ -292,13 +297,35 @@ fn snapshots() {
     assert_eq!(png.get_pixel(30, 20), &Rgba([255, 0, 0, 255]));
     assert_eq!(png.get_pixel(0, 0), &Rgba([0, 0, 255, 255]));
 
+    // Copy waits for the system's answer, including a refusal, and adds no snapshot.
+    for ok in [true, false] {
+        send(&mut tablet, 0, &drawing);
+        let (image, done) = computer.clipboard.recv_timeout(REPLY_TIMEOUT).unwrap();
+        assert_eq!(xcap::image::load_from_memory(image.png()).unwrap().into_rgba8(), png);
+        tablet.assert_silence();
+        done.send(ok).unwrap();
+        assert_eq!(tablet.next_change(), json!({ "type": "copied", "ok": ok }));
+    }
+
     // A tablet that joins knows how many there are.
     assert_eq!(computer.connect("ink", TOKEN).receive()["snapshots"], 1);
 
     // A drawing painted for another size of screen is refused.
-    let reply = take(&mut tablet, &RgbaImage::new(60, 100));
+    send(&mut tablet, 1, &RgbaImage::new(60, 100));
+    let reply = tablet.next_change();
     assert_eq!(reply, json!({ "type": "snapshot", "saved": false, "count": 1 }));
     assert_eq!(computer.snapshots.kept().len(), 1);
+
+    // Quitting still closes the connection if the window never answers.
+    send(&mut tablet, 0, &drawing);
+    let _pending = computer.clipboard.recv_timeout(REPLY_TIMEOUT).unwrap();
+    computer.canvas.quit();
+    match tablet.0.read().unwrap() {
+        Message::Close(Some(frame)) => assert_eq!(u16::from(frame.code), 4001),
+        other => panic!("expected the app to close the connection, got {other:?}"),
+    }
+    drop(tablet);
+    computer.await_tablets(0);
 }
 
 #[test]
