@@ -1,105 +1,146 @@
-<h1>
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo/lockup-on-dark.svg">
     <img src="assets/logo/lockup-on-light.svg" alt="Strayink" width="270" height="56">
   </picture>
-</h1>
+</p>
 
-Draw on top of any computer screen from a tablet with a stylus. The computer shows a transparent
-overlay that lets every click through; the tablet only needs a browser, where it shows the
-computer's screen live to draw on.
+<p align="center">
+  Draw on your computer's screen from the browser on your phone or tablet.<br>
+  Circle a button in a review, jot a question beside it and take a snapshot.
+</p>
 
-- Share a whole screen, an application window or a region you drag on the screen. A thin outline
-  shows what is shared, and can be switched off. A window is followed as it moves and changes size,
-  and whatever covers it is shared too.
-- Eight brushes with their own thickness and opacity, from a pressure-sensitive pen to a
-  highlighter, fifteen shapes with outline, tint or solid fills, and a stroke eraser.
-- Without a pen, one finger draws. From the first time the page sees a pen, fingers only move the
-  view, so the palm can rest, and the device remembers it. "Draw with finger" in the "More" panel
-  brings finger drawing back.
-- Write a note with the device's keyboard, dictation or pen handwriting, in a size from 12 to 96
-  points, then tap where it goes. Long lines wrap to stay on the shared screen. It is one more stroke:
-  erased, undone and copied like the others.
-- Hold the pen still before lifting it to make a rectangle or ellipse as wide as it is tall, or to
-  turn a line or arrow to the nearest 45°. A switch in the shapes panel does it without waiting.
-- A grid of 165 tones, the latest colors used, any other one, or one picked from the shared screen.
-- The toolbar folds away, and its drawing tools can move to the other side for the left hand. With a
-  keyboard: `Ctrl+Z` undoes, `Ctrl+Shift+Z` redoes and `0` shows the whole screen.
-- It works on a phone too, held either way: the toolbar is smaller, its panels open from the bottom
-  and folding moves into the "More" panel. On a narrow one full screen does too, and copying while
-  zoomed in.
-- Pinch with two fingers to zoom in up to 800% and draw on small details. Tap the percentage to
-  see the whole screen again. With a mouse or trackpad, hold `Ctrl` and use the wheel.
-- The drawing lives on the computer. Every tablet shows the same one, and undoing, redoing or
-  clearing it anywhere does so everywhere. Undo also brings back a cleared drawing.
-- Once a tablet draws, a small bar shows at the top of what is shared, and stays out of captures.
-  Unfold it to hide the drawing or the outline, clear the drawing, open the snapshots, share something
-  else or stop. Drag it by its mark, its grip or any blank part. Hidden, it comes back from the icon
-  next to the clock.
-- The ink button hides the drawing on the computer. Tablets keep showing it, and can go on drawing.
-  The outline has its own switch.
-- While a tablet is connected, the app's window can also hide the drawing, clear it and stop sharing.
-- The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
-- The snapshot button keeps such a screenshot on the computer. Neither button changes the drawing, so
-  several can show it step by step. Snapshots hang on a clothesline that comes out of the bar or below
-  the header of the app's window, opened and closed by each Snapshots button.
-- The app lives in the background. Once a tablet draws, its window goes away (unless its clothesline
-  is open) and an icon stays next to the clock (in the menu bar on macOS), with a menu to open the
-  window, change or stop what is shared, and quit. Minimize hides the window, bar and outline together
-  until reopened from that icon. Closing the window doesn't quit, and only one copy runs: opening the
-  app again brings the window back.
+<p align="center">
+  <img src="docs/media/review.gif" alt="Strayink's browser toolbar above a fictional booking page, with a handwritten 'Price?' and an arrow pointing at the circled 'Book a stay' button">
+</p>
 
-Early prototype.
+## Install
 
-## Run it
+Strayink is an early prototype for Windows and macOS, with no prebuilt releases yet. Install
+[Git](https://git-scm.com) and [Rust](https://rustup.rs), along with the platform prerequisites
+below.
 
-You need [Rust](https://rustup.rs) and a C++ toolchain: the Visual Studio C++ Build Tools on
-Windows, or the Xcode Command Line Tools (`xcode-select --install`) on macOS.
+- **Windows** — [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
+  with the C++ desktop workload.
+- **macOS** — Xcode Command Line Tools (`xcode-select --install`), plus
+  [Screen Recording permission](https://support.apple.com/guide/mac-help/control-access-to-screen-recording-on-mac-mchld6aa7d23/mac)
+  in **System Settings → Privacy & Security** for the app or terminal that launches Strayink.
 
 ```sh
-cargo run --release
+git clone https://github.com/vicferpoy/strayink.git
+cd strayink
+cargo install --path . --locked
 ```
 
-Choose what to share, then scan the QR code with the tablet. Both devices must be on the same
-network.
+Run `strayink`, or run `cargo run --release` straight from the checkout.
 
-## Connect over USB
+## Privacy and connecting
 
-USB avoids Wi-Fi delays and gives the page a secure context, which unlocks full-rate pen input and
-keeps the tablet awake. Enable USB debugging on the tablet, then:
+Strayink runs locally with no accounts or external servers, and streams only while sharing with a
+connected device. Each launch creates a new pairing link. Local traffic — including pictures of your
+screen — is not encrypted, so use a network you trust or connect over USB.
+
+Pick a **Screen**, **Window** or **Region**, scan the QR code with your phone or tablet on the
+same network and open the link in its browser — nothing to install on your device. A shared window
+is followed as it moves and resizes, and anything covering it is shared too.
+
+Draw with a pen or finger while clicks on the computer pass straight through the ink. Once
+connected, the window steps aside for a small draggable bar and an icon by the clock (in the menu
+bar on macOS). Switching to another source clears the ink. Use the bar, window or icon menu to
+**Stop sharing**, and choose **Quit Strayink** from that icon to exit completely.
+
+<details>
+<summary><strong>Connect over USB on Android</strong></summary>
+
+USB avoids Wi-Fi delays, keeps the device awake and unlocks full-rate pen input. Enable **USB
+debugging** on your Android phone or tablet, connect it by cable and forward port `7420` with `adb`
+from [Android SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools).
 
 ```sh
 adb reverse tcp:7420 tcp:7420
 ```
 
-Under **Over USB**, the app shows this command and the address to open on the tablet.
+Click **Over USB** in Strayink to copy this command and the `localhost` link to open on your
+device.
+
+</details>
+
+## Draw
+
+<p align="center">
+  <img src="docs/media/brushes.png" alt="The Brushes panel open in the toolbar over the booking page, showing eight brush stroke samples with size and opacity sliders" width="49%">
+  <img src="docs/media/shapes.png" alt="The Shapes panel open over the same booking page, showing fifteen shapes, outline, tint and solid fills, a size slider and the snap switch" width="49%">
+</p>
+
+- **Brushes and shapes.** Eight brushes with size and opacity (from a pressure-sensitive pen to a
+  highlighter), fifteen shapes with outline, tint or solid fills (arrows, brackets, bubbles,
+  numbered markers and more) and a stroke eraser. Hold still at the end — or use the snap switch —
+  for squares, circles and 45° angles.
+- **Notes and color.** Place wrapped notes with your device's keyboard, dictation or pen
+  handwriting. Pick from 165 colors, mix any shade, enter hex or sample from the screen.
+- **Pen, palm and zoom.** Once a pen touches the screen, fingers only pan and pinch-zoom up to 800%
+  (**Draw with finger** in **More** restores finger drawing). The toolbar folds, flips sides and
+  adapts to phones.
+- **Shared ink.** Connect more devices with **Add device** so strokes, undo and clear stay in sync
+  everywhere. Toggle **Ink** to hide the computer's overlay while devices keep drawing.
 
 ## Snapshots
 
-The line runs from the oldest snapshot to the newest. Run it with the wheel, a trackpad, its
-scrollbar or by dragging the bare cord. Pressing elsewhere takes the bar's line back; the window's
-line stays open while you use the window. Each print can be copied, saved, deleted, dragged into
-another app, or opened — over the whole screen from the bar, or inside the window — where it can also
-be seen at its actual size. With the keyboard: arrows, `Home` and `End` move along the line and the
-viewer, `Enter` opens and closes, `Delete` removes, `Shift+Delete` twice clears the line, `Ctrl+Z`
-brings back the last removal while the line is out, `Ctrl+C` copies, `Ctrl+S` saves and `Esc` closes.
+<p align="center">
+  <img src="docs/media/desktop.png" alt="Strayink's window on the computer showing Screen selection below three snapshots hanging on the clothesline" width="600">
+</p>
 
-Snapshots are kept in memory only: quitting the app loses whatever was not copied or saved.
+**Copy** puts the shared picture with ink on the computer's clipboard, even when ink is hidden.
+**Snapshot** hangs a print on a clothesline from the bar or window without clearing the ink.
 
-## Screenshots and screen sharing on Windows
+Copy, save, delete, drag a print into another app or click to view full size. Snapshots stay in
+memory until you quit.
 
-The overlay hides from screen captures so the drawing isn't streamed back to the tablet that made
-it. Other capture tools (Snipping Tool, OBS, video calls) don't see the drawing either; use the copy
-button for screenshots. The app's own window is left out of captures too, as it shows thumbnails of
-what there is to share. It adds the tablet's drawing to the picture of the screen the computer
-already has, so nothing changes on the computer's screen.
+<details>
+<summary><strong>Keyboard shortcuts</strong></summary>
 
-## Security
+**In the browser**
 
-Every launch creates a new pairing token, and only a device that has it can see the screen and draw.
-Traffic, including the picture of the screen, is not encrypted: use a network you trust or USB.
+- `Ctrl+Z` / `Cmd+Z` and `Ctrl+Shift+Z` / `Cmd+Shift+Z` — undo and redo
+- `0` — show the whole shared screen
+- `Ctrl` + wheel (or trackpad pinch) — zoom up to 800%
+- `Ctrl+Enter` / `Cmd+Enter` — finish a note so the next tap places it
+- `Esc` — close a panel or cancel color sampling
 
-## Font
+**In the snapshots line and viewer**
 
-The interface is set in [MuseoModerno](https://github.com/Omnibus-Type/MuseoModerno) by Omnibus-Type,
+- `Left`, `Right`, `Home`, `End` — move along the snapshots
+- `Enter` — open or close the viewer
+- `Ctrl+C` / `Cmd+C` and `Ctrl+S` / `Cmd+S` — copy or save
+- `Delete` — delete a snapshot (`Shift+Delete` twice clears all)
+- `Ctrl+Z` / `Cmd+Z` — undo the last deletion or clear while the line is open
+- `Esc` — leave the viewer, cancel confirmation or close the line
+
+**When choosing a region**
+
+- Arrow keys — move the region (`Shift` + arrow keys resize it)
+- `Enter` / `Esc` — share or cancel
+
+</details>
+
+## Screen capture on Windows
+
+Windows excludes Strayink's overlay and window from captures so ink isn't sent back to your device.
+Snipping Tool, OBS and video calls won't see the ink either, so use **Copy** or **Snapshot**
+instead.
+
+## Contributing
+
+Issues and pull requests are welcome. Read [`AGENTS.md`](AGENTS.md) and [`DESIGN.md`](DESIGN.md)
+before changing code.
+
+## License
+
+Source-available under the MIT License with the Commons Clause 1.0 ([`LICENSE`](LICENSE)). Free to
+use — including in paid work — and to fork, copy, modify and share under the same terms, keeping
+both the MIT and Commons Clause notices. You may not sell Strayink or offer a paid product or
+service (including paid hosting, consulting or support) whose value derives entirely or
+substantially from its functionality.
+
+Interface set in [MuseoModerno](https://github.com/Omnibus-Type/MuseoModerno) by Omnibus-Type,
 under the [SIL Open Font License 1.1](assets/fonts/OFL.txt).
