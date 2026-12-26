@@ -1,8 +1,10 @@
 //! The drawing model: the strokes, the history of their changes and the commands that make them.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
-use crate::paint::{self, Layers};
+use crate::paint::{Layers, Path, Rendered};
 
 /// `[x, y, pressure]`, each in `0.0..=1.0`. Positions are relative to the screen.
 pub type Sample = [f32; 3];
@@ -86,9 +88,21 @@ pub struct Stroke {
     /// What a text says, its lines apart by `\n`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Stays with the stroke through undo and redo, and goes away with it.
+    #[serde(skip)]
+    rendered: Option<Arc<Rendered>>,
 }
 
 impl Stroke {
+    fn render(&mut self, screen: [f32; 2]) -> Arc<Rendered> {
+        if let Some(rendered) = &self.rendered && rendered.screen == screen {
+            return rendered.clone();
+        }
+        let rendered = Arc::new(Rendered::new(self, screen));
+        self.rendered = Some(rendered.clone());
+        rendered
+    }
+
     /// Whether it leaves a mark. A tap with a shape doesn't, except for a number marker.
     pub fn draws(&self) -> bool {
         let (Some(a), Some(b)) = (self.points.first(), self.points.last()) else { return false };
@@ -172,6 +186,7 @@ pub struct Ink {
     undo: Vec<Step>,
     redo: Vec<Step>,
     current: Option<Stroke>,
+    path: Path,
     /// While unset the overlay paints nothing, so nobody at the computer notices the drawing.
     visible: bool,
     layers: Layers,
@@ -180,7 +195,7 @@ pub struct Ink {
 impl Ink {
     pub fn new(layers: Layers) -> Self {
         let (strokes, undo, redo) = Default::default();
-        Self { screen: None, strokes, undo, redo, current: None, visible: true, layers }
+        Self { screen: None, strokes, undo, redo, current: None, path: Path::default(), visible: true, layers }
     }
 
     pub fn screen(&self) -> Option<[f32; 2]> {
@@ -207,28 +222,30 @@ impl Ink {
                 self.finish_current();
                 let number = (tool == Tool::Number).then(|| self.next_number());
                 let points = Vec::new();
-                self.current = Some(Stroke { id, tool, color, width, opacity, fill, number, points, text: None });
+                self.current = Some(Stroke {
+                    id, tool, color, width, opacity, fill, number, points, text: None, rendered: None,
+                });
             }
             Command::Points { points } => {
+                let screen = self.painted();
                 if let Some(stroke) = &mut self.current {
+                    let start = stroke.points.len();
                     stroke.points.extend(points);
                     // A shape keeps the two corners it is dragged between.
                     if !stroke.tool.is_brush() && stroke.points.len() > 2 {
                         stroke.points.drain(1..stroke.points.len() - 1);
                     }
-                    self.paint_current();
+                    if let Some(screen) = screen {
+                        self.path.draw(stroke, screen, start, &self.layers);
+                    }
                 }
             }
             Command::End => self.finish_current(),
-            Command::Cancel => {
-                self.current = None;
-                self.paint_current();
-            }
+            Command::Cancel => self.clear_current(),
             Command::Text { id, color, size, at: [x, y], text } => {
                 let (tool, fill, points) = (Tool::Text, Fill::Outline, vec![[x, y, 0.5]]);
                 let (width, opacity, number, text) = (size, 1.0, None, Some(text));
-                self.add(Stroke { id, tool, color, width, opacity, fill, number, points, text });
-                self.paint_all();
+                self.add(Stroke { id, tool, color, width, opacity, fill, number, points, text, rendered: None });
             }
             Command::Erase { ids } => {
                 let indices: Vec<usize> = (0..self.strokes.len())
@@ -243,7 +260,6 @@ impl Ink {
                 if let Some(step) = self.undo.pop() {
                     let back = self.perform(step);
                     self.redo.push(back);
-                    self.paint_all();
                 }
             }
             Command::Redo => {
@@ -251,14 +267,11 @@ impl Ink {
                 if let Some(step) = self.redo.pop() {
                     let back = self.perform(step);
                     self.undo.push(back);
-                    self.paint_all();
                 }
             }
             Command::Clear => {
-                self.current = None;
-                if self.strokes.is_empty() {
-                    self.paint_current();
-                } else {
+                self.clear_current();
+                if !self.strokes.is_empty() {
                     self.change(Step::Remove((0..self.strokes.len()).collect()));
                 }
             }
@@ -295,13 +308,27 @@ impl Ink {
     fn perform(&mut self, step: Step) -> Step {
         match step {
             Step::Insert(strokes) => {
-                let indices = strokes.iter().map(|(index, _)| *index).collect();
+                let indices: Vec<_> = strokes.iter().map(|(index, _)| *index).collect();
                 for (index, stroke) in strokes {
                     self.strokes.insert(index, stroke);
+                }
+                if let Some(screen) = self.painted() {
+                    self.layers.show_finished(|finished| {
+                        for &index in &indices {
+                            finished.insert(index, self.strokes[index].render(screen));
+                        }
+                    });
                 }
                 Step::Remove(indices)
             }
             Step::Remove(indices) => {
+                if self.painted().is_some() {
+                    self.layers.show_finished(|finished| {
+                        for &index in indices.iter().rev() {
+                            finished.remove(index);
+                        }
+                    });
+                }
                 let mut removed: Vec<_> =
                     indices.into_iter().rev().map(|index| (index, self.strokes.remove(index))).collect();
                 removed.reverse();
@@ -315,7 +342,6 @@ impl Ink {
         let back = self.perform(step);
         self.undo.push(back);
         self.redo.clear();
-        self.paint_all();
     }
 
     /// One more than the highest number marker there is.
@@ -331,11 +357,21 @@ impl Ink {
             }
             self.add(stroke);
         }
-        self.paint_all();
+        self.clear_current();
+    }
+
+    fn clear_current(&mut self) {
+        self.current = None;
+        self.path.clear();
+        self.layers.clear_current();
     }
 
     /// Puts a finished stroke on top, as a step of the history.
-    fn add(&mut self, stroke: Stroke) {
+    fn add(&mut self, mut stroke: Stroke) {
+        if let Some(screen) = self.painted() {
+            let rendered = stroke.render(screen);
+            self.layers.add(rendered, stroke.tool != Tool::Text);
+        }
         self.strokes.push(stroke);
         self.undo.push(Step::Remove(vec![self.strokes.len() - 1]));
         self.redo.clear();
@@ -347,14 +383,19 @@ impl Ink {
         self.screen.filter(|_| self.visible)
     }
 
-    fn paint_all(&self) {
-        let sheets = self.painted().map(|screen| paint::sheets(&self.strokes, screen, true));
-        self.layers.show_finished(sheets.unwrap_or_default());
-        self.paint_current();
-    }
-
-    fn paint_current(&self) {
-        let sheets = self.painted().map(|screen| paint::sheets(&self.current, screen, false));
-        self.layers.show_current(sheets.unwrap_or_default());
+    fn paint_all(&mut self) {
+        let screen = self.painted();
+        self.layers.show_finished(|finished| {
+            finished.clear();
+            if let Some(screen) = screen {
+                finished.extend(self.strokes.iter_mut().map(|stroke| stroke.render(screen)));
+            }
+        });
+        if let (Some(stroke), Some(screen)) = (&self.current, screen) {
+            self.path.draw(stroke, screen, 0, &self.layers);
+        } else {
+            self.path.clear();
+            self.layers.clear_current();
+        }
     }
 }
