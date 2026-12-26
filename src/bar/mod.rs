@@ -366,7 +366,9 @@ impl Bar {
         let elapsed = self.clock.map_or(1.0 / 120.0, |then| now - then);
         self.clock = Some(now);
         let line = &mut self.line;
-        if !self.motion.advance(elapsed, layout::open_width(self.room) - layout::FOLDED[0], || line.step()) {
+        let travel = layout::open_width(self.room) - layout::FOLDED[0];
+        let rope_moving = self.motion.line() && line.is_moving();
+        if !self.motion.advance(elapsed, travel, rope_moving, || line.step()) {
             self.line.settle();
         }
         self.put_away();

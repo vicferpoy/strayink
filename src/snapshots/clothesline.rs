@@ -62,6 +62,8 @@ pub trait Embeds: 'static {
 /// whatever moves the prints decides it, and moving them doesn't build the view again.
 pub struct Print {
     shot: Arc<Snapshot>,
+    /// Marked when published this frame, including while leaving.
+    keep: bool,
     pub picture: Pixels,
     pub fall: Live<[f32; 2]>,
     pub opacity: Live<f32>,
@@ -77,6 +79,7 @@ impl Print {
     fn new(shot: &Arc<Snapshot>) -> Self {
         Self {
             shot: shot.clone(),
+            keep: false,
             picture: shot.preview.clone(),
             slot: Live::new([0.0; 2]),
             drop: Live::new([0.0; 2]),
@@ -86,7 +89,8 @@ impl Print {
         }
     }
 
-    fn publish(&self, pose: rope::Pose) {
+    fn publish(&mut self, pose: rope::Pose) {
+        self.keep = true;
         self.slot.set([pose.left - theme::SLOT_SIDE, 0.0]);
         self.drop.set([0.0, pose.drop]);
         self.angle.set(resting_tilt(self.shot.id) + pose.swing);
@@ -167,6 +171,8 @@ pub struct Clothesline {
     rope: Rope,
     /// The cord and its two ends.
     pub wire: LiveShape,
+    last_wire: Option<(f32, f32, [f32; KNOTS])>,
+    points: Vec<[f32; 2]>,
     /// Where the handle of the scrollbar is.
     pub handle: Live<[f32; 2]>,
     /// How far above its place the cord with its prints still is, and how solid its own header,
@@ -212,6 +218,8 @@ impl Clothesline {
             width: 1000.0,
             rope: Rope::default(),
             wire: LiveShape::default(),
+            last_wire: None,
+            points: Vec::with_capacity(KNOTS),
             handle: Live::new([0.0; 2]),
             rail: Live::new([0.0; 2]),
             titles: Live::new(0.0),
@@ -299,6 +307,7 @@ impl Clothesline {
         self.free_full();
         self.shots.clear();
         self.prints.clear();
+        self.last_wire = None;
         self.rope = Rope::default();
     }
 
@@ -348,10 +357,16 @@ impl Clothesline {
         }
     }
 
+    pub fn is_moving(&self) -> bool {
+        self.out && self.rope.is_moving()
+    }
+
     /// Lands where it was going, at rest.
     pub fn settle(&mut self) {
         if self.out {
             self.rope.settle();
+            // Always draw the exact final shape, even if the last step was imperceptible.
+            self.last_wire = None;
         }
     }
 
@@ -385,7 +400,7 @@ impl Clothesline {
         let calm_changed = std::mem::replace(&mut self.calm, calm) != calm;
         self.rope.lift(self.hovered.filter(|_| calm));
 
-        let (width, ends, cord) = (self.width, self.rope.ends(), self.setting.cord);
+        let (ends, cord) = (self.rope.ends(), self.setting.cord);
         self.railed = rail;
         self.rail.set([0.0, rail]);
         // The title comes as the screws pass under it, and the rest as the line arrives.
@@ -398,34 +413,17 @@ impl Clothesline {
         };
         self.readout.set(readout * empty);
         self.scroller.set(scroller);
-        let knots = self.rope.knots();
-        let points: Vec<[f32; 2]> = (0..KNOTS).map(|i| [self.rope.knot_x(i), cord + knots[i]]).collect();
-        self.wire.update(|shape| draw_wire(shape, points, [CORD_END, width - CORD_END], cord + ends));
+        self.publish_wire();
         let handle = self.handle_width();
         let at = if self.rope.max() > 0.0 { self.rope.scroll() / self.rope.max() } else { 0.0 };
         self.handle.set([at * (self.track_width() - handle), 0.0]);
 
         // The ones in sight and their neighbors, and the one the keyboard is on.
-        let in_sight = |index: &usize| {
-            let left = self.rope.pose(*index).left;
-            left <= width + 34.0 && left + print_size(self.shots[*index].width, self.shots[*index].height)[0] >= -22.0
-        };
-        let count = self.shots.len();
-        let first = (0..count).find(in_sight).map_or(0, |index| index.saturating_sub(1));
-        let end = (0..count).rfind(in_sight).map_or(0, |index| (index + 2).min(count));
-        let cursor = self.cursor.and_then(|id| self.index(id)).filter(|index| !(first..end).contains(index));
-        let built: Vec<usize> = (first..end).chain(cursor).collect();
-
+        let visible = self.rope.visible();
+        let cursor = self.cursor.and_then(|id| self.index(id)).filter(|index| !visible.contains(index));
         let before = self.prints.len();
-        self.prints.retain(|id, print| {
-            if let Some((_, pose)) = self.rope.leaving().find(|(gone, _)| gone == id) {
-                print.publish(pose);
-                return true;
-            }
-            built.iter().any(|&index| self.shots[index].id == *id)
-        });
-        let mut changed = self.prints.len() != before;
-        for index in built {
+        let mut changed = false;
+        for index in visible.chain(cursor) {
             let shot = &self.shots[index];
             let pose = self.rope.pose(index);
             let print = self.prints.entry(shot.id).or_insert_with(|| {
@@ -434,7 +432,28 @@ impl Clothesline {
             });
             print.publish(pose);
         }
-        changed || calm_changed
+        for (id, pose) in self.rope.leaving() {
+            if let Some(print) = self.prints.get_mut(&id) {
+                print.publish(pose);
+            }
+        }
+        self.prints.retain(|_, print| std::mem::take(&mut print.keep));
+        changed || self.prints.len() != before || calm_changed
+    }
+
+    fn publish_wire(&mut self) {
+        let (width, ends, knots) = (self.width, self.rope.ends(), self.rope.knots());
+        if let Some((old_width, old_ends, old_knots)) = self.last_wire
+            && (width - old_width).abs() < 0.02 && (ends - old_ends).abs() < 0.02
+            && knots.iter().zip(old_knots).all(|(y, old)| (y - old).abs() < 0.02)
+        {
+            return;
+        }
+        self.last_wire = Some((width, ends, knots));
+        let cord = self.setting.cord;
+        self.points.clear();
+        self.points.extend(knots.into_iter().enumerate().map(|(i, y)| [self.rope.knot_x(i), cord + y]));
+        self.wire.update(|shape| draw_wire(shape, &self.points, [CORD_END, width - CORD_END], cord + ends));
     }
 
     pub fn leaving(&self) -> impl Iterator<Item = &Arc<Snapshot>> {
@@ -460,8 +479,8 @@ impl Clothesline {
         (self.track_width() * self.width / (self.width + self.rope.max())).round().max(42.0)
     }
 
-    fn index(&self, id: u64) -> Option<usize> {
-        self.shots.iter().position(|shot| shot.id == id)
+    pub(super) fn index(&self, id: u64) -> Option<usize> {
+        self.shots.binary_search_by_key(&id, |shot| shot.id).ok()
     }
 
     fn at_newest(&self) -> bool {
@@ -814,15 +833,19 @@ impl Clothesline {
         }
     }
 
-    pub fn hover(&mut self, id: u64, over: bool) {
-        if over {
-            self.hovered = Some(id);
-            if self.calm && !self.reduced.get() {
-                self.rope.knock(id, theme::HOVERED);
-            }
-        } else if self.hovered == Some(id) {
-            self.hovered = None;
+    /// Remember the pointer even during travel. Only a change of load wakes the cord.
+    pub fn hover(&mut self, id: u64, over: bool) -> bool {
+        if (self.hovered == Some(id)) == over {
+            return false;
         }
+        self.hovered = over.then_some(id);
+        if !self.calm || self.reduced() {
+            return false;
+        }
+        if over {
+            self.rope.knock(id, theme::HOVERED);
+        }
+        true
     }
 
     pub fn remove(&mut self, id: u64) {
@@ -1023,8 +1046,12 @@ pub fn peg_tilt(id: u64) -> f32 {
 }
 
 /// The cord through its knots, with a screw at each end.
-fn draw_wire(shape: Shape, points: Vec<[f32; 2]>, ends: [f32; 2], height: f32) -> Shape {
-    ends.into_iter().fold(shape.stroke(points, 1.6, Color::srgb(theme::CORD)), |shape, x| {
+fn draw_wire(shape: Shape, points: &[[f32; 2]], ends: [f32; 2], height: f32) -> Shape {
+    // Rune stores segments inline in the recycled shape. A stroke would take the points buffer.
+    let wire = points.windows(2).fold(shape, |shape, pair| {
+        shape.segment(pair[0], pair[1], 1.6, rune::LineCap::Round, Color::srgb(theme::CORD))
+    });
+    ends.into_iter().fold(wire, |shape, x| {
         [(4.5, 0x858a90), (3.5, 0x34383c), (1.8, 0xd2d5d9)].into_iter().fold(shape, |shape, (radius, color)| {
             shape.rounded_rect([x - radius, height - radius, 2.0 * radius, 2.0 * radius], radius, Color::srgb(color))
         })

@@ -17,9 +17,8 @@ pub const OPEN: f32 = DEPTH[0];
 /// The `(stiffness, damping)` of coming out, and of going back.
 const OUT: (f32, f32) = (390.0, 32.0);
 const IN: (f32, f32) = (530.0, 43.0);
-/// The fewest steps after the last input before it may be called still: with the line out, and while
-/// it goes away.
-const QUIET: (u32, u32) = (130, 56);
+/// Let a fresh push or knock reach the cord before testing for rest.
+const QUIET: u32 = 5;
 
 #[derive(Default)]
 pub struct Depth {
@@ -76,7 +75,7 @@ impl Depth {
     }
 
     /// Moves on for `seconds`, taking `step` along with each of its own. False once it is still.
-    pub fn advance(&mut self, seconds: f64, mut step: impl FnMut()) -> bool {
+    pub fn advance(&mut self, seconds: f64, rope_moving: bool, mut step: impl FnMut()) -> bool {
         if !self.moving {
             return false;
         }
@@ -88,8 +87,8 @@ impl Depth {
             self.quiet = self.quiet.saturating_add(1);
         });
         self.steps = steps;
-        let quiet = if self.open { QUIET.0 } else { QUIET.1 };
-        if self.quiet >= quiet && (self.spring.at - goal).abs() < 0.125 {
+        let near = (self.spring.at - goal).abs() < 0.125 && self.spring.velocity.abs() < 1.0;
+        if self.quiet >= QUIET && near && !rope_moving {
             self.settle();
         } else {
             self.show();
@@ -242,7 +241,7 @@ mod tests {
 
     /// Frames of `seconds` until it sleeps.
     fn run(depth: &mut Depth, seconds: f64) -> usize {
-        (0..10_000).take_while(|_| depth.advance(seconds, || {})).count()
+        (0..10_000).take_while(|_| depth.advance(seconds, false, || {})).count()
     }
 
     #[test]
@@ -252,6 +251,9 @@ mod tests {
             depth.set_open(true);
             assert!((run(&mut depth, seconds) as f64) * seconds < 1.5);
             assert_eq!((depth.shown(), depth.laid()), (DEPTH[0], DEPTH[0]));
+            depth.wake();
+            assert!((0..150).all(|_| depth.advance(seconds, true, || {})));
+            assert!(!depth.advance(seconds, false, || {}));
             depth.set_scrolls(true);
             run(&mut depth, seconds);
             assert_eq!(depth.shown(), DEPTH[1]);
@@ -273,7 +275,7 @@ mod tests {
                 }
                 let (mut seconds, mut last) = (1.0 / 120.0, depth.shown());
                 for frame in 0.. {
-                    depth.advance(seconds, || {});
+                    depth.advance(seconds, false, || {});
                     let shown = depth.shown();
                     let onward = if open { shown > last } else { shown < last };
                     assert!(onward, "{fps} fps, frame {frame}: {shown} after {last}");
@@ -294,7 +296,7 @@ mod tests {
             depth.set_scrolls(turn % 3 == 0);
             // A stall of a minute counts as one short frame.
             let seconds = if turn % 7 == 0 { 60.0 } else { 0.004 * f64::from(turn % 11) };
-            depth.advance(seconds, || {});
+            depth.advance(seconds, false, || {});
             assert!((0.0..=DEPTH[1]).contains(&depth.shown()));
         }
         depth.set_open(false);

@@ -315,7 +315,8 @@ impl State {
             let elapsed = shelf.clock.map_or(1.0 / 120.0, |then| now - then);
             shelf.clock = Some(now);
             let line = &mut shelf.line;
-            if !shelf.depth.advance(elapsed, || line.step()) {
+            let rope_moving = shelf.depth.open() && line.is_moving();
+            if !shelf.depth.advance(elapsed, rope_moving, || line.step()) {
                 line.settle();
                 shelf.clock = None;
             }

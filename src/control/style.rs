@@ -1,6 +1,9 @@
 //! Colors, type, icons, motion and the small pieces every screen of the control window shares.
 //! The values are the ones of DESIGN.md.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use rune::{
     Color, Cursor, Curve, Easing, El, HelpLook, Icon, Pixels, Shadow, Shape, Spring, SurfaceFit,
     TextStyle, canvas, canvas_with, el, icon, row, text,
@@ -81,14 +84,24 @@ pub fn lockup(height: f32) -> El {
 }
 
 /// A logo file of filled paths, `height` points high.
-pub fn drawing(svg: &str, height: f32) -> El {
+pub fn drawing(svg: &'static str, height: f32) -> El {
+    thread_local! {
+        static LOGOS: RefCell<HashMap<&'static str, (El, f32)>> = RefCell::default();
+    }
+    LOGOS.with_borrow_mut(|logos| {
+        let (canvas, aspect) = logos.entry(svg).or_insert_with(|| logo(svg)).clone();
+        canvas.size(height * aspect, height)
+    })
+}
+
+fn logo(svg: &str) -> (El, f32) {
     let values = |attribute| svg.split(attribute).skip(1).filter_map(|rest| rest.split('"').next());
     let mut view = values(r#"viewBox=""#).flat_map(str::split_whitespace).skip(2).filter_map(|side| side.parse().ok());
     let [width, tall]: [f32; 2] = std::array::from_fn(|_| view.next().expect("the logo has a view box"));
     let shape = values(r#" d=""#).zip(values(r##" fill="#"##)).fold(Shape::new(), |shape, (d, fill)| {
         shape.fill_svg(d, paint(u32::from_str_radix(fill, 16).expect("the logo has hex colors")))
     });
-    canvas(shape.view_box(width, tall)).size(height * width / tall, height)
+    (canvas(shape.view_box(width, tall)), width / tall)
 }
 
 /// The stroke under the selected tab, tapered at both ends.

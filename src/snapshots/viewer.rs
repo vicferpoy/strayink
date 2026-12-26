@@ -621,31 +621,36 @@ pub fn view<S: Shows>(viewer: &Viewer, [width, height]: [f32; 2], cx: &mut Cx<S>
 
 /// A snapshot on its way between its print and the middle, or beside it: the paper, what is behind
 /// a picture that doesn't fill it, and the picture, which takes the pointer.
-fn picture<S: Shows>(viewer: &Viewer, scene: &Scene, plane: &Plane, corners: bool) -> [El; 3] {
+fn picture<S: Shows>(viewer: &Viewer, scene: &Scene, plane: &Plane, corners: bool) -> impl Iterator<Item = El> {
     let moving = &viewer.live.pictures[plane.index % 3];
     // Corners can't move: they are those of the print on its way, and gone once it is open.
-    let round = if corners || plane.index != scene.current { scene.origin.scale } else { 0.0 };
+    let framed = corners || plane.index != scene.current;
+    let round = if framed { scene.origin.scale } else { 0.0 };
     let id = plane.shot.id;
-    let paper = el()
-        .key(format!("paper-{id}"))
-        .absolute(0.0, 0.0)
-        .radius(7.0 * round)
-        .fill(color(theme::WHITE))
-        .live_rect(&moving.paper)
-        .live_rotation(&moving.turn)
-        .live_opacity(&moving.rim);
-    let paper = theme::PRINT_SHADOW.into_iter().fold(paper, |paper, (y, blur, alpha)| {
-        let shade = rune::Color::BLACK.alpha(alpha);
-        paper.box_shadow(Shadow { x: 0.0, y, blur, spread: 0.0, color: shade, inset: false })
+    // The open picture has no rim. The first frame back rebuilds it with its shadows.
+    let frame = framed.then(|| {
+        let paper = el()
+            .key(format!("paper-{id}"))
+            .absolute(0.0, 0.0)
+            .radius(7.0 * round)
+            .fill(color(theme::WHITE))
+            .live_rect(&moving.paper)
+            .live_rotation(&moving.turn)
+            .live_opacity(&moving.rim);
+        let paper = theme::PRINT_SHADOW.into_iter().fold(paper, |paper, (y, blur, alpha)| {
+            let shade = rune::Color::BLACK.alpha(alpha);
+            paper.box_shadow(Shadow { x: 0.0, y, blur, spread: 0.0, color: shade, inset: false })
+        });
+        let matte = el()
+            .key(format!("matte-{id}"))
+            .absolute(0.0, 0.0)
+            .radius(4.0 * round)
+            .fill(color(theme::MATTE))
+            .live_rect(&moving.inside)
+            .live_rotation(&moving.turn)
+            .live_opacity(&moving.rim);
+        [paper, matte]
     });
-    let matte = el()
-        .key(format!("matte-{id}"))
-        .absolute(0.0, 0.0)
-        .radius(4.0 * round)
-        .fill(color(theme::MATTE))
-        .live_rect(&moving.inside)
-        .live_rotation(&moving.turn)
-        .live_opacity(&moving.rim);
 
     let pixels = scene.full.as_ref().filter(|(full, _)| *full == id).map_or(&plane.preview, |(_, full)| full);
     let shot = plane.shot.clone();
@@ -679,7 +684,7 @@ fn picture<S: Shows>(viewer: &Viewer, scene: &Scene, plane: &Plane, corners: boo
                 .drag_threshold(4.0)
         }
     };
-    [paper, matte, picture]
+    frame.into_iter().flatten().chain([picture])
 }
 
 /// A square button of the menu with only its symbol, `light` for the one that stands out.
