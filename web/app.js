@@ -444,7 +444,8 @@ function apply(command) {
       current = null;
       // falls through
     case "screen":
-      resetHover();
+      // The last hover may reach the computer after it changed screens. It still needs a clear.
+      cancelHover();
       // `null` while nothing is shared: the view keeps the size it had.
       if (command.screen) {
         screen = command.screen;
@@ -652,10 +653,16 @@ let hoverRequest = null;
 let pendingHover = null;
 let lastHover = null;
 
-/** The computer clears its pointer when the screen changes or the drawing is hidden. */
-function resetHover() {
+/** Discards only the position waiting for the next frame. */
+function cancelHover() {
   if (hoverRequest !== null) cancelAnimationFrame(hoverRequest);
-  hoverRequest = pendingHover = lastHover = null;
+  hoverRequest = pendingHover = null;
+}
+
+/** Once the pointer is cleared, hidden or disconnected, the next position is new. */
+function resetHover() {
+  cancelHover();
+  lastHover = null;
 }
 
 /** A stroke or a departure clears the pointer before any more samples can be sent. */
@@ -930,7 +937,7 @@ canvas.addEventListener(moveEvent, (event) => {
   if (!pen) return hover(event);
   const coalesced = event.getCoalescedEvents?.() ?? [];
   const events = coalesced.length ? coalesced : [event];
-  if (pen?.finger) {
+  if (pen.finger) {
     const [x, y] = pen.contact;
     pen.reach = Math.max(pen.reach, Math.hypot(event.clientX - x, event.clientY - y));
     pen.last = onCanvas(event);
@@ -949,7 +956,7 @@ canvas.addEventListener(moveEvent, (event) => {
       return;
     }
   }
-  if (pen && !pen.erased && current?.id === pen.id) {
+  if (!pen.erased && current?.id === pen.id) {
     if (isBrush(current.tool)) issue({ type: "points", points: events.map(toSample) });
     else {
       drag(event, toSample(events.at(-1)));
@@ -957,7 +964,7 @@ canvas.addEventListener(moveEvent, (event) => {
     }
     return;
   }
-  if (pen?.erased) events.forEach(sweep);
+  if (pen.erased) events.forEach(sweep);
   // Only what can hover points at the computer's screen.
   if (!pen.finger) hover(event);
 });
@@ -1282,8 +1289,6 @@ function connect() {
   }
 
   const roundTrips = [];
-  // Sort a copy without disturbing the order in which old samples leave the window.
-  const sorted = new Float64Array(PING_HISTORY).fill(Infinity);
   let lastReply = 0;
 
   function ping() {
@@ -1320,8 +1325,8 @@ function connect() {
         if (unheard.length) unheard = unheard.filter(({ placed }) => placed >= message.sent);
         roundTrips.push(performance.now() - message.sent);
         if (roundTrips.length > PING_HISTORY) roundTrips.shift();
-        sorted.set(roundTrips);
-        const next = Math.ceil(sorted.sort()[Math.floor(roundTrips.length / 2)]);
+        const median = roundTrips.toSorted((a, b) => a - b)[Math.floor(roundTrips.length / 2)];
+        const next = Math.ceil(median);
         if (latency !== next) {
           latency = next;
           refresh();
