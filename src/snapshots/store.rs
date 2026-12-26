@@ -1,13 +1,13 @@
 //! The snapshots taken since the app started. They live in memory and nowhere else.
 
 use std::error::Error;
-use std::io::Cursor;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use axum::body::Bytes;
 use rune::Pixels;
 use tokio::sync::watch;
-use xcap::image::{ImageFormat, RgbaImage, imageops};
+use xcap::image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use xcap::image::{ExtendedColorType, ImageEncoder, RgbaImage, imageops};
 
 /// The largest preview, in pixels: a hanging print at its largest on a screen with two pixels per
 /// point.
@@ -57,16 +57,16 @@ impl Snapshots {
     pub fn add(&self, image: RgbaImage, kind: Kind) -> Result<u64, Box<dyn Error>> {
         // To the second: several are often taken in one minute, one after another.
         let time = chrono::Local::now().format("%H:%M:%S").to_string();
-        let mut png = Cursor::new(Vec::new());
-        image.write_to(&mut png, ImageFormat::Png)?;
         let (width, height) = image.dimensions();
+        let mut png = Vec::new();
+        PngEncoder::new_with_quality(&mut png, CompressionType::Fast, FilterType::Sub)
+            .write_image(&image, width, height, ExtendedColorType::Rgba8)?;
         let shrink = (width as f32 / PREVIEW.0 as f32).max(height as f32 / PREVIEW.1 as f32).max(1.0);
         let side = |pixels: u32| ((pixels as f32 / shrink).round() as u32).max(1);
         let preview = imageops::thumbnail(&image, side(width), side(height));
         let (preview_width, preview_height) = preview.dimensions();
         let preview = Pixels::from_rgba(preview_width, preview_height, preview.into_raw());
 
-        let mut png = png.into_inner();
         // The encoder leaves room to spare, which would be kept as long as the snapshot.
         png.shrink_to_fit();
         let png = png.into();

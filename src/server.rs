@@ -17,7 +17,7 @@ use tokio::sync::{broadcast, watch};
 
 use crate::icons;
 use crate::ink::{Command, Ink, Step, Stroke};
-use crate::screen::{self, Picture, Screen};
+use crate::screen::{self, EncodeScratch, Picture, Screen};
 use crate::snapshots::Snapshots;
 
 pub const PORT: u16 = 7420;
@@ -47,6 +47,8 @@ pub struct Canvas {
     inked: watch::Sender<bool>,
     /// The tablet that began the latest stroke. Read and written under the ink's lock.
     author: Arc<AtomicU64>,
+    /// Whose hover still applies. Another tablet or a change of screen can replace it.
+    hover_by: Arc<AtomicU64>,
     /// Whether the last tablet left without a word and none has come back.
     lost: watch::Sender<bool>,
     /// Whether recording the screen keeps failing.
@@ -69,7 +71,8 @@ impl Canvas {
         let changes = broadcast::Sender::new(CHANGE_BACKLOG);
         let (lost, stalled, quitting) = Default::default();
         let ink = Arc::new(Mutex::new(ink));
-        Self { ink, changes, visible, inked, author: Arc::default(), lost, stalled, quitting }
+        let hover_by = Arc::new(AtomicU64::new(u64::MAX));
+        Self { ink, changes, visible, inked, author: Arc::default(), hover_by, lost, stalled, quitting }
     }
 
     pub fn lost(&self) -> watch::Receiver<bool> {
@@ -156,6 +159,13 @@ impl Canvas {
         }
         if let (Command::Begin { .. }, Some(tablet)) = (&command, origin) {
             self.author.store(tablet, Ordering::Relaxed);
+        }
+        match command {
+            Command::Hover { .. } => self.hover_by.store(origin.unwrap_or(u64::MAX), Ordering::Relaxed),
+            Command::Screen { .. } | Command::Share { .. } | Command::Visibility { .. } => {
+                self.hover_by.store(u64::MAX, Ordering::Relaxed);
+            }
+            _ => {}
         }
         let drawn = !ink.strokes().is_empty();
         self.inked.send_if_modified(|inked| std::mem::replace(inked, drawn) != drawn);
@@ -335,6 +345,7 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
         return;
     }
     let mut tablet = Tablet::new(&session);
+    let mut last_hover = None;
     let mut stalled = session.canvas.stalled.subscribe();
     if *stalled.borrow() {
         stalled.mark_changed();
@@ -349,8 +360,14 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
                 Ok(Some(Ok(Message::Text(text)))) => match serde_json::from_str(&text) {
                     // Only the computer says what is shared.
                     Ok(Incoming::Draw(Command::Share { .. } | Command::Screen { .. })) => true,
+                    Ok(Incoming::Draw(Command::Hover { at })) if last_hover == Some(at)
+                        && session.canvas.hover_by.load(Ordering::Relaxed) == tablet.id => true,
                     Ok(Incoming::Draw(command)) => {
                         if command.is_valid() {
+                            last_hover = match command {
+                                Command::Hover { at } => Some(at),
+                                _ => None,
+                            };
                             tablet.apply(command);
                         } else {
                             eprintln!("ignored a command with impossible measures");
@@ -442,11 +459,29 @@ async fn serve_screen(mut socket: WebSocket, session: Session) {
     let mut pictures = session.screen.pictures();
     pictures.mark_changed();
     let mut shown = None;
-    while pictures.changed().await.is_ok() {
-        let Some(picture) = pictures.borrow_and_update().clone() else { continue };
+    let mut scratch = EncodeScratch::default();
+    loop {
+        // A tablet can leave while the screen is still. Release its picture and buffers then.
+        tokio::select! {
+            changed = pictures.changed() => if changed.is_err() { return },
+            message = socket.recv() => match message {
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
+                _ => continue,
+            },
+        }
+        let Some(picture) = pictures.borrow_and_update().clone() else {
+            shown = None;
+            scratch = EncodeScratch::default();
+            continue;
+        };
         let previous: Option<Arc<Picture>> = shown.replace(picture.clone());
-        let compare = move || picture.changes_since(previous.as_deref());
-        let Ok(Some(changes)) = tokio::task::spawn_blocking(compare).await else { continue };
+        let compare = move || {
+            let changes = picture.changes_since_with(previous.as_deref(), &mut scratch);
+            (scratch, changes)
+        };
+        let Ok((buffers, changes)) = tokio::task::spawn_blocking(compare).await else { return };
+        scratch = buffers;
+        let Some(changes) = changes else { continue };
         if socket.send(Message::Binary(changes)).await.is_err() {
             return;
         }
