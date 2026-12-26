@@ -58,15 +58,20 @@ impl Actions {
                 state.show();
             }),
             Action::Snapshots => self.bar.toggle_snapshots(),
-            Action::Connect => self.window.update(|state, tx| {
-                state.connect(tx);
-                state.show();
-            }),
+            Action::Connect => {
+                self.canvas.clear_lost();
+                self.window.update(|state, tx| {
+                    state.connect(tx);
+                    state.show();
+                });
+            }
             Action::ShowBar => self.sharing.set_bar(BarMode::Shown),
             Action::HideBar => self.sharing.set_bar(BarMode::Hidden),
             Action::Minimize => self.window.update(|state, tx| state.minimize(tx)),
             Action::Open => self.window.update(|state, _| state.show()),
             Action::Quit => {
+                // Tell tablets before quitting, so even a forced exit leaves them knowing why.
+                self.canvas.quit();
                 // Quitting always ends the process, whatever a window or a thread is doing.
                 std::thread::spawn(|| {
                     std::thread::sleep(QUIT_GRACE);

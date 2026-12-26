@@ -37,7 +37,7 @@ pub struct Shelf {
     /// The width of the window, as last laid out.
     width: Cell<f32>,
     /// Set when something changed that the view doesn't have yet.
-    stale: bool,
+    stale: Cell<bool>,
     /// Where the keyboard goes once the photo is back, and whether to show it there.
     focus_after: Option<(&'static str, bool)>,
     /// How solid what the header keeps for the line is, and whether it can be used.
@@ -66,7 +66,7 @@ impl Shelf {
             clock: None,
             sent: Stamp::default(),
             width: Cell::new(super::SIZE.0),
-            stale: false,
+            stale: Cell::new(false),
             focus_after: None,
             extras: Live::new(0.0),
             usable: false,
@@ -85,6 +85,7 @@ impl Shelf {
 
     /// Where the page goes: builds `moves` for this view.
     pub fn begin(&self, width: f32) {
+        self.stale.set(false);
         self.width.set(width);
         self.moves.begin(self.depth.laid(), self.depth.shown());
     }
@@ -257,6 +258,7 @@ impl State {
         if shelf.viewer.shown() {
             shelf.viewer.clear();
             shelf.line.landed();
+            shelf.line.free_full();
         }
     }
 
@@ -270,7 +272,9 @@ impl State {
             shelf.line.settle();
         }
         let rebuild = self.publish();
-        self.shelf.stale |= rebuild;
+        if rebuild {
+            self.shelf.stale.set(true);
+        }
         // The page is laid out again where it shows already, so nothing may glide there.
         if self.shelf.depth.laid() != self.shelf.moves.laid() {
             tx.instant();
@@ -305,7 +309,7 @@ impl State {
 
     /// One frame, `now` seconds after the app started. Says whether the view has to be built again.
     pub(super) fn tick(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let mut rebuild = std::mem::take(&mut self.shelf.stale);
+        let mut rebuild = self.shelf.stale.replace(false);
         if self.shelf.depth.moving() {
             let shelf = &mut self.shelf;
             let elapsed = shelf.clock.map_or(1.0 / 120.0, |then| now - then);
@@ -317,11 +321,16 @@ impl State {
             }
             shelf.depth.set_scrolls(shelf.line.scrolls());
             rebuild |= self.publish();
+            if self.shelf.depth.laid() != self.shelf.moves.laid() {
+                tx.instant();
+            }
         }
         if self.shelf.viewer.shown() {
             let shelf = &mut self.shelf;
             // The print it is on its way back to can still be moving.
-            if let Some(pose) = shelf.line.viewing().and_then(|id| shelf.line.pose(id)) {
+            if shelf.viewer.closing()
+                && let Some(pose) = shelf.line.viewing().and_then(|id| shelf.line.pose(id))
+            {
                 shelf.viewer.aim(pose);
             }
             rebuild |= shelf.viewer.tick(now, tx);
@@ -345,7 +354,7 @@ impl State {
             && let Some(scene) = shelf.line.scene()
         {
             shelf.viewer.update(scene, deleted, tx);
-            shelf.stale = true;
+            shelf.stale.set(true);
         }
     }
 
@@ -367,6 +376,7 @@ impl State {
             Event::Landed => {
                 shelf.viewer.clear();
                 shelf.line.landed();
+                shelf.line.free_full();
                 shelf.depth.wake();
                 if let Some((key, ring)) = shelf.focus_after.take() {
                     tx.focus(key, ring);
@@ -383,7 +393,7 @@ impl State {
                 }
             }
         }
-        self.shelf.stale = true;
+        self.shelf.stale.set(true);
         self.sync_viewer(deleted, tx);
         tx.animated();
         self.moved(tx);
@@ -392,7 +402,7 @@ impl State {
     /// Takes in snapshots that were added, removed or brought back.
     pub(super) fn snapshots_changed(&mut self, tx: &mut Tx) {
         if self.shelf.line.out() && self.shelf.line.changed() {
-            self.shelf.stale = true;
+            self.shelf.stale.set(true);
             self.moved(tx);
         }
     }
@@ -401,8 +411,10 @@ impl State {
     pub(super) fn resized(&mut self, width: f32, tx: &mut Tx) {
         if self.shelf.line.out() && self.shelf.line.width != width {
             self.shelf.line.rehang(width);
-            self.shelf.stale = true;
+            self.shelf.stale.set(true);
             self.moved(tx);
+        } else {
+            tx.live_only();
         }
     }
 

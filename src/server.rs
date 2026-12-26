@@ -86,6 +86,11 @@ impl Canvas {
         self.quitting.send_replace(true);
     }
 
+    /// Clears the lost-connection notice once the person acts to pair again.
+    pub fn clear_lost(&self) {
+        self.set_lost(false);
+    }
+
     fn set_lost(&self, lost: bool) {
         self.lost.send_if_modified(|was| std::mem::replace(was, lost) != lost);
     }

@@ -261,7 +261,11 @@ impl State {
         self.handle.open();
         // What was hidden comes back with the window.
         if self.status.area().is_some() && self.control.sharing.on_screen().borrow().bar == BarMode::Hidden {
-            self.control.actions.run(Action::ShowBar);
+            if self.connected > 0 {
+                self.control.actions.run(Action::ShowBar);
+            } else {
+                self.control.sharing.set_bar(BarMode::Waiting);
+            }
         }
     }
 
@@ -303,6 +307,7 @@ impl State {
             self.retired = true;
             // Not while someone is looking at the snapshots in it.
             if !self.shelf.open() {
+                self.retire_line();
                 self.handle.hide();
             }
         }
