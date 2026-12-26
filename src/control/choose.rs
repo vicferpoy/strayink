@@ -1,5 +1,7 @@
 //! The first screen: what to share.
 
+use std::sync::OnceLock;
+
 use rune::{
     El, FocusGroupAxis, ScrollSpec, Shape, Transition, Tx, canvas, col, el, row, spacer,
 };
@@ -368,19 +370,24 @@ fn region(state: &State, [width, height]: [f32; 2], frame: Frame) -> Option<El> 
 
 /// A selection with its handles, over the drawing of a screen.
 fn illustration() -> Shape {
-    let line = style::paint(0x96999d);
-    let chosen = style::paint(style::PAPER);
-    let stroke = |shape: Shape, path: &str, color| shape.stroke_svg(path, 1.7, rune::LineCap::Butt, color);
-    let screen = "M19 12H185Q190 12 190 17V113Q190 118 185 118H19Q14 118 14 113V17Q14 12 19 12Z";
-    let shape = stroke(Shape::new(), screen, line);
-    let shape = stroke(shape, "M88 128H116M102 118V128M15 39H189M44 39V117", line);
-    let shape = shape.rect([75.0, 28.0, 126.0, 67.0], style::paint(0x35373a));
-    let shape = stroke(shape, "M75 28H201V95H75Z", chosen);
-    let handles = [[75.0, 28.0], [201.0, 28.0], [75.0, 95.0], [201.0, 95.0]];
-    let shape = handles
-        .into_iter()
-        .fold(shape, |shape, [x, y]| shape.rounded_rect([x - 3.0, y - 3.0, 6.0, 6.0], 1.0, chosen));
-    shape.view_box(210.0, 135.0)
+    static SHAPE: OnceLock<Shape> = OnceLock::new();
+    SHAPE
+        .get_or_init(|| {
+            let line = style::paint(0x96999d);
+            let chosen = style::paint(style::PAPER);
+            let stroke = |shape: Shape, path: &str, color| shape.stroke_svg(path, 1.7, rune::LineCap::Butt, color);
+            let screen = "M19 12H185Q190 12 190 17V113Q190 118 185 118H19Q14 118 14 113V17Q14 12 19 12Z";
+            let shape = stroke(Shape::new(), screen, line);
+            let shape = stroke(shape, "M88 128H116M102 118V128M15 39H189M44 39V117", line);
+            let shape = shape.rect([75.0, 28.0, 126.0, 67.0], style::paint(0x35373a));
+            let shape = stroke(shape, "M75 28H201V95H75Z", chosen);
+            let handles = [[75.0, 28.0], [201.0, 28.0], [75.0, 95.0], [201.0, 95.0]];
+            let shape = handles
+                .into_iter()
+                .fold(shape, |shape, [x, y]| shape.rounded_rect([x - 3.0, y - 3.0, 6.0, 6.0], 1.0, chosen));
+            shape.view_box(210.0, 135.0)
+        })
+        .clone()
 }
 
 /// What the footer has to say: that the shared source went away, or that one is still shared.

@@ -5,6 +5,7 @@ use std::io::Cursor;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use axum::body::Bytes;
+use rune::Pixels;
 use tokio::sync::watch;
 use xcap::image::{ImageFormat, RgbaImage, imageops};
 
@@ -26,12 +27,12 @@ pub struct Snapshot {
     pub width: u32,
     pub height: u32,
     pub kind: Kind,
-    /// The local time it was taken, as `HH:MM`.
+    /// The local time it was taken, as `HH:MM:SS`.
     pub time: String,
     /// The picture with the drawing. A 4K one is 33 MB as pixels, so it is only decoded to be shown
     /// or copied.
     pub png: Bytes,
-    pub preview: RgbaImage,
+    pub preview: Pixels,
 }
 
 #[derive(Default)]
@@ -62,6 +63,8 @@ impl Snapshots {
         let shrink = (width as f32 / PREVIEW.0 as f32).max(height as f32 / PREVIEW.1 as f32).max(1.0);
         let side = |pixels: u32| ((pixels as f32 / shrink).round() as u32).max(1);
         let preview = imageops::thumbnail(&image, side(width), side(height));
+        let (preview_width, preview_height) = preview.dimensions();
+        let preview = Pixels::from_rgba(preview_width, preview_height, preview.into_raw());
 
         let mut png = png.into_inner();
         // The encoder leaves room to spare, which would be kept as long as the snapshot.
