@@ -41,7 +41,7 @@ use server::{Canvas, PORT, Session};
 use sharing::Sharing;
 use snapshots::Snapshots;
 
-/// The app's name, which is about to change.
+/// The app's name.
 pub const NAME: &str = "Strayink";
 /// Names the one running copy to the system.
 pub const INSTANCE: &str = "app.strayink";
