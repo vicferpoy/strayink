@@ -525,7 +525,8 @@ function add(stroke) {
   // A layer left behind by a gesture is traced again where the view is now.
   if (traced !== area) redraw();
   else if (
-    stroke.tool !== "number"
+    // Only brushes: a shape always has two samples, so `live` can be a frame behind without it showing.
+    isBrush(stroke.tool)
     && sketched.stroke === stroke
     && sketched.samples === stroke.points.length
     && sketched.area === area
