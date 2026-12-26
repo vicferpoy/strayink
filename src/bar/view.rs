@@ -220,7 +220,7 @@ fn fold(bar: &Bar) -> El {
     button("fold", name, NARROW)
         .absolute(0.0, 0.0)
         .expanded(bar.motion.open())
-        .child(glyph(&style::CHEVRON, 18.0).live_rotation(&bar.live.turn))
+        .child(glyph(&style::DOWN, 18.0).live_rotation(&bar.live.turn))
         .on_press(Bar::toggle)
 }
 
@@ -259,7 +259,7 @@ fn source(bar: &Bar) -> El {
         .help(words.clone())
         .child(style::glyph(symbol, 18.0, color))
         .child(style::label(words, style::CONTROL, color).max_w(layout::source_room(bar.room, bar.eye_width())).truncate())
-        .child(style::glyph(&style::SWAP, 15.0, style::SECONDARY))
+        .child(style::glyph(&style::FLIP, 15.0, style::SECONDARY))
         .on_press(|bar: &mut Bar| bar.run(Action::ChangeSource))
 }
 

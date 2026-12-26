@@ -71,10 +71,10 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - The chosen picture lands on the left. The QR code takes the right, with a four-module quiet zone.
 - “On the same network, scan with your phone or tablet.” Over USB replaces the QR in place. Keep copy actions beside each value.
 - The action to connect a device has an interrupted frame when waiting. On connection its frame closes, with a short home bar inside.
-- On first connection retire the window and leave the folded bar. Reopening keeps the picture and replaces setup with Ink on computer and Outline on screen.
+- On first connection retire the window and leave the folded bar unless the window’s line or viewer is open. In that case keep the window and update the right column in place. Reopening keeps the picture and replaces setup with Ink on computer and Outline on screen.
 - The hidden ink switch moves left and its label becomes warm. The QR view instead needs the struck-out monitor and “Ink hidden on this computer”.
 - Group Clear ink and Add device on two equal 40 high buttons. Stop sharing owns the full row below.
-- Closing a window leaves the app running. Only Quit Strayink ends the session and empties snapshots. Without an icon by the clock to bring it back, closing the window quits.
+- Closing a window leaves the app running. Minimize hides the window, bar and outline together, leaving only the icon by the clock (or minimizes to the taskbar without one). Only Quit Strayink ends the session and empties snapshots. Without an icon by the clock to bring it back, closing the window quits.
 - A change of screen takes the focus along: to Change on a shared source, to the selected tab in the chooser. Never leave it to fall on Close.
 - A source without a picture shows the icon of its kind in its place.
 
@@ -88,22 +88,38 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 - Elide the source before reducing targets. Expose the full name on hover. The monitor keeps working while folded.
 - Drag mark or grip after 4 points. Follow without easing. Clamp to usable bounds. Snap flush within 10 of the top. Record the desired center and top separately from the clamped position.
 - Hide removes bar, line and outline. Preserve the outline preference, sharing and ink. The clock-area icon restores the bar or the main window.
-- When the last device is lost, not when it leaves, the broken rim turns hidden ink. Folded, a hint under the bar says “Connection lost” for 4 s. Unfolded, those words stand where the Ink switch was, and the window’s line under the QR code says it too. A device connecting or sharing stopping ends it. A screen that turns off or an app switch is not a loss.
+- When the last device is lost, not when it leaves, the broken rim turns hidden ink. Folded, a hint under the bar says “Connection lost” for 4 s. Unfolded, those words stand where the Ink switch was, and the window’s line under the QR code says it too. A device connecting, sharing stopping, or pressing it to pair ends it. A screen that turns off or an app switch is not a loss.
 - A recording that keeps failing for 3 s says “Can’t capture the screen” in place of the source’s name and in a hint under the folded bar, until a picture arrives.
 - No invisible edge trigger. No polling, passive keyboard capture, hit areas in shadows or clicks replayed to another app.
 - Bar, outline, line, hints and ink stay out of the clean stream. Exports add only the intended ink.
 
 ## Snapshots
 
+- The button that opens the line owns it and its viewer. Only one host presents them. Retire the other presentation before switching hosts. Keep the snapshots and Undo shared.
+
+### In the window
+
+- Open between the fixed 76-high header and the current page. Use the same ground, no new surface. Keep the lockup, drag region, Minimize and Close window. Give the opener a paper face while open. Show the count once. Put “Kept until you quit”, Clear all, confirmation, Undo or new arrivals to its left. Omit a separate title and close button.
+- With no snapshots, no connected device and no Undo, omit the window opener. Connected and empty, show the bare rope and “Tap Snapshot on your device.” After clearing, keep Undo and show “No snapshots”.
+- Use the bar’s rail 40 higher, depth 219 or 236 with a scrollbar. Screws at 21 below the header, paper at 30 before sag, captions at 180. Let a rule inset 36 move with the page at the current depth. Clip the rail behind the header and the page.
+- Move the tabs, privacy copy and source choices down together. Spend vertical gaps first, then scale only the pictures. Center the two screens around their 26 gap. Keep window choices scrollable, the footer fixed and every label at full size. Keep each tab’s position.
+- Center both Session columns in the remaining height. Leave Change, the warning and the connection instructions or switches usable. Keep the QR at 208 where possible with its quiet zone intact. At minimum size with overflow allow 196, less if the hidden-ink or lost-connection line needs space.
+- Page input and outside clicks leave the window’s line open. Preserve it through source changes and connection. Escape returns the photo, cancels confirmation, retracts the line, then follows the page’s normal order. Closing the window retires its line without opening the bar’s line.
+
+### In the bar
+
 - The bar’s Snapshots button opens and closes this part of the bar. Show the count once. Use aria-expanded. Click, tap, Enter or Space on the same target. Nothing at the screen edge.
 - Keep one continuous surface. Extend 259 underneath the tools, or 276 with a scrollbar. Lift by the deficit on a low screen and restore the preferred top when closing.
 - Let prints emerge directly from behind the tools. Move the entire rail from −148 to 0 with drawer depth, in addition to the rope motion. Never clip at the title row.
 - Fade the title as the end screws pass 43…61 below the tools. Fade captions and scrubber over the final 12.5% of drawer depth. Use smoothstep u²(3−2u) on clamped progress.
-- Keep the two end screws, hinged pegs, 3 paper rims, original proportions, 26 gaps and level time captions, to the second: several snapshots are often taken in a minute. Center short runs. Empty shows the bare rope and “Tap Snapshot on your device.”
+
+### In both hosts
+
+- Keep the two end screws, hinged pegs, 3 paper rims, original proportions, 26 gaps and level time captions, to the second: several snapshots are often taken in a minute. Center short runs. In the bar, empty shows the bare rope and “Tap Snapshot on your device.”
 - Oldest left, newest right. Open at the newest. Continuous bounded travel, no pages or wrap. Show a bottom scrollbar on overflow. Home and End jump, arrows move one.
 - Fine hover or keyboard focus straightens and enlarges to 107.5% in 150, exposing Copy, Save as… and Delete snapshot. Three 34-wide buttons with 3 between fit the narrowest print. Tap the paper to open a fit viewer.
 - Confirm Clear all inline. Undo restores one deletion or the cleared set. Preserve the reader’s place when a snapshot arrives away from the end.
-- Escape returns from viewer, cancels confirmation, then retracts the line. Outside press retracts. Leaving with the pointer alone does nothing.
+- In the bar, Escape returns from viewer, cancels confirmation, then retracts the line. Outside press retracts. Leaving with the pointer alone does nothing.
 - Shift+Delete asks to clear all, and again clears. Enter and Escape cancel, as the highlighted Cancel says. Undo lasts until the line closes.
 
 ### Mechanics
@@ -111,20 +127,21 @@ Logical points on the computer, CSS pixels on the tablet. Respect system scaling
 Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after speed adjustment. Carry the remainder across frames.
 
 1. Step h = 1/120. For a spring (k,c), v += h(k(target − x) − cv), then x += hv. Retarget without resetting either state.
-2. Open fraction p uses (550,43) toward 1 or, when folding, current drawer depth divided by open depth. Clamp presentation to [0,1]. Interpolate width from 108, height from 38, and retained control centers. Rotate chevron by πp. Fade secondary controls over the final 28% of progress, 8% when open width <945.
-3. Drawer depth uses (390,32) to open and (530,43) to close. End anchors use (490,28), moving from −60 to 0 relative to y = 61 in the drawer.
+2. In the bar, open fraction p uses (550,43) toward 1 or, when folding, current drawer depth divided by open depth. Clamp presentation to [0,1]. Interpolate width from 108, height from 38, and retained control centers. Rotate chevron by πp. Fade secondary controls over the final 28% of progress, 8% when open width <945.
+3. Drawer depth uses (390,32) to open and (530,43) to close. End anchors use (490,28), moving from −60 to 0 relative to y = 61 in the bar or 21 in the window. In the window let u = clamp(depth / 219, 0, 1) and v be depth velocity. Translate the rail by (u−1)(112−τv), τ = .012 for positive v and .024 otherwise. Fade header actions with smoothstep over u = .35… .90, captions over .875…1 and the scrollbar over depth 219…236. The page follows depth directly.
 4. Sample 17 equally spaced heights y[0…16] from x = 21 to width − 21. Start all at −60 with zero velocity. Set both ends to current anchor height. Index each peg by fractional horizontal position × 16, clamped.
 5. Every interior knot gets load 1850. Each visible photo adds 6200m split linearly between its adjacent knots. Mass m = displayed width × height / 20000. Hover takes 40% of its load.
 6. Approach scroll target by 1−exp(−h/.086). Large wheel steps ≥90 points count triple. Drag the rail or scrubber directly. Let X = clamp((bar Δx − scroll Δx)/h, ±2100) and Y = clamp(bar Δy/h, ±1650). Consume input once.
 7. For i = 1…15 update v[i] += h(10800(y[i−1]+y[i+1]−2y[i])+load[i]−17v[i]) − .2Y. Only then advance all y[i] += hv[i]. Interpolate y and velocity W at each peg. Anchor velocity samples for W are zero.
 8. Pivot 9 above the paper. Rest angle b in degrees cycles through −2.1, 1.9, −1.3, 1.5, −1.8, 2.2, −1.1, 1.7. Convert to radians.
-9. Angular velocity ω += h(−235 sin(a)/m −11ω + clamp(.042X, ±22) + .72Wb). Add sign(b) × 1.35 on arrival, × .43 on hover entry. Clamp a + hω to ±.17 and store as a. Draw at b+a.
+9. Angular velocity ω += h(−235 sin(a)/m −11ω + clamp(.042X, ±22) + .72Wb). Add sign(b) × 1.35 on arrival of a new print, × .43 on hover entry. Clamp a + hω to ±.17 and store as a. Draw at b+a.
 10. Delete immediately unloads the knots. Slip the paper 36 below its peg and fade the slot as the row closes, using (304.6,29.7) for both. Fade in the empty hint as the last print leaves. Undo reverses the fall and opens the gap. New input restarts the sleep clock. Keep all visible targets usable during travel. Suppress hover enlargement while dropping or scrolling.
-11. After at least 130 quiet steps open, 56 retracting or 54 for the bar alone, wait for width error under .125 and settle exactly. Set angular offsets and velocities to zero. Set scroll to target. With ends at zero, solve the static difference equation by starting slope Σ(load[i] × (16−i))/(16×10800), subtracting load[i]/10800 after each knot. Stop requesting frames.
+11. After at least 130 quiet steps open, 56 retracting or 54 for the bar alone, wait for width error in the bar or depth error in the window under .125 and settle exactly. Set angular offsets and velocities to zero. Set scroll to target. With ends at zero, solve the static difference equation by starting slope Σ(load[i] × (16−i))/(16×10800), subtracting load[i]/10800 after each knot. Stop requesting frames.
 12. Reduced motion uses this same exact equilibrium immediately. Direct manipulation follows the pointer. No inertial tail.
 
 ### Photo viewer
 
+- Use the shared display from the bar. From the window use only the workspace below y = 76. Keep the drag region, Minimize and Close window. Snapshots returns to the line. Fade the line’s header actions with the background and disable the underlying page. Recompute the target on resize and use the same local coordinates for the return.
 - Take the chosen print’s presented center, size, angle, rim and hover scale, including rope travel and scroll. Leave the peg. Keep the slot in place and hide only its paper.
 - Grow one copy to fit the picture inside margins 32 left and right, 30 top and 98 bottom. Preserve the aspect of the inked picture. Straighten to zero, remove the 3 rim, corners and shadow, and darken the background to #101113 together.
 - Use the critical spring below at ω 24. Bring controls in last, rising 9 at ω 32 once darkness passes .76. Fully target them at .975. Fade them out first at ω 46.

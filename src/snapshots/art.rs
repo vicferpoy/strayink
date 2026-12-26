@@ -1,6 +1,8 @@
 //! The shapes of the clothesline and its viewer: their pegs and shadows, and the icons of what was
 //! shared.
 
+use std::sync::OnceLock;
+
 use rune::{El, Icon, LineCap, Shadow, Shape, canvas};
 
 use super::Kind;
@@ -34,14 +36,17 @@ pub const PEG_ABOVE: f32 = 23.0;
 
 /// A narrow peg with a split handle and a hinge.
 pub fn peg() -> El {
-    let shape = Shape::new()
-        .fill_svg("M7 3h7q2 0 2 3l-1 22q0 2-2 2H7Z", color(0x111315).alpha(0.45))
-        .fill_svg("M7 1h6q2 0 2 2l-1 23q0 2-2 2H8q-2 0-2-2L5 3q0-2 2-2Z", color(0xe1e2dd))
-        .stroke_svg("M7 1h6q2 0 2 2l-1 23q0 2-2 2H8q-2 0-2-2L5 3q0-2 2-2Z", 0.7, LineCap::Round, color(0x575b5c))
-        .stroke_svg("M13 3l-1 23", 1.7, LineCap::Round, color(0xb3b6b5))
-        .stroke_svg("M10 1.5V9", 1.35, LineCap::Round, color(0x707577))
-        .fill_svg(&dot(10.0, 14.0, 3.0), color(0x62676b))
-        .fill_svg(&dot(10.0, 14.0, 1.45), color(0xe3e5e4))
-        .view_box(PEG.0, PEG.1);
-    canvas(shape).size(PEG.0, PEG.1).a11y_hidden()
+    static SHAPE: OnceLock<Shape> = OnceLock::new();
+    let shape = SHAPE.get_or_init(|| {
+        Shape::new()
+            .fill_svg("M7 3h7q2 0 2 3l-1 22q0 2-2 2H7Z", color(0x111315).alpha(0.45))
+            .fill_svg("M7 1h6q2 0 2 2l-1 23q0 2-2 2H8q-2 0-2-2L5 3q0-2 2-2Z", color(0xe1e2dd))
+            .stroke_svg("M7 1h6q2 0 2 2l-1 23q0 2-2 2H8q-2 0-2-2L5 3q0-2 2-2Z", 0.7, LineCap::Round, color(0x575b5c))
+            .stroke_svg("M13 3l-1 23", 1.7, LineCap::Round, color(0xb3b6b5))
+            .stroke_svg("M10 1.5V9", 1.35, LineCap::Round, color(0x707577))
+            .fill_svg(&dot(10.0, 14.0, 3.0), color(0x62676b))
+            .fill_svg(&dot(10.0, 14.0, 1.45), color(0xe3e5e4))
+            .view_box(PEG.0, PEG.1)
+    });
+    canvas(shape.clone()).size(PEG.0, PEG.1).a11y_hidden()
 }

@@ -7,12 +7,27 @@ description = "Draw on top of any computer screen from a tablet with a stylus"
 
 [dependencies]
 arboard = "3"
-axum = { version = "0.8", features = ["ws"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 getrandom = "0.3"
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 qrcode = { version = "0.15", default-features = false }
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["native-file-dialog"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
+    "accessibility",
+    "aat",
+    "autohint",
+    "cpu-boot",
+    "icons",
+    "layer-effects",
+    "macos-standard-menus",
+    "metal-backend",
+    "native-file-dialog",
+    "partial-damage",
+    "png",
+    "retained-paint",
+    "text-full",
+    "tt-hinting",
+] }
 # Rune's own SVG renderer, for the icon next to the clock. Keep the revision the same.
 rune-svg = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["svg"] }
 serde = { version = "1", features = ["derive"] }
@@ -26,3 +41,7 @@ embed-resource = "3"
 
 [dev-dependencies]
 tungstenite = "0.29"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

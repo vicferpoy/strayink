@@ -113,6 +113,9 @@ impl Follow {
 
     /// Moves on `seconds` towards `goal`. True while it has not come to rest there.
     fn step(&mut self, goal: f32, omega: f32, seconds: f32) -> bool {
+        if self.at == goal && self.speed == 0.0 {
+            return false;
+        }
         let away = self.at - goal;
         let pull = self.speed + omega * away;
         let decay = (-omega * seconds).exp();
@@ -288,6 +291,11 @@ impl Viewer {
         self.scene.is_some()
     }
 
+    /// Whether it is on its way back to its print.
+    pub fn closing(&self) -> bool {
+        self.state == State::Closing
+    }
+
     /// How dark what is behind it is, from 0 to 1.
     pub fn darkness(&self) -> f32 {
         match self.scene {
@@ -373,9 +381,11 @@ impl Viewer {
     /// A press on the picture or beside it: it reverses the way back, and otherwise closes, unless
     /// the person is looking around the picture at its own size.
     fn press(&mut self, tx: &mut Tx) {
+        let zoomed = self.actual
+            && self.scene.as_ref().and_then(|scene| scene.plane(scene.current)).is_some_and(|plane| self.sizes(&plane.shot).1 < 1.0);
         match self.state {
             State::Closing => self.reopen(tx),
-            State::Held | State::Open if !self.actual => self.leave(),
+            State::Held | State::Open if !zoomed => self.leave(),
             _ => {}
         }
     }
@@ -478,8 +488,9 @@ impl Viewer {
         let plane = self.scene.as_ref()?.plane(index)?;
         let (own, fit) = self.sizes(&plane.shot);
         let [x, y, width, height] = self.area();
-        let [dx, dy] = if self.actual { self.pan } else { [0.0; 2] };
-        let shrink = if self.actual { 1.0 } else { fit };
+        let zoomed = self.actual && fit < 1.0;
+        let [dx, dy] = if zoomed { self.clamped(self.pan) } else { [0.0; 2] };
+        let shrink = if zoomed { 1.0 } else { fit };
         Some([x + width / 2.0 + dx, y + height / 2.0 + dy, own[0] * shrink, own[1] * shrink])
     }
 

@@ -41,12 +41,13 @@ computer's screen live to draw on.
 - While a tablet is connected, the app's window can also hide the drawing, clear it and stop sharing.
 - The copy button puts a screenshot with the drawing on the computer's clipboard, hidden or not.
 - The snapshot button keeps such a screenshot on the computer. Neither button changes the drawing, so
-  several can show it step by step. Snapshots hang on a clothesline that comes out of the bar, which
-  the Snapshots button of the bar or of the app's window opens and closes.
-- The app lives in the background. Once a tablet draws, its window goes away and an icon stays next
-  to the clock (in the menu bar on macOS), with a menu to open the window, change or stop what is
-  shared, and quit. Closing the window doesn't quit, and only one copy runs: opening the app again
-  brings the window back.
+  several can show it step by step. Snapshots hang on a clothesline that comes out of the bar or below
+  the header of the app's window, opened and closed by each Snapshots button.
+- The app lives in the background. Once a tablet draws, its window goes away (unless its clothesline
+  is open) and an icon stays next to the clock (in the menu bar on macOS), with a menu to open the
+  window, change or stop what is shared, and quit. Minimize hides the window, bar and outline together
+  until reopened from that icon. Closing the window doesn't quit, and only one copy runs: opening the
+  app again brings the window back.
 
 Early prototype: it has only been run on Windows.
 
@@ -76,11 +77,12 @@ Under **Over USB**, the app shows this command and the address to open on the ta
 ## Snapshots
 
 The line runs from the oldest snapshot to the newest. Run it with the wheel, a trackpad, its
-scrollbar or by dragging the bare cord. Pressing elsewhere takes it back. Each print can be copied,
-saved, dragged into another app, or opened over the whole screen, where it can also be seen at its
-actual size. With the keyboard: arrows, `Home` and `End` move along the line and the viewer, `Enter`
-opens and closes, `Delete` removes, `Shift+Delete` twice clears the line, `Ctrl+Z` brings back the
-last removal while the line is out, `Ctrl+C` copies, `Ctrl+S` saves and `Esc` closes.
+scrollbar or by dragging the bare cord. Pressing elsewhere takes the bar's line back; the window's
+line stays open while you use the window. Each print can be copied, saved, deleted, dragged into
+another app, or opened — over the whole screen from the bar, or inside the window — where it can also
+be seen at its actual size. With the keyboard: arrows, `Home` and `End` move along the line and the
+viewer, `Enter` opens and closes, `Delete` removes, `Shift+Delete` twice clears the line, `Ctrl+Z`
+brings back the last removal while the line is out, `Ctrl+C` copies, `Ctrl+S` saves and `Esc` closes.
 
 Snapshots are kept in memory only: quitting the app loses whatever was not copied or saved.
 

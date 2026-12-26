@@ -152,6 +152,7 @@ impl Bar {
             // Unless it was opened again meanwhile.
             if number == bar.openings {
                 put_away(&viewer);
+                bar.line.free_full();
             }
         };
         match self.handle.overlay.get() {
@@ -171,6 +172,7 @@ impl Bar {
         if let Some(viewer) = &self.viewer {
             put_away(viewer);
         }
+        self.line.free_full();
     }
 }
 

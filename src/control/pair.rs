@@ -52,7 +52,7 @@ pub fn code(state: &State, [x, width]: [f32; 2], height: f32) -> El {
                 .gap(5.0)
                 .items_center()
                 .role("status")
-                .child(style::glyph(&style::HIDDEN, 17.0, style::HIDDEN_INK))
+                .child(style::glyph(&style::INK_HIDDEN, 17.0, style::HIDDEN_INK))
                 .child(style::label("Ink hidden on this computer", style::PROSE, style::HIDDEN_INK))
         }));
     el().child(el().absolute(at[0], at[1]).size(size, size).origin(0.0, 0.0).live_offset(&offset).live_scale(&scale).child(code))

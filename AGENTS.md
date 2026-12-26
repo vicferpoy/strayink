@@ -34,14 +34,14 @@ it, or updates it. It also describes parts that are not built yet.
 | `src/ink.rs` | Drawing model (`Command`, `Stroke`, `Ink`) with its undo history |
 | `src/paint.rs` | What each stroke looks like, and how it is painted on the overlay |
 | `src/server.rs` | `Canvas`, the shared drawing, and the `/ink` and `/screen` WebSockets |
-| `src/screen.rs` | Screen recording, changed areas as JPEG, screenshots with the drawing for the clipboard |
+| `src/screen.rs` | Screen recording, changed areas as JPEG, screenshots with the drawing for the clipboard and snapshots |
 | `src/source.rs` | Displays, windows and regions: listing them and where each one is |
 | `src/sharing.rs` | `Sharing`, what is shared now: places the overlay, follows a shared window |
 | `src/outline.rs` | The frame on the computer that shows what is shared |
 | `src/bar/` | The bar over what is shared: its overlay, state and dragging (`mod.rs`), what it looks like (`view.rs`), where each part goes (`layout.rs`), its springs, with no UI in them (`motion.rs`), the window that holds the keys while the line is out (`keys.rs`) and the opening and closing of the photo viewer (`viewing.rs`) |
 | `src/snapshots/` | Snapshots from tablets (`store.rs`) and the clothesline that shows them: its state and actions (`clothesline.rs`), its view (`line.rs`, `art.rs`), the photo viewer's view and motion (`viewer.rs`), the physics of the cord, the prints and the row, with no UI in it (`rope.rs`), and its colors, sizes and springs (`theme.rs`) |
-| `src/control/` | Control window: choosing what to share, the shared source with its pairing code or controls, and the region selector. Its tokens and shared pieces are in `style.rs` |
-| `src/spring.rs` | The fixed steps and springs of what moves in the bar, with no UI in them |
+| `src/control/` | Control window: choosing what to share (`choose.rs`), the shared source with its pairing code (`pair.rs`) or controls (`connected.rs`, `session.rs`), the region selector (`picker.rs`), the line of snapshots under its header (`shelf.rs`, `drawer.rs`), and its tokens and shared pieces (`style.rs`) |
+| `src/spring.rs` | The fixed steps, springs and easing of what moves in the bar, the rope and the window's drawer, with no UI in them |
 | `src/flows.rs` | Flow tests: the real server with simulated tablets |
 | `web/` | The tablet page: plain HTML, CSS and JavaScript, embedded in the binary at build time |
 | `web/ink.js` | What each stroke looks like on the tablet, and what the eraser touches |
@@ -146,29 +146,33 @@ Rules that are easy to break:
   `Clothesline` holds its state. The view around it implements `Embeds` and gives it a `Host`.
   Delete on a print uses the same `remove` as the keyboard. A departing print takes no input and
   puts no weight on the cord. Keep its motion until rest so Undo can reverse it.
-- **The line is moved like the bar is.** The bar's `Motion` gives it the same fixed steps, `rope.rs`
-  says where everything is, and `Clothesline::publish` sets `Live` values once per frame. `rope.rs`
-  has no clock and no UI. The step never grows: the cord is close to the fastest thing it can follow.
+- **The line is moved like the bar is.** `bar::Motion` in the bar and `drawer::Depth` in the window
+  give it the same fixed steps, `rope.rs` says where everything is, and `Clothesline::publish` sets
+  `Live` values once per frame. `rope.rs` and `drawer.rs` have no clock and no UI. The step never
+  grows: the cord is close to the fastest thing it can follow.
 - **What is drawn is a blend of the last two steps** (`src/spring.rs`), or a display faster than the
   steps repeats frames. Read positions to draw through what shows them (`Motion::unfolded`,
-  `Rope::pose`), and set the moment (`Clothesline::show_at`) before reading.
+  `Depth::shown`, `Rope::pose`), and set the moment (`Clothesline::show_at`) before reading.
 - **The bar never takes the keyboard, not even for the line.** While the line is out a window of one
   point, in `bar/keys.rs`, has it, and losing it there is how a press elsewhere takes the line back.
   Windows activates the bar anyway on a press while that window has it, so the line goes back only
   when neither has the focus. The keys return to it on the first pointer move with no button held: a
   change of focus during a press cancels the click or drag. When the line closes, the window that
   was in front gets the keyboard back.
-- **The viewer is another window over the whole display**, with no snapshots of its own: the bar sends
-  it what to show and hears what is done in it. A picture leaves its print in order, so that it is
-  never missing or seen twice: the viewer draws over the print and is presented, the bar takes the
-  paper away and is presented, and only then does it move. Coming back is the same backwards.
-  `Clothesline::pose` repeats where `line.rs` puts a print; change them together.
+- **From the bar, the viewer is another window over the whole display** (`bar/viewing.rs`), with no
+  snapshots of its own: the bar sends it what to show and hears what is done in it. A picture leaves
+  its print in order, so that it is never missing or seen twice: the viewer draws over the print and
+  is presented, the bar takes the paper away and is presented, and only then does it move. Coming back
+  is the same backwards. In the control window, `control/shelf.rs` hosts the same `Viewer` inside the
+  workspace below the header. `Clothesline::pose` repeats where `line.rs` puts a print; change them
+  together.
 - **Overlay changes made from outside its window need `Tx::animated`**, or Rune applies them without
   motion. `follow` in `bar/mod.rs` and the clothesline's `Host` do it.
 - **A device that drops is lost only if it didn't say it was leaving**: with a close frame, or with
   `{"type":"away"}`, which the page sends as it goes to the background (`back` when it returns).
   Android cuts the socket of a page there, without a close frame, seconds after the screen goes off.
-  `Canvas::lost` is set when the last one is lost, and cleared by one that joins or by unsharing.
+  `Canvas::lost` is set when the last one is lost, and cleared by one that joins, by unsharing, or by
+  pressing the bar's icon to pair (`Action::Connect`).
 - **When the app quits, `/ink` closes with code 4001** and the page stops retrying. `run` waits for
   that before the runtime goes. If the server ends by itself the app quits and says why.
 - **A recording that keeps failing** sets `Canvas::stalled`, which reaches tablets on `/ink` as
@@ -237,9 +241,9 @@ Don't add tests by default. Most changes need none.
 5. **Stop sharing** (`stop_sharing`): tablets are told that nothing is shared, and the recorder has
    nothing left to record.
 
-`src/bar/motion.rs` and `src/snapshots/rope.rs` have unit tests: they come to rest exactly where
-they were heading, stay bounded whatever is done to them, and show something new on every frame of a
-movement.
+`src/bar/motion.rs`, `src/control/drawer.rs` and `src/snapshots/rope.rs` have unit tests: they come to
+rest exactly where they were heading, stay bounded whatever is done to them, and show something new on
+every frame of a movement.
 
 The tablet page has no automated tests. Try it in Chrome.
 
@@ -268,48 +272,48 @@ CI has two independent workflows, and each one starts only when its files change
   libraries over custom code.
 - Don't keep backward compatibility.
 
-## Status (25 December 2026)
+## Status (26 December 2026)
 
 - **Windows:** works. The first version was tried on the real tablet over Wi-Fi, with round trips below
   100 ms. The current one adds the live screen, shapes and the shared drawing. It passed checks with
-  simulated tablets and was run once by the owner, without detailed feedback yet. The toolbar and its
-  look, the new brushes and shapes, the eraser and redo have only been checked headless.
+  simulated tablets and is being run by the owner. The toolbar and its look, the new brushes and
+  shapes, the eraser and redo have only been checked headless.
 - **Choosing what to share:** on a Windows desktop with two displays (125% and 100%), the overlay and
   the recorded picture matched the chosen area, and a shared window was followed as it moved, changed
   size and was minimized. The region selector covered both displays and worked with the keyboard.
   Dragging a region with a pointer and using the control window by hand have not been tried there.
-  Since they got the look of DESIGN.md, the window, with its title bar and close button, and the
-  region selector have only been checked headless.
+  Since they got the look of DESIGN.md, the window, with its title bar, Minimize and close button, and
+  the region selector have only been checked headless.
   An overlay that moves to a display with another scale can be one pixel too large, because Rune
   sizes it before it moves it.
 - **In the background:** on Windows the icon was added, the window hid when a simulated tablet
   joined and on a close request, a second launch brought it back, a stopped app used no CPU and Quit
-  ended the process. The icon's menu has not been clicked.
+  ended the process. Minimize and the icon's menu have not been tried by hand.
 - **The bar:** on a Windows desktop at 125% it came in when a simulated tablet joined, unfolded and
   folded at the display's 143 Hz, drew no frame at rest, took the pointer only where it shows, left the
   focus where it was, was left out of captures and was dragged by its grip.
+- **Lost connection and capture failures:** covered by flow tests and code review, not yet tried on a
+  real tablet or desktop. A network drop while the page is in the background is not reported on the
+  computer (by design, as Android kills background sockets without a close frame), and an external
+  kill (`SIGKILL` / Task Manager) cannot send close code 4001.
 - **macOS:** type-checks, but has never run. It will ask for the Screen Recording permission.
 - **Text:** compared between headless Rune and headless Chrome, and the panel tried in headless Chrome
   with a simulated pen and keyboard. Not tried on the real overlay or tablet: the keyboard coming up,
   dictation, handwriting in the field, a pen tap on the picture with nothing written, and how wrapped
   lines come out with the tablet's fonts for other scripts and emoji.
-- **Snapshots:** on the same desktop, with 30 made-up snapshots and a simulated tablet, scripted clicks
-  and keys let the line out, opened a photo, walked and closed it, and the keyboard went back to the
-  app below once the line closed. Dropping and scrolling the line and opening a photo drew mostly at
-  143 Hz, about 1 ms of CPU a frame and under 2.5 ms for 95 in 100, and nothing was drawn at rest. With
-  no device connected, so nothing recorded, rest took under 1% of a core, also with the line or a photo
-  out. With one connected it was 25% to 50%, nearly all outside the UI thread, and none once sharing
-  stopped. That is the recorder's cost: on a display where nothing else changed, the app took under 1%
-  of a core at rest. While the bar keeps folding, its frames wake the recorder up to its cap though
-  captures leave the bar out: 26% to 82% of a core with nothing to send, and about 10% with recording
-  switched off. A photo flew back to where its print was, also after deleting and undoing. 40 snapshots
-  of 4K with little detail took about 140 MB. With the line still in a window of its own, a print
-  dragged into an Explorer folder arrived as a PNG file once; later scripted tries left the folder
-  empty, with the build that had worked too, so try it by hand. A print dragged onto a page in Edge
-  made the browser write a copy into `%TEMP%`, still there after Edge was stopped, and the page never
-  got the drop. The toolbar button was checked with headless Chrome and a simulated computer. Not tried
-  with the real tablet, and dragging a picture out of the viewer, which now closes it, has not been
-  tried on a real desktop. Copying and saving a print have not been tried on a real desktop.
+- **Snapshots:** in the bar, on a Windows desktop with 30 made-up snapshots and a simulated tablet,
+  scripted clicks and keys let the line out, opened a photo, walked and closed it, and the keyboard
+  went back to the app below once the line closed. Dropping and scrolling the line and opening a photo
+  drew mostly at 143 Hz, about 1 ms of CPU a frame and under 2.5 ms for 95 in 100, and nothing was
+  drawn at rest. Snapshots inside the control window (with its inline photo viewer), deleting one
+  snapshot directly from its print, and reusing `Pixels` handles for previews and the viewer have not
+  yet been tried on a real desktop. With no device connected, rest took under 1% of a core; with one
+  connected, `xcap`'s DXGI backend wakes on every DWM presentation (even for windows excluded from
+  capture). Fixed regions now capture on the GPU via `CaptureRegion`; moving windows keep whole-display
+  capture because reopening DXGI takes ~210–350 ms. A print dragged out of the bar's overlay may be
+  refused on a quick drop because Rune releases overlay pointer capture in `begin_drag_out` only on
+  macOS. Copying and saving a print, and dragging a picture out of the viewer, have not been tried on
+  a real desktop.
 - **USB:** never tried.
 - **Phones and drawing with a finger:** checked only in headless Chrome with simulated touch and pen,
   never on a real phone.

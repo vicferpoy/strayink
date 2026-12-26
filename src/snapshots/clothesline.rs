@@ -21,6 +21,7 @@ use super::viewer::{Event, Plane, Pose, Scene};
 use super::{Snapshot, Snapshots, art, line};
 use crate::control::style;
 use crate::screen;
+use crate::spring::smooth;
 
 /// What a snapshot's buttons do with it.
 #[derive(Clone, Copy, PartialEq)]
@@ -76,7 +77,7 @@ impl Print {
     fn new(shot: &Arc<Snapshot>) -> Self {
         Self {
             shot: shot.clone(),
-            picture: pixels(shot.preview.clone()),
+            picture: shot.preview.clone(),
             slot: Live::new([0.0; 2]),
             drop: Live::new([0.0; 2]),
             angle: Live::new(0.0),
@@ -155,8 +156,11 @@ pub struct Clothesline {
     viewing: Option<u64>,
     /// The print whose paper is in the viewer, and so is not drawn on the line.
     pub away: Option<u64>,
-    /// The picture the viewer is on in full, once decoded.
-    full: Option<(u64, Pixels)>,
+    /// The picture the viewer is on in full, once decoded, reusing one handle so its atlas slot
+    /// is reused across photos instead of accumulating one page per photo.
+    full_id: Option<u64>,
+    full_loaded: bool,
+    full_pixels: Pixels,
     decoding: bool,
     /// How wide the line is.
     pub width: f32,
@@ -201,7 +205,9 @@ impl Clothesline {
             saving: false,
             viewing: None,
             away: None,
-            full: None,
+            full_id: None,
+            full_loaded: false,
+            full_pixels: Pixels::new(),
             decoding: false,
             width: 1000.0,
             rope: Rope::default(),
@@ -278,11 +284,19 @@ impl Clothesline {
         self.rope.set_down(false);
     }
 
+    /// Releases the decoded full-size picture once no viewer is showing it.
+    pub fn free_full(&mut self) {
+        if self.viewing.is_none() && std::mem::take(&mut self.full_loaded) {
+            self.full_pixels.set(0, 0, Vec::new());
+        }
+    }
+
     /// Drops everything that was only needed while it showed.
     pub fn put_away(&mut self) {
         self.out = false;
         self.done = None;
-        (self.viewing, self.away, self.full) = (None, None, None);
+        (self.viewing, self.away, self.full_id) = (None, None, None);
+        self.free_full();
         self.shots.clear();
         self.prints.clear();
         self.rope = Rope::default();
@@ -517,8 +531,7 @@ impl Clothesline {
         let planes = (current.saturating_sub(1)..(current + 2).min(self.shots.len()))
             .map(|index| {
                 let shot = self.shots[index].clone();
-                let preview = self.prints.get(&shot.id).map(|print| print.picture.clone());
-                let preview = preview.unwrap_or_else(|| pixels(shot.preview.clone()));
+                let preview = shot.preview.clone();
                 Plane { index, shot, preview }
             })
             .collect();
@@ -527,7 +540,7 @@ impl Clothesline {
             current,
             total: self.shots.len(),
             planes,
-            full: self.full.clone().filter(|(full, _)| *full == id),
+            full: self.full_id.filter(|&full| full == id).map(|id| (id, self.full_pixels.clone())),
             removed: self.removed,
             copy: self.face(id, Action::Copy),
             save: self.face(id, Action::Save),
@@ -538,7 +551,7 @@ impl Clothesline {
     pub fn stamp(&self) -> Stamp {
         let id = self.viewing;
         let faces = id.map(|id| (self.face(id, Action::Copy).1, self.face(id, Action::Save).1));
-        let full = self.full.is_some();
+        let full = self.full_id.is_some();
         (id, id.and_then(|id| self.index(id)), self.shots.len(), full, self.removed, faces)
     }
 
@@ -578,7 +591,7 @@ impl Clothesline {
                 self.view_picture(next);
                 self.stage(next);
             }
-            None => (self.viewing, self.full) = (None, None),
+            None => (self.viewing, self.full_id) = (None, None),
         }
         Some(index)
     }
@@ -634,7 +647,7 @@ impl Clothesline {
         {
             self.rope.knock(id, theme::LANDING);
         }
-        (self.away, self.full) = (None, None);
+        (self.away, self.full_id) = (None, None);
     }
 
     /// Decodes the picture the viewer is on, off the UI thread, one at a time.
@@ -642,20 +655,28 @@ impl Clothesline {
         let Some(shot) = self.viewing.and_then(|id| self.index(id)).map(|index| self.shots[index].clone()) else {
             return;
         };
-        if self.full.as_ref().is_some_and(|(id, _)| *id == shot.id) {
+        if self.full_id == Some(shot.id) {
             return;
         }
-        self.full = None;
+        self.full_id = None;
         if std::mem::replace(&mut self.decoding, true) {
             return;
         }
         let host = self.host.clone();
         std::thread::spawn(move || {
-            let picture = image::load_from_memory(&shot.png).ok().map(|picture| pixels(picture.into_rgba8()));
+            let picture = image::load_from_memory(&shot.png).ok().map(|picture| {
+                let rgba = picture.into_rgba8();
+                let (width, height) = rgba.dimensions();
+                (width, height, rgba.into_raw())
+            });
             host.post(move |line| {
                 line.decoding = false;
                 if line.viewing == Some(shot.id) {
-                    line.full = picture.map(|picture| (shot.id, picture));
+                    if let Some((width, height, rgba)) = picture {
+                        line.full_pixels.set(width, height, rgba);
+                        line.full_loaded = true;
+                        line.full_id = Some(shot.id);
+                    }
                 } else {
                     // It moved on meanwhile.
                     line.open_picture();
@@ -1001,12 +1022,6 @@ pub fn peg_tilt(id: u64) -> f32 {
     theme::PEG_TILT[id as usize % theme::PEG_TILT.len()] * theme::RADIANS
 }
 
-/// From 0 to 1, easing at both ends.
-fn smooth(at: f32) -> f32 {
-    let at = at.clamp(0.0, 1.0);
-    at * at * (3.0 - 2.0 * at)
-}
-
 /// The cord through its knots, with a screw at each end.
 fn draw_wire(shape: Shape, points: Vec<[f32; 2]>, ends: [f32; 2], height: f32) -> Shape {
     ends.into_iter().fold(shape.stroke(points, 1.6, Color::srgb(theme::CORD)), |shape, x| {
@@ -1016,12 +1031,7 @@ fn draw_wire(shape: Shape, points: Vec<[f32; 2]>, ends: [f32; 2], height: f32) -
     })
 }
 
-pub fn pixels(picture: image::RgbaImage) -> Pixels {
-    let (width, height) = picture.dimensions();
-    Pixels::from_rgba(width, height, picture.into_raw())
-}
-
-/// `Strayink-HHmm-NNN.png`, with the time it was taken and its number in the session.
+/// `Strayink-HHmmss-NNN.png`, with the time it was taken and its number in the session.
 fn file_name(shot: &Snapshot) -> String {
     format!("Strayink-{}-{:03}.png", shot.time.replace(':', ""), shot.id + 1)
 }

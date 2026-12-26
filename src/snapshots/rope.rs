@@ -262,8 +262,9 @@ impl Rope {
     fn shown(&self, hung: &Hung) -> Pose {
         let left = hung.print.left + hung.shift.shown(self.blend) - self.scroll();
         let (knot, along) = self.under(left, hung.print.width);
-        let knots = self.knots();
-        let drop = mix(knots[knot], knots[knot + 1], along);
+        let a = mix(self.was_heights[knot], self.heights[knot], self.blend);
+        let b = mix(self.was_heights[knot + 1], self.heights[knot + 1], self.blend);
+        let drop = mix(a, b, along);
         let fall = hung.fall.shown(self.blend).clamp(0.0, 1.0);
         Pose { left, drop, swing: mix(hung.swung, hung.swing, self.blend), fall }
     }

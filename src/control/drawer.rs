@@ -8,6 +8,7 @@ use std::cell::{Cell, RefCell};
 use rune::Live;
 
 use crate::spring::{Spring, Steps};
+pub use crate::spring::smooth;
 
 /// How far down the line reaches, without and with a scrollbar.
 const DEPTH: [f32; 2] = crate::snapshots::WINDOW.depth;
@@ -128,9 +129,9 @@ impl Depth {
 
     /// The depth the view is laid out for: where it rests, or the closed page while it travels.
     pub fn laid(&self) -> f32 {
-        match self.shown == self.goal() {
-            true => self.shown,
-            false => 0.0,
+        match self.moving {
+            false => self.shown,
+            true => 0.0,
         }
     }
 }
@@ -217,12 +218,6 @@ impl Moves {
             };
         }
     }
-}
-
-/// From 0 to 1, easing at both ends.
-pub fn smooth(at: f32) -> f32 {
-    let at = at.clamp(0.0, 1.0);
-    at * at * (3.0 - 2.0 * at)
 }
 
 /// How far out the line is at `depth`, from 0 to 1, its scrollbar aside.

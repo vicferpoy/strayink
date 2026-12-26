@@ -35,6 +35,12 @@ pub fn mix(was: f32, is: f32, blend: f32) -> f32 {
     is - (is - was) * (1.0 - blend)
 }
 
+/// From 0 to 1, easing at both ends.
+pub fn smooth(at: f32) -> f32 {
+    let at = at.clamp(0.0, 1.0);
+    at * at * (3.0 - 2.0 * at)
+}
+
 /// A damped spring, which keeps its speed when it is sent elsewhere.
 #[derive(Clone, Copy, Default)]
 pub struct Spring {

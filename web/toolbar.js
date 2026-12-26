@@ -47,6 +47,7 @@ const LEAVING_MS = 250;
 const SETTINGS = "strayink.toolbar";
 const SAMPLE_HINT = "Tap screen to sample";
 const PLACE_HINT = "Tap to place text";
+const RECORDING_HINT = "Can’t capture the computer’s screen";
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
 /** The grid of colors: hue columns and lightness rows in OKLCH, with grays in a last column. */
@@ -225,7 +226,7 @@ export function createToolbar(actions) {
   let cell = 0;
   /** The drag going on in the color panel, and what to go back to if it is cancelled. */
   let held = null;
-  const state = { canUndo: false, canRedo: false, empty: true, visible: true, zoom: 1, connected: false, latency: null, snapshots: 0, penDevice: false, fingerChosen: false };
+  const state = { canUndo: false, canRedo: false, empty: true, visible: true, zoom: 1, connected: false, stalled: false, latency: null, snapshots: 0, penDevice: false, fingerChosen: false };
 
   const dock = byId("dock");
   const panels = [...document.querySelectorAll(".panel")];
@@ -255,8 +256,8 @@ export function createToolbar(actions) {
   /** Whether the notice on show goes away by itself. */
   let passing = false;
 
-  /** What the next tap is for, said while nothing else is: to sample, or to place a note that waits. */
-  const waiting = () => (!state.connected ? "" : sampling ? SAMPLE_HINT : placing() ? PLACE_HINT : "");
+  /** What the next tap is for, or a capture failure, said while nothing else is. */
+  const waiting = () => (!state.connected ? "" : sampling ? SAMPLE_HINT : placing() ? PLACE_HINT : state.stalled ? RECORDING_HINT : "");
 
   /** Shows `text` for `ms`, or until something else takes its place if `ms` is zero. An empty one
    * leaves the hint of the next tap, if there is one. */
@@ -928,10 +929,10 @@ export function createToolbar(actions) {
     constrain: () => settings.constrain,
     update(changes) {
       if (Object.entries(changes).every(([key, value]) => state[key] === value)) return;
-      const { visible: shown, snapshots: taken, connected } = state;
+      const { visible: shown, snapshots: taken, connected, stalled } = state;
       Object.assign(state, changes);
       renderState();
-      if (!connected && state.connected) rehint();
+      if ((!connected && state.connected) || state.stalled !== stalled) rehint();
       // Not for the count a tablet finds when it joins.
       if (connected && state.snapshots > taken) {
         animate(byId("snapshot-count"), [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], 200);
