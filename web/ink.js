@@ -58,18 +58,26 @@ export function draws({ tool, points }) {
   return DIRECTIONAL.includes(tool) ? ax !== bx || ay !== by : ax !== bx && ay !== by;
 }
 
-const toPoints = (samples, [width, height]) =>
-  samples.map(([x, y, pressure]) => [x * width, y * height, Math.min(Math.max(pressure, 0), 1)]);
-
-/** Samples at the same position keep only the latest pressure. */
-function distinct(points) {
-  const kept = [];
-  for (const point of points) {
-    const last = kept.at(-1);
-    if (last && last[0] === point[0] && last[1] === point[1]) kept.pop();
-    kept.push(point);
+function toPoints(samples, [width, height], start = 0) {
+  const points = new Array(samples.length - start);
+  for (let i = start; i < samples.length; i++) {
+    const sample = samples[i];
+    points[i - start] = [sample[0] * width, sample[1] * height, Math.min(Math.max(sample[2], 0), 1)];
   }
-  return kept;
+  return points;
+}
+
+/** Keep only the latest pressure at each position, in the fresh array from `toPoints`. */
+function distinct(points) {
+  let kept = 0;
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i];
+    const last = points[kept - 1];
+    if (last && last[0] === point[0] && last[1] === point[1]) kept--;
+    points[kept++] = point;
+  }
+  points.length = kept;
+  return points;
 }
 
 const distance = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -89,28 +97,35 @@ const layer = (color, alpha, { areas = [], lines = [], width = 0, flat = false, 
 function ribbon(points, radii, box = null) {
   const areas = [];
   for (let index = 0; index < points.length; index++) {
-    const [x, y] = points[index];
+    const point = points[index];
+    const x = point[0], y = point[1];
     const r = radii[index];
     if (r > 0 && (!box || (x + r + 1 >= box[0] && x - r - 1 <= box[2] && y + r + 1 >= box[1] && y - r - 1 <= box[3]))) {
       areas.push(disc([x, y], r));
     }
     if (!index) continue;
-    const [u, v] = points[index - 1];
+    const previous = points[index - 1];
+    const u = previous[0], v = previous[1];
     const s = radii[index - 1];
     if (box) {
       const reach = Math.max(r, s) + 1;
       if (Math.max(x, u) + reach < box[0] || Math.min(x, u) - reach > box[2]
         || Math.max(y, v) + reach < box[1] || Math.min(y, v) - reach > box[3]) continue;
     }
-    const length = distance([u, v], [x, y]);
-    const [nx, ny] = [(v - y) / length, (x - u) / length];
+    const length = distance(previous, point);
+    const nx = (v - y) / length;
+    const ny = (x - u) / length;
     // Wound like the discs, so that overlapping areas add up instead of cancelling.
     areas.push({ polygon: [[u - nx * s, v - ny * s], [x - nx * r, y - ny * r], [x + nx * r, y + ny * r], [u + nx * s, v + ny * s]] });
   }
   return areas;
 }
 
-const penRadii = (points, width) => points.map(([, , pressure]) => (width * (0.3 + 1.4 * pressure)) / 2);
+function penRadii(points, width) {
+  const radii = new Array(points.length);
+  for (let i = 0; i < points.length; i++) radii[i] = (width * (0.3 + 1.4 * points[i][2])) / 2;
+  return radii;
+}
 
 /** Adds points so that the taper of the brush has somewhere to show. */
 function subdivide(points) {
@@ -407,11 +422,11 @@ function write(context, color, { x, size, lines, edge }) {
 }
 
 /** What a stroke paints, from bottom to top, in points of a `screen` of that size. */
-export function layers(stroke, screen, box = null) {
+export function layers(stroke, screen, box = null, start = 0) {
   if (!draws(stroke)) return [];
   const { tool, color, width, opacity, fill } = stroke;
-  const points = distinct(toPoints(stroke.points, screen));
-  const [first, last] = [points[0], points.at(-1)];
+  const points = distinct(toPoints(stroke.points, screen, start));
+  const first = points[0], last = points.at(-1);
   const single = points.length === 1;
   /** A line of constant width, or a dot for a single point. */
   const constant = (ink, alpha, size) =>
@@ -469,10 +484,12 @@ function addPolygon(context, points, closed) {
   if (closed) context.closePath();
 }
 
-/** The box around some points, `reach` wider on every side, as `[left, top, right, bottom]`. */
-function boxAround(points, reach) {
-  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [x, y] of points) {
+/** The box around points or normalized samples, `reach` wider on every side, in screen points. */
+function boxAround(points, reach, width = 1, height = 1, start = 0) {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (let i = start; i < points.length; i++) {
+    const x = points[i][0] * width;
+    const y = points[i][1] * height;
     left = Math.min(left, x);
     top = Math.min(top, y);
     right = Math.max(right, x);
@@ -492,20 +509,20 @@ const meet = ([a, b, c, d], [left, top, right, bottom], gap = 0) =>
 const AREAS_PER_FILL = 16;
 
 /** Whether an area may show in `box`, with a point to spare for edge pixels. */
-function areaShows({ center, radius = 0, polygon }, [left, top, right, bottom]) {
+function areaShows({ center, radius = 0, polygon }, box) {
   if (!polygon) {
     const r = radius + 1;
-    return center[0] + r >= left && center[0] - r <= right && center[1] + r >= top && center[1] - r <= bottom;
+    return center[0] + r >= box[0] && center[0] - r <= box[2] && center[1] + r >= box[1] && center[1] - r <= box[3];
   }
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (let i = 0; i < polygon.length; i++) {
-    const [x, y] = polygon[i];
+    const x = polygon[i][0], y = polygon[i][1];
     if (x < minX) minX = x;
     if (x > maxX) maxX = x;
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
   }
-  return maxX + 1 >= left && minX - 1 <= right && maxY + 1 >= top && minY - 1 <= bottom;
+  return maxX + 1 >= box[0] && minX - 1 <= box[2] && maxY + 1 >= box[1] && minY - 1 <= box[3];
 }
 
 /** Fills areas, or only the groups of them that may show in `box`. */
@@ -591,7 +608,7 @@ export function changed({ tool, width, points }, count, screen) {
   if (tool === "brush") {
     // Its end was a tip: up to 0.32 of a short stroke, which changes all of it, or 2 widths.
     let length = 0;
-    for (let index = 1; index < count; index++) {
+    for (let index = 1; index < count && length < 6.25 * width; index++) {
       length += Math.hypot((points[index][0] - points[index - 1][0]) * sw, (points[index][1] - points[index - 1][1]) * sh);
     }
     if (length < 6.25 * width) from = 0;
@@ -600,18 +617,7 @@ export function changed({ tool, width, points }, count, screen) {
     }
   }
   // The angle of a nib takes the samples around it. The widest layer is the glow of neon.
-  const start = Math.max(from - 2, 0);
-  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  for (let i = start; i < points.length; i++) {
-    const x = points[i][0] * sw;
-    const y = points[i][1] * sh;
-    if (x < left) left = x;
-    if (x > right) right = x;
-    if (y < top) top = y;
-    if (y > bottom) bottom = y;
-  }
-  const reach = 2.5 * width + 1;
-  return [left - reach, top - reach, right + reach, bottom + reach];
+  return boxAround(points, 2.5 * width + 1, sw, sh, Math.max(from - 2, 0));
 }
 
 /**
@@ -622,7 +628,7 @@ export function changed({ tool, width, points }, count, screen) {
 export function paint(context, stroke, target, start = 0, box = null) {
   const screen = target.screen ?? [target.width, target.height];
   const list = start
-    ? layers({ ...stroke, points: stroke.points.slice(start - 1) }, screen)
+    ? layers(stroke, screen, null, start - 1)
     : box && !erasable.has(stroke)
       ? layers(stroke, screen, box)
       : cachedLayers(stroke, screen);
@@ -656,9 +662,10 @@ export function paint(context, stroke, target, start = 0, box = null) {
 
 /** The distance from `p` to the segment `a`–`b`. */
 function toSegment(p, a, b) {
-  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const dx = b[0] - a[0], dy = b[1] - a[1];
   const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1);
-  return distance(p, between(a, b, Math.min(Math.max(t, 0), 1)));
+  const along = Math.min(Math.max(t, 0), 1);
+  return Math.hypot(a[0] + dx * along - p[0], a[1] + dy * along - p[1]);
 }
 
 const side = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
@@ -724,7 +731,7 @@ export function bounds(stroke, screen) {
   } else {
     // Arrowheads reach the furthest from the samples, 3.25 widths. Markers have a size of their own.
     const reach = stroke.tool === "number" ? 100 : 3.5 * stroke.width + 1;
-    box = boxAround(toPoints(stroke.points, screen), reach);
+    box = boxAround(stroke.points, reach, screen[0], screen[1]);
   }
   boxes.set(stroke, { points: stroke.points, length: stroke.points.length, box });
   return box;
@@ -735,8 +742,12 @@ export const reaches = (stroke, box, screen) => meet(bounds(stroke, screen), box
 
 /** Whether the pen sweeping from the sample `from` to the sample `to` touches the ink of a stroke. */
 export function hits(stroke, from, to, screen) {
-  const [a, b] = toPoints([from, to], screen);
-  if (!reaches(stroke, boxAround([a, b], ERASER_REACH), screen)) return false;
+  const ax = from[0] * screen[0], ay = from[1] * screen[1];
+  const bx = to[0] * screen[0], by = to[1] * screen[1];
+  const box = bounds(stroke, screen);
+  if (Math.min(ax, bx) - ERASER_REACH > box[2] || Math.max(ax, bx) + ERASER_REACH < box[0]
+    || Math.min(ay, by) - ERASER_REACH > box[3] || Math.max(ay, by) + ERASER_REACH < box[1]) return false;
+  const a = [ax, ay], b = [bx, by];
   const near = (path, closed, reach) =>
     path.some((point, index) => (index || closed) && apart(a, b, path.at(index - 1), point) <= reach);
   return cachedLayers(stroke, screen).some(({ areas, lines, width }) =>

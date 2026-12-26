@@ -145,15 +145,16 @@ function pixels(box) {
   return [left, top, Math.max(right - left, 0), Math.max(bottom - top, 0)];
 }
 
-/** Draws the part of the computer's screen that is in view, from the picture's own pixels. */
-function drawScreen() {
+/** Draws the part of the computer's screen under the clip, from the picture's own pixels. */
+function drawScreen([x, y, w, h]) {
   const { width, height } = background.canvas;
-  const [perX, perY] = [area.width / width, area.height / height];
+  const perX = area.width / width;
+  const perY = area.height / height;
   // Whole picture pixels, so the picture doesn't wobble while it is panned.
-  const left = Math.max(Math.floor(-area.left / perX), 0);
-  const top = Math.max(Math.floor(-area.top / perY), 0);
-  const right = Math.min(Math.ceil((canvas.width - area.left) / perX), width);
-  const bottom = Math.min(Math.ceil((canvas.height - area.top) / perY), height);
+  const left = Math.max(Math.floor((x - area.left) / perX), 0);
+  const top = Math.max(Math.floor((y - area.top) / perY), 0);
+  const right = Math.min(Math.ceil((x + w - area.left) / perX), width);
+  const bottom = Math.min(Math.ceil((y + h - area.top) / perY), height);
   if (right <= left || bottom <= top) return;
   // Smoothing keeps small text readable when reducing and at small enlargements. Once a picture
   // pixel covers several device pixels it only blurs. The good smoothing is slow: it is only worth
@@ -168,7 +169,11 @@ function drawScreen() {
 }
 
 /** Copies a layer traced for `from` to where the view is now. A gesture leaves them behind. */
-function drawLayer(layer, from) {
+function drawLayer(layer, from, part) {
+  if (from === area) {
+    composed.drawImage(layer.canvas, ...part, ...part);
+    return;
+  }
   const ratio = area.width / from.width;
   composed.drawImage(
     layer.canvas,
@@ -180,13 +185,17 @@ function drawLayer(layer, from) {
 /** Puts a frame together from its layers and shows it, or only the part of it in `box`. */
 function present(box = null) {
   const part = pixels(box);
-  if (!part[2] || !part[3]) return;
+  const [x, y, w, h] = part;
+  if (!w || !h) return;
   within(composed, part, () => {
-    composed.fillStyle = surround;
-    composed.fillRect(...part);
-    drawScreen();
-    drawLayer(finished, traced);
-    if (current) drawLayer(live, sketched.area);
+    // Inside the picture the opaque screen replaces every pixel.
+    if (x < area.left || y < area.top || x + w > area.left + area.width || y + h > area.top + area.height) {
+      composed.fillStyle = surround;
+      composed.fillRect(...part);
+    }
+    drawScreen(part);
+    if (strokes.length) drawLayer(finished, traced, part);
+    if (current) drawLayer(live, sketched.area, part);
   });
   visible.drawImage(composed.canvas, ...part, ...part);
   if (pen?.loupe) magnify();
@@ -425,6 +434,7 @@ function apply(command) {
       break;
     case "visibility":
       shownOnComputer = command.visible;
+      if (!shownOnComputer) resetHover();
       break;
     case "share":
       // Nothing drawn over what was shared fits what is shared now, and undo must not bring it back.
@@ -434,6 +444,7 @@ function apply(command) {
       current = null;
       // falls through
     case "screen":
+      resetHover();
       // `null` while nothing is shared: the view keeps the size it had.
       if (command.screen) {
         screen = command.screen;
@@ -635,6 +646,36 @@ function toSample(event) {
 /** Whether the pointer is over the screen and not over the bars around it. */
 function isOnScreen(event) {
   return onArea(onCanvas(event)).every((side) => side >= 0 && side <= 1);
+}
+
+let hoverRequest = null;
+let pendingHover = null;
+let lastHover = null;
+
+/** The computer clears its pointer when the screen changes or the drawing is hidden. */
+function resetHover() {
+  if (hoverRequest !== null) cancelAnimationFrame(hoverRequest);
+  hoverRequest = pendingHover = lastHover = null;
+}
+
+/** A stroke or a departure clears the pointer before any more samples can be sent. */
+function clearHover() {
+  if (lastHover) send({ type: "hover", at: null });
+  resetHover();
+}
+
+/** Only the latest position in a frame matters, at the precision the computer keeps. */
+function hover(event) {
+  if (!socket || !shownOnComputer) return;
+  const [x, y] = onArea(onCanvas(event));
+  pendingHover = x >= 0 && x <= 1 && y >= 0 && y <= 1 ? [Math.fround(x), Math.fround(y)] : null;
+  hoverRequest ??= requestAnimationFrame(() => {
+    hoverRequest = null;
+    const at = pendingHover;
+    if (at?.[0] === lastHover?.[0] && at?.[1] === lastHover?.[1]) return;
+    send({ type: "hover", at });
+    lastHover = at;
+  });
 }
 
 /** The colour of the computer's screen at a sample. */
@@ -842,12 +883,12 @@ function press(event, sample, closed = null) {
     pen.held = [sample];
     return;
   }
-  send({ type: "hover", at: null });
   begin([sample]);
 }
 
 /** Starts the stroke of the contact with its first samples. */
 function begin(points) {
+  clearHover();
   pen.held = null;
   issue({ type: "begin", id: pen.id, ...pen.style });
   issue({ type: "points", points });
@@ -886,6 +927,7 @@ const moveEvent = "onpointerrawupdate" in window ? "pointerrawupdate" : "pointer
 canvas.addEventListener(moveEvent, (event) => {
   // The finger that draws goes the way of the pen. Other fingers only move the view.
   if (pen ? pen.pointer !== event.pointerId : !isPen(event)) return;
+  if (!pen) return hover(event);
   const coalesced = event.getCoalescedEvents?.() ?? [];
   const events = coalesced.length ? coalesced : [event];
   if (pen?.finger) {
@@ -917,7 +959,7 @@ canvas.addEventListener(moveEvent, (event) => {
   }
   if (pen?.erased) events.forEach(sweep);
   // Only what can hover points at the computer's screen.
-  if (!pen?.finger) send({ type: "hover", at: isOnScreen(event) ? toSample(event).slice(0, 2) : null });
+  if (!pen.finger) hover(event);
 });
 
 /** Forgets what the pen is doing. */
@@ -967,7 +1009,7 @@ for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
   });
 }
 canvas.addEventListener("pointerleave", (event) => {
-  if (isPen(event)) send({ type: "hover", at: null });
+  if (isPen(event)) clearHover();
 });
 // While the pen or a finger draws, a press on the dock would resize the canvas or lose the stroke.
 // This also stops the keyboard shortcuts that press its buttons.
@@ -1219,6 +1261,7 @@ function connect() {
     session.abort();
     for (const opened of sockets) opened.close();
     socket = null;
+    resetHover();
     latency = null;
     stalled = false;
     if (code === INVALID_TOKEN) {
@@ -1239,6 +1282,8 @@ function connect() {
   }
 
   const roundTrips = [];
+  // Sort a copy without disturbing the order in which old samples leave the window.
+  const sorted = new Float64Array(PING_HISTORY).fill(Infinity);
   let lastReply = 0;
 
   function ping() {
@@ -1272,12 +1317,15 @@ function connect() {
       }
       case "pong": {
         // The computer takes messages in order, so it has what was sent before the ping it answers.
-        unheard = unheard.filter(({ placed }) => placed >= message.sent);
+        if (unheard.length) unheard = unheard.filter(({ placed }) => placed >= message.sent);
         roundTrips.push(performance.now() - message.sent);
         if (roundTrips.length > PING_HISTORY) roundTrips.shift();
-        const median = roundTrips.toSorted((a, b) => a - b)[Math.floor(roundTrips.length / 2)];
-        latency = Math.ceil(median);
-        refresh();
+        sorted.set(roundTrips);
+        const next = Math.ceil(sorted.sort()[Math.floor(roundTrips.length / 2)]);
+        if (latency !== next) {
+          latency = next;
+          refresh();
+        }
         break;
       }
       case "recording":

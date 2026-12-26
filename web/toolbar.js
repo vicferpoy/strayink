@@ -226,7 +226,7 @@ export function createToolbar(actions) {
   let cell = 0;
   /** The drag going on in the color panel, and what to go back to if it is cancelled. */
   let held = null;
-  const state = { canUndo: false, canRedo: false, empty: true, visible: true, zoom: 1, connected: false, stalled: false, latency: null, snapshots: 0, penDevice: false, fingerChosen: false };
+  let state = { canUndo: false, canRedo: false, empty: true, visible: true, zoom: 1, connected: false, stalled: false, latency: null, snapshots: 0, penDevice: false, fingerChosen: false };
 
   const dock = byId("dock");
   const panels = [...document.querySelectorAll(".panel")];
@@ -367,7 +367,7 @@ export function createToolbar(actions) {
   /** Names a control, and says what its hint reads, if not the name. */
   function label(element, name, hint = name) {
     element.ariaLabel = name;
-    element.dataset.tip = hint;
+    if (element.dataset.tip !== hint) element.dataset.tip = hint;
   }
 
   function slider(input, value, text) {
@@ -454,42 +454,56 @@ export function createToolbar(actions) {
   }
 
   /** Shows what the page says about the drawing, the view and the connection. */
-  function renderState() {
+  function renderState(previous = {}) {
     const { canUndo, canRedo, empty, visible, zoom, connected, latency, snapshots, penDevice, fingerChosen } = state;
     // Without a pen a finger draws anyway.
-    byId("finger-draw").hidden = !penDevice;
-    byId("finger-draw").ariaChecked = String(fingerChosen);
-    byId("undo").disabled = !canUndo;
-    byId("redo").disabled = !canRedo;
-    byId("clear").disabled = empty;
-    // The figure stops at 99 to keep its room. The name has the exact one.
-    const snapshot = "Snapshot";
-    label(byId("snapshot"), snapshots ? `${snapshot}, ${snapshots} saved` : snapshot, snapshot);
-    byId("snapshot-count").textContent = snapshots ? (snapshots > 99 ? "99+" : snapshots) : "";
-
-    const visibility = byId("visibility");
-    visibility.classList.toggle("off", !visible);
-    label(visibility, visible ? "Hide ink on computer" : "Show ink on computer");
-    setIcon(visibility.firstElementChild, visible ? "visibility" : "hide");
-
-    const zoomed = zoom > 1;
-    // Resetting the zoom hides its button. If it had the focus, what takes its place gets it.
-    const orphaned = !zoomed && document.activeElement === byId("zoom");
-    byId("zoom").hidden = !zoomed;
-    byId("fullscreen").hidden = zoomed;
-    if (orphaned) {
-      // A narrow phone has full screen in "More", not in the toolbar.
-      const full = byId("fullscreen");
-      const next = dock.classList.contains("collapsed") ? "expand" : full.checkVisibility() && !full.disabled ? "fullscreen" : "more";
-      byId(next).focus();
+    if (penDevice !== previous.penDevice) byId("finger-draw").hidden = !penDevice;
+    if (fingerChosen !== previous.fingerChosen) byId("finger-draw").ariaChecked = String(fingerChosen);
+    if (canUndo !== previous.canUndo) byId("undo").disabled = !canUndo;
+    if (canRedo !== previous.canRedo) byId("redo").disabled = !canRedo;
+    if (empty !== previous.empty) byId("clear").disabled = empty;
+    if (snapshots !== previous.snapshots) {
+      // The figure stops at 99 to keep its room. The name has the exact one.
+      label(byId("snapshot"), snapshots ? `Snapshot, ${snapshots} saved` : "Snapshot", "Snapshot");
+      const count = byId("snapshot-count");
+      const figure = snapshots > 99 ? "99+" : String(snapshots || "");
+      if (count.textContent !== figure) count.textContent = figure;
     }
-    const percent = `${Math.max(Math.round(zoom * 100), 101)}%`;
-    byId("zoom-level").textContent = percent;
-    byId("zoom").ariaLabel = `Zoom ${percent}, reset zoom`;
 
-    byId("latency").textContent = latency === null ? "" : `${latency} ms`;
-    byId("latency").ariaLabel = latency === null ? "" : `${latency} milliseconds round trip`;
-    if (!connected) {
+    if (visible !== previous.visible) {
+      const visibility = byId("visibility");
+      visibility.classList.toggle("off", !visible);
+      label(visibility, visible ? "Hide ink on computer" : "Show ink on computer");
+      setIcon(visibility.firstElementChild, visible ? "visibility" : "hide");
+    }
+
+    if (zoom !== previous.zoom) {
+      const zoomed = zoom > 1;
+      if (previous.zoom === undefined || zoomed !== (previous.zoom > 1)) {
+        // Resetting the zoom hides its button. If it had the focus, what takes its place gets it.
+        const orphaned = !zoomed && document.activeElement === byId("zoom");
+        byId("zoom").hidden = !zoomed;
+        byId("fullscreen").hidden = zoomed;
+        if (orphaned) {
+          // A narrow phone has full screen in "More", not in the toolbar.
+          const full = byId("fullscreen");
+          const next = dock.classList.contains("collapsed") ? "expand" : full.checkVisibility() && !full.disabled ? "fullscreen" : "more";
+          byId(next).focus();
+        }
+      }
+      const percent = `${Math.max(Math.round(zoom * 100), 101)}%`;
+      const level = byId("zoom-level");
+      if (level.textContent !== percent) {
+        level.textContent = percent;
+        byId("zoom").ariaLabel = `Zoom ${percent}, reset zoom`;
+      }
+    }
+
+    if (latency !== previous.latency) {
+      byId("latency").textContent = latency === null ? "" : `${latency} ms`;
+      byId("latency").ariaLabel = latency === null ? "" : `${latency} milliseconds round trip`;
+    }
+    if (!connected && connected !== previous.connected) {
       closePanel();
       cancelSampling();
       notify("");
@@ -927,11 +941,11 @@ export function createToolbar(actions) {
     },
     /** Whether shapes snap without holding the pen still. */
     constrain: () => settings.constrain,
-    update(changes) {
-      if (Object.entries(changes).every(([key, value]) => state[key] === value)) return;
-      const { visible: shown, snapshots: taken, connected, stalled } = state;
-      Object.assign(state, changes);
-      renderState();
+    update(next) {
+      const previous = state;
+      const { visible: shown, snapshots: taken, connected, stalled } = previous;
+      state = next;
+      renderState(previous);
       if ((!connected && state.connected) || state.stalled !== stalled) rehint();
       // Not for the count a tablet finds when it joins.
       if (connected && state.snapshots > taken) {
