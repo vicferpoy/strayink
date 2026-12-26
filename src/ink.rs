@@ -88,7 +88,7 @@ pub struct Stroke {
     /// What a text says, its lines apart by `\n`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// Stays with the stroke through undo and redo, and goes away with it.
+    /// Dropped when the stroke moves into history and rebuilt if it returns.
     #[serde(skip)]
     rendered: Option<Arc<Rendered>>,
 }
@@ -313,9 +313,10 @@ impl Ink {
                     self.strokes.insert(index, stroke);
                 }
                 if let Some(screen) = self.painted() {
+                    let restored: Vec<_> = indices.iter().map(|&index| self.strokes[index].render(screen)).collect();
                     self.layers.show_finished(|finished| {
-                        for &index in &indices {
-                            finished.insert(index, self.strokes[index].render(screen));
+                        for (&index, rendered) in indices.iter().zip(restored) {
+                            finished.insert(index, rendered);
                         }
                     });
                 }
@@ -329,8 +330,12 @@ impl Ink {
                         }
                     });
                 }
-                let mut removed: Vec<_> =
-                    indices.into_iter().rev().map(|index| (index, self.strokes.remove(index))).collect();
+                let mut removed = Vec::with_capacity(indices.len());
+                for index in indices.into_iter().rev() {
+                    let mut stroke = self.strokes.remove(index);
+                    stroke.rendered = None;
+                    removed.push((index, stroke));
+                }
                 removed.reverse();
                 Step::Insert(removed)
             }
@@ -385,12 +390,12 @@ impl Ink {
 
     fn paint_all(&mut self) {
         let screen = self.painted();
-        self.layers.show_finished(|finished| {
-            finished.clear();
-            if let Some(screen) = screen {
-                finished.extend(self.strokes.iter_mut().map(|stroke| stroke.render(screen)));
-            }
-        });
+        // Build the new geometry and drop the old one outside the overlay's lock.
+        let mut next = match screen {
+            Some(screen) => self.strokes.iter_mut().map(|stroke| stroke.render(screen)).collect(),
+            None => Vec::new(),
+        };
+        self.layers.show_finished(|finished| std::mem::swap(finished, &mut next));
         if let (Some(stroke), Some(screen)) = (&self.current, screen) {
             self.path.draw(stroke, screen, 0, &self.layers);
         } else {

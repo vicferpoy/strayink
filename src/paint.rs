@@ -117,7 +117,8 @@ fn closed(points: Vec<Point>) -> Line {
     Line { points, closed: true }
 }
 
-/// Keep the latest pressure at each position. Return whether a previous sample was replaced.
+/// Like `toPoints` followed by `distinct` in web/ink.js, for just the new samples.
+/// Keep the latest pressure at each position and return whether a sample was replaced.
 fn extend(points: &mut Vec<Pressed>, samples: &[Sample], [width, height]: Point) -> bool {
     let mut replaced = false;
     for &[x, y, pressure] in samples {
@@ -393,7 +394,7 @@ fn marker([u, v]: Point, number: u32, color: u32, width: f32) -> Vec<Layer> {
     ]
 }
 
-/// What a stroke paints, from bottom to top, on a screen of that size.
+/// What a stroke paints, from bottom to top, given its distinct points in screen coordinates.
 fn layers(stroke: &Stroke, points: &[Pressed]) -> Vec<Layer> {
     if !stroke.draws() {
         return Vec::new();
@@ -630,7 +631,7 @@ fn sheets(stroke: &Stroke, screen: Point, path: &mut Path, fit: bool) -> Vec<She
     sheets
 }
 
-/// Belongs to the stroke, even while it is in the undo or redo history. Tablet ids can repeat.
+/// Cached on the finished stroke itself because tablet ids can repeat.
 #[derive(Debug, PartialEq)]
 pub struct Rendered {
     pub screen: Point,
@@ -696,9 +697,13 @@ impl Path {
         let count = self.points.len();
         let samples = if count == 0 { &stroke.points[..] } else { &stroke.points[start..] };
         let replaced = extend(&mut self.points, samples, screen);
+        let constant = matches!(stroke.tool, Tool::Highlighter | Tool::Marker | Tool::Fineliner | Tool::Neon);
+        if constant && count > 0 && self.points.len() == count {
+            return;
+        }
         // A dot can carry its own alpha. Once it becomes a line the whole sheet has to fade.
-        let local = matches!(stroke.tool, Tool::Pen | Tool::Highlighter | Tool::Marker | Tool::Fineliner | Tool::Neon);
-        if count < 2 || replaced || !local {
+        let incremental = constant || (stroke.tool == Tool::Pen && !replaced);
+        if count < 2 || !incremental {
             overlay.show_current(sheets(stroke, screen, self, false));
         } else if !samples.is_empty() {
             self.append(stroke, count, &lock(&overlay.drawing).current);
