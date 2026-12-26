@@ -93,6 +93,8 @@ let latency = null;
 /** What the pen, the mouse or the drawing finger that is down is doing: drawing, erasing or sampling. */
 let pen = null;
 let previewRequest = 0;
+/** Whether recording the computer's screen keeps failing. */
+let stalled = false;
 /** How many snapshots the computer has taken since it started. */
 let snapshots = 0;
 /** Whether a snapshot awaits its answer. */
@@ -102,12 +104,16 @@ let taking = false;
 let view = { scale: 1, x: 0.5, y: 0.5 };
 /** Where the whole screen falls on the canvas, in device pixels. Zoomed, it reaches beyond it. */
 let area = { left: 0, top: 0, width: 1, height: 1 };
+/** Cached client box of `canvas`, refreshed in `fit()` so pointer events never force layout. */
+let canvasBox = null;
 /** How far above the middle of the canvas a screen that fits rests, in device pixels. */
 let lift = 0;
 /** The `area` the finished strokes were traced for. */
 let traced = area;
 /** What `live` holds: a stroke, how many of its samples, and the `area` they were traced for. */
 let sketched = { stroke: null, samples: 0, area };
+/** Dirty device-pixel rect `[left, top, right, bottom]` painted onto `live`, or `null` when clean. */
+let liveClear = null;
 
 /** Where `paint` puts a stroke on the canvas. */
 const target = () => ({ ...area, screen });
@@ -186,6 +192,19 @@ function present(box = null) {
   if (pen?.loupe) magnify();
 }
 
+/** Expands `liveClear` to cover the device-pixel rect `[left, top, width, height]`. */
+function markLive([left, top, width, height]) {
+  if (!width || !height) return;
+  const [right, bottom] = [left + width, top + height];
+  if (!liveClear) liveClear = [left, top, right, bottom];
+  else {
+    if (left < liveClear[0]) liveClear[0] = left;
+    if (top < liveClear[1]) liveClear[1] = top;
+    if (right > liveClear[2]) liveClear[2] = right;
+    if (bottom > liveClear[3]) liveClear[3] = bottom;
+  }
+}
+
 /**
  * Brings the layer of the stroke being drawn up to date, tracing only what its new samples can have
  * changed. Returns the box of that, in points, or `null` for all of it.
@@ -193,11 +212,26 @@ function present(box = null) {
 function sketch() {
   const more = current && current === sketched.stroke && area === sketched.area && isBrush(current.tool);
   const box = more ? changed(current, sketched.samples, screen) : null;
-  const part = pixels(box);
-  within(live, part, () => {
-    live.clearRect(...part);
-    if (current) onScreen(live, () => paint(live, current, target(), 0, box));
-  });
+  if (!box) {
+    if (liveClear) {
+      live.clearRect(liveClear[0], liveClear[1], liveClear[2] - liveClear[0], liveClear[3] - liveClear[1]);
+      liveClear = null;
+    }
+    if (current?.points.length) {
+      const part = pixels(bounds(current, screen));
+      if (part[2] && part[3]) {
+        within(live, part, () => onScreen(live, () => paint(live, current, target(), 0, null)));
+        markLive(part);
+      }
+    }
+  } else {
+    const part = pixels(box);
+    within(live, part, () => {
+      live.clearRect(...part);
+      if (current) onScreen(live, () => paint(live, current, target(), 0, box));
+    });
+    markLive(part);
+  }
   sketched = { stroke: current, samples: current?.points.length ?? 0, area };
   return box;
 }
@@ -250,6 +284,8 @@ function fit() {
     surface.width = Math.round(stage.clientWidth * devicePixelRatio);
     surface.height = Math.round(stage.clientHeight * devicePixelRatio);
   }
+  liveClear = null;
+  canvasBox = canvas.getBoundingClientRect();
   setView(view);
   redraw();
 }
@@ -315,7 +351,7 @@ function showAll() {
 
 /** A client position in device pixels of the canvas. */
 function onCanvas({ clientX, clientY }) {
-  const box = canvas.getBoundingClientRect();
+  const box = canvasBox?.width ? canvasBox : (canvasBox = canvas.getBoundingClientRect());
   return [
     (clientX - box.left) * (canvas.width / box.width),
     (clientY - box.top) * (canvas.height / box.height),
@@ -360,8 +396,9 @@ function apply(command) {
       // A finished stroke of one point. It leaves the one in progress alone.
       const { id, color, size, at, text } = command;
       const points = [[...at, 0.5]];
-      add({ id, tool: "text", color, width: size, opacity: 1, fill: "outline", points, text });
-      present();
+      const stroke = { id, tool: "text", color, width: size, opacity: 1, fill: "outline", points, text };
+      add(stroke);
+      present(bounds(stroke, screen));
       break;
     }
     case "cancel":
@@ -456,6 +493,7 @@ function extendCurrent(samples) {
   if (appendable(current) && upToDate && !rests) {
     // Straight to the visible canvas, without waiting for a frame.
     for (const context of [visible, live]) onScreen(context, () => paint(context, current, target(), start));
+    markLive(pixels(changed(current, start, screen)));
     sketched.samples = current.points.length;
   } else {
     previewRequest ||= requestAnimationFrame(() => {
@@ -472,8 +510,11 @@ function finishCurrent() {
   if (draws(stroke)) {
     if (stroke.tool === "number") stroke.number = nextNumber();
     add(stroke);
+    // Brushes only grow, so their final box covers everything painted on `live`; a shape may have shrunk.
+    present(isBrush(stroke.tool) ? bounds(stroke, screen) : null);
+  } else if (liveClear) {
+    present();
   }
-  present();
 }
 
 /** Puts a finished stroke on top, as a step of the history. */
@@ -483,7 +524,15 @@ function add(stroke) {
   redo = [];
   // A layer left behind by a gesture is traced again where the view is now.
   if (traced !== area) redraw();
-  else onScreen(finished, () => paint(finished, stroke, target()));
+  else if (
+    stroke.tool !== "number"
+    && sketched.stroke === stroke
+    && sketched.samples === stroke.points.length
+    && sketched.area === area
+  ) {
+    const part = pixels(bounds(stroke, screen));
+    if (part[2] && part[3]) finished.drawImage(live.canvas, ...part, ...part);
+  } else onScreen(finished, () => paint(finished, stroke, target()));
 }
 
 /** Changes the drawing here and on the computer. */
@@ -808,7 +857,8 @@ canvas.addEventListener("pointerdown", (event) => {
   if (!isPen(event) || !socket) return;
   dropTouches();
   // Read before the toolbar changes anything, or reading would wait for the styles to be worked out.
-  const sample = isOnScreen(event) ? toSample(event) : null;
+  const [x, y] = onArea(onCanvas(event));
+  const sample = x >= 0 && x <= 1 && y >= 0 && y <= 1 ? [x, y, event.pressure].map(Math.fround) : null;
   const closed = toolbar.contact();
   writing = null;
   // A second pen is ignored.
@@ -1095,6 +1145,7 @@ function refresh() {
     zoom: view.scale,
     // Nor is there anything to act on while nothing is shared.
     connected: document.body.dataset.state === "ready",
+    stalled,
     latency,
     snapshots,
     penDevice,
@@ -1168,6 +1219,7 @@ function connect() {
     for (const opened of sockets) opened.close();
     socket = null;
     latency = null;
+    stalled = false;
     if (code === INVALID_TOKEN) {
       startOver = null;
       setState("expired", "QR code expired", "Scan the new QR code in Strayink.");
@@ -1200,6 +1252,7 @@ function connect() {
     switch (message.type) {
       case "ready": {
         socket = opened;
+        stalled = false;
         ({ strokes, undo, redo } = message);
         current = null;
         dropPen();
@@ -1227,7 +1280,8 @@ function connect() {
         break;
       }
       case "recording":
-        toolbar.notify(message.failing ? "Can’t capture the computer’s screen" : "", 0);
+        stalled = Boolean(message.failing);
+        refresh();
         break;
       case "copied":
         toolbar.notify(message.ok ? "Copied to computer" : "Couldn't copy. Try again.");
@@ -1267,7 +1321,7 @@ function connect() {
 /** Shows a change of the screen. `Picture::changes_since` in src/screen.rs writes the message. */
 async function showChange(opened, data) {
   const [width, height, left, top] = new Uint16Array(data, 0, 4);
-  const change = await createImageBitmap(new Blob([data.slice(8)], { type: "image/jpeg" }));
+  const change = await createImageBitmap(new Blob([new Uint8Array(data, 8)], { type: "image/jpeg" }));
   // Sharing stopped while it was being decoded.
   if (opened.readyState !== WebSocket.OPEN) return;
   const { canvas: surface } = background;
