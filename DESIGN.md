@@ -170,11 +170,18 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 - On a phone, narrow or as short as one on its side, use two rows upright; on its side, one from 700 wide and two below. Undo and redo join the actions. Clear ink stands past their divider, with the capture actions, so a tap that misses Redo doesn’t clear. Collapse moves to More. Below 360 wide, the actions go under a rule below Undo, Redo and More, and on the narrowest phones tools and colors take a line each. Below 400 wide, and from 700 to 719 on its side, Full screen moves to More too, and Copy while the zoom button takes its place. Elsewhere More has Full screen only while zoom takes its place. Panels rise from the bottom, and the color grid has cells of about 44.
 - On loss, disable input, dismiss panels and dim the last frame. Show the broken tablet, “Reconnecting…” and the recovery instruction. An expired QR needs a new scan.
 - A note wraps where it is placed, at 32 em at most, and moves only as far as it takes to stay on the
-  shared screen. However its panel closes, except with Cancel, the next pen tap places it. A pen on the
+  shared screen. For a new note, however its panel closes except with Cancel, the next pen tap places it. A pen on the
   picture with the panel open only closes it. A finger that draws does the same, and places it on
   lifting after a tap of under half a second, never with a pinch. A note lost with the connection returns to the field. On a
   phone too the panel stays in the upper half, where the keyboard doesn’t reach. On its side it has two
   rows: the field, then its size and the buttons.
+- Place Select beside Text. On narrow screens give it a quick color's space. With a selection, replace
+  the tool cluster with its actions and Done. Keep color, history and capture available. Single notes
+  offer Edit text, Bold and Text background, plus size steps on wide screens. The size slider stays
+  in the editor at every width. Double-tap a note with Text or Select to edit it even inside a group.
+- Select a new note after placing it. Drag inside the frame to move, a corner to scale or the round
+  handle to turn. Snap near multiples of 45°. Draw the frame with a light and a dark edge, dashed
+  for several loose marks and solid for one mark or group. Keep handles local and out of snapshots.
 - A pen contact removes panels, notices and their animations before sample zero.
 - Until the device has shown a pen, one finger draws and two move the view. A finger’s tap that closes a panel draws nothing. From the first pen event, fingers only move the view, unless Draw with finger is on. A thumb resting beside the picture takes no part.
 - Above a finger that drags a shape or samples a color, show what it hides. Near the top, put it beside the finger.

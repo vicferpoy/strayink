@@ -168,8 +168,8 @@ impl Canvas {
     }
 
     fn apply(&self, origin: Option<u64>, command: Command) {
-        // Whoever changes the visibility hears it too, so tablets that do it at once end up the same.
-        let origin = origin.filter(|_| !matches!(command, Command::Visibility { .. }));
+        // Tablets that edit the same note or toggle visibility at once must agree on the last change.
+        let origin = origin.filter(|_| !matches!(command, Command::Visibility { .. } | Command::Edit { .. }));
         self.record(&mut self.lock(), origin, command);
     }
 

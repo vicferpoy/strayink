@@ -1,4 +1,5 @@
 import { appendable, bounds, changed, draws, forget, hits, isBrush, layOut, paint, reaches, textFont } from "./ink.js";
+import { dragSelection, enclosed, exchange, fitEdits, frame, grouped, noteEdit, outline, pick } from "./selection.js";
 import { createToolbar } from "./toolbar.js";
 import { tooLong } from "./text.js";
 
@@ -83,6 +84,14 @@ let frozen = null;
 let hasPicture = false;
 /** The finished strokes, from bottom to top. */
 let strokes = [];
+let selected = [];
+let handles = null;
+let lastTap = null;
+let editing = null;
+/** Unlike a pen sample, an edit enters local history when the computer relays it. */
+let pendingEdit = null;
+const deferred = [];
+const unit = () => devicePixelRatio * screen[0] / area.width;
 /** The steps of the history that undo and redo perform, the next one last. */
 let undo = [];
 let redo = [];
@@ -123,7 +132,11 @@ let liveClear = null;
 const target = () => ({ ...area, screen });
 
 /** The finished strokes, without those the eraser has touched and not yet removed. */
-const shown = () => (pen?.erased ? strokes.filter(({ id }) => !pen.erased.has(id)) : strokes);
+function shown() {
+  if (pen?.erased) return strokes.filter(({ id }) => !pen.erased.has(id));
+  if (pen?.preview) return strokes.map((s) => pen.preview.get(s) ?? s);
+  return strokes;
+}
 
 /** Keeps what `draw` paints inside some pixels, given as `[left, top, width, height]`. */
 function within(context, part, draw) {
@@ -200,6 +213,8 @@ function present(box = null) {
     drawScreen(part);
     if (strokes.length) drawLayer(finished, traced, part);
     if (current) drawLayer(live, sketched.area, part);
+    const marquee = pen?.selection?.end ? pen.selection : null;
+    if (handles || marquee) outline(composed, area, screen, handles, marquee);
   });
   visible.drawImage(composed.canvas, ...part, ...part);
   if (pen?.loupe) magnify();
@@ -263,6 +278,7 @@ function redraw(box = null) {
     });
   });
   traced = area;
+  if (selected.length) updateFrame();
   if (!box) sketch();
   present(box);
 }
@@ -327,6 +343,7 @@ function setView({ scale, x, y }) {
     width,
     height,
   };
+  if (selected.length) updateFrame();
   refresh();
 }
 
@@ -390,6 +407,22 @@ const onArea = ([x, y]) => [(x - area.left) / area.width, (y - area.top) / area.
 /** Changes the drawing. Follows the same rules as `Ink::apply` in src/ink.rs. */
 function apply(command) {
   switch (command.type) {
+    case "edit": {
+      const pending = new Map(command.changes);
+      if (pending.size !== command.changes.length) return;
+      const edit = [];
+      for (const [index, stroke] of strokes.entries()) {
+        const update = pending.get(stroke.id);
+        if (update === undefined) continue;
+        if (!update) return;
+        if (update.note && stroke.tool !== "text") return;
+        if (update.transform && stroke.tool === "text" && update.transform.scale !== 1) return;
+        edit.push([index, update]);
+        pending.set(stroke.id, null);
+      }
+      if (edit.length === pending.size && edit.length) change({ edit });
+      break;
+    }
     case "begin": {
       finishCurrent();
       const { type, ...style } = command;
@@ -441,6 +474,9 @@ function apply(command) {
       if (!shownOnComputer) cancelHover();
       break;
     case "share":
+      pendingEdit = null;
+      deferred.length = 0;
+      select([]);
       // Nothing drawn over what was shared fits what is shared now, and undo must not bring it back.
       strokes = [];
       undo = [];
@@ -463,10 +499,21 @@ function apply(command) {
 }
 
 /**
- * Inserts strokes, as `[index, stroke]` pairs, or removes those at some indices, both in ascending
- * order. Returns the step that takes it back.
+ * Inserts, edits or removes strokes in ascending index order. Returns the step that takes it back.
  */
-function perform({ insert, remove }) {
+function perform({ insert, remove, edit }) {
+  // A concurrent edit can change the very geometry a drag started from.
+  if (pen?.selection) dropPen();
+  if (edit) {
+    const back = [];
+    for (const [index, update] of edit) {
+      const stroke = strokes[index];
+      const [next, inverse] = exchange(stroke, update);
+      strokes[index] = next;
+      back.push([index, inverse]);
+    }
+    return { edit: back };
+  }
   if (insert) {
     for (const [index, stroke] of insert) strokes.splice(index, 0, stroke);
     return { remove: insert.map(([index]) => index) };
@@ -479,6 +526,7 @@ function perform({ insert, remove }) {
 /** A change that undo can take back. It drops what was there to redo. */
 function change(step) {
   undo.push(perform(step));
+  reconcile();
   redo = [];
   redraw();
 }
@@ -488,6 +536,7 @@ function replay(from, to) {
   const step = from.pop();
   if (!step) return;
   to.push(perform(step));
+  reconcile();
   redraw();
 }
 
@@ -815,6 +864,91 @@ function snap() {
   reshape();
 }
 
+// ---- Selection -------------------------------------------------------------
+
+function updateFrame() {
+  const items = selected.map((s) => pen?.preview?.get(s) ?? s);
+  handles = items.length ? frame(items, screen, unit()) : null;
+}
+
+function select(items) {
+  selected = items;
+  updateFrame();
+  present();
+  refresh();
+}
+
+/** History and other devices can remove, regroup or replace the selected strokes. */
+function reconcile() {
+  if (!selected.length) return;
+  const ids = new Set(selected.map((s) => s.id));
+  const groups = new Set(strokes.filter((s) => ids.has(s.id) && s.group).map((s) => s.group));
+  selected = strokes.filter((s) => ids.has(s.id) || groups.has(s.group));
+  if (!selected.length) handles = null;
+}
+
+function edit(changes) {
+  if (!changes.length) return;
+  // Leave the preview on screen until the computer echoes this edit in shared history order.
+  pendingEdit = Math.floor(Math.random() * 2 ** 53);
+  send({ type: "edit", ticket: pendingEdit, changes });
+}
+
+function updateNote(stroke, properties) {
+  if (Object.entries(properties).every(([key, value]) => stroke[key] === value)) return null;
+  const note = { ...noteEdit(stroke), ...properties };
+  if (tooLong(note.text)) return "500 characters max";
+  // Keep the first line anchored even when changing a note inside a group.
+  const layout = layOut(note.text, note.width, [0, 0], screen, note.bold);
+  if (!layout) return "Doesn't fit here.";
+  note.text = layout.text;
+  note.transform = { ...note.transform };
+  const changes = fitEdits([stroke], [{ note }], screen, unit());
+  if (!changes) return "Doesn't fit here.";
+  edit(changes);
+  return null;
+}
+
+function editText(stroke) {
+  toolbar.edit(stroke, ({ text, size }) => {
+    if (!selected.includes(stroke)) return "The note changed. Select it again.";
+    return updateNote(stroke, { text, width: size === Math.round(stroke.width) ? stroke.width : size });
+  });
+}
+
+function previewSelection(sample) {
+  const gesture = pen.selection;
+  const changes = dragSelection(gesture, sample, screen, unit());
+  if (!changes) return;
+  gesture.changes = changes;
+  if (!changes.length) return present();
+  pen.preview = new Map(changes.map(([, update], i) => {
+    const stroke = gesture.items[i];
+    return [stroke, exchange(stroke, update)[0]];
+  }));
+  redraw();
+}
+
+function finishSelection(gesture, cancelled) {
+  if (cancelled) {
+    lastTap = null;
+    select(gesture.previous);
+    redraw();
+  } else if (gesture.end) {
+    lastTap = null;
+    select(enclosed(strokes, gesture, screen));
+  } else if (gesture.changes) {
+    lastTap = null;
+    edit(gesture.changes);
+  } else if (gesture.hit?.tool === "text") {
+    const now = performance.now();
+    if (lastTap?.stroke === gesture.hit && now - lastTap.time < 420) {
+      lastTap = null;
+      editing = gesture.hit;
+    } else lastTap = { stroke: gesture.hit, time: now };
+  } else lastTap = null;
+}
+
 /**
  * What a tap with the text tool does: places the note, or asks for one if there is none. `closed` is
  * the panel the tap has just closed, as `toolbar.contact` says it.
@@ -841,6 +975,7 @@ function tapText({ color, size, text }, sample, closed, pointerType) {
   issue({ type: "text", id, color, size, ...note });
   unheard.push({ id, text, placed: performance.now() });
   toolbar.placed();
+  select([strokes.at(-1)]);
 }
 
 /**
@@ -848,6 +983,7 @@ function tapText({ color, size, text }, sample, closed, pointerType) {
  * is the panel it has just closed, if any: a finger that closed one only acts once it moves.
  */
 function press(event, sample, closed = null) {
+  editing = null;
   const finger = !isPen(event);
   const dismissing = finger && Boolean(closed);
   const down = {
@@ -874,6 +1010,23 @@ function press(event, sample, closed = null) {
     return;
   }
   const style = toolbar.style();
+  if (style.tool === "select" || (style.tool === "text" && !style.text)) {
+    if (closed && (closed === "note" || finger || selected.length)) return;
+    const selection = pick(strokes, selected, screen, unit(), sample, style.tool === "text");
+    if (selection) {
+      clearHover();
+      canvas.setPointerCapture(event.pointerId);
+      selection.previous = selected;
+      pen = { ...down, selection };
+      select(selection.items);
+      return;
+    }
+    if (selected.length) {
+      lastTap = null;
+      select([]);
+      return;
+    }
+  }
   if (style.tool === "text") {
     if (!finger) {
       tapText(style, sample, closed, event.pointerType);
@@ -924,7 +1077,12 @@ canvas.addEventListener("pointerdown", (event) => {
 });
 
 // Only a click, after the pen lifts, may bring up the keyboard.
+function openEdit() {
+  if (editing && selected.includes(editing)) editText(editing);
+  editing = null;
+}
 canvas.addEventListener("click", (event) => {
+  openEdit();
   if (writing && writing === event.pointerType) toolbar.write();
   writing = null;
 });
@@ -932,6 +1090,7 @@ canvas.addEventListener("click", (event) => {
 // after the browser has closed panels for the lift.
 // A stylus sends touches too, and its own click is still to come.
 canvas.addEventListener("touchend", () => {
+  openEdit();
   if (writing !== "touch") return;
   toolbar.write();
   writing = null;
@@ -964,6 +1123,18 @@ canvas.addEventListener(moveEvent, (event) => {
       return;
     }
   }
+  if (pen.selection) {
+    const [x, y] = pen.contact;
+    if (pen.selection.changes || Math.hypot(event.clientX - x, event.clientY - y) > (pen.finger ? FINGER_SLOP_PX : 3)) {
+      const gesture = pen.selection;
+      gesture.latest = toSample(event);
+      gesture.request ||= requestAnimationFrame(() => {
+        gesture.request = 0;
+        if (pen?.selection === gesture) previewSelection(gesture.latest);
+      });
+    }
+    return;
+  }
   if (!pen.erased && current?.id === pen.id) {
     if (isBrush(current.tool)) issue({ type: "points", points: events.map(toSample) });
     else {
@@ -980,6 +1151,7 @@ canvas.addEventListener(moveEvent, (event) => {
 /** Forgets what the pen is doing. */
 function dropPen() {
   clearTimeout(pen?.timer);
+  if (pen?.selection?.request) cancelAnimationFrame(pen.selection.request);
   pen = null;
   loupe.canvas.hidden = true;
 }
@@ -990,8 +1162,10 @@ function liftPen(cancelled = false) {
   // A finger that lifted without moving leaves its dot, unless the tap was to close a panel. With a
   // shape it is a tap, jitter and all.
   if (pen.held && !cancelled && !pen.dismissing) begin(isBrush(pen.style.tool) ? pen.held : pen.held.slice(0, 1));
-  const { id, erased, sampling, color, tap, reach, since, dismissing } = pen;
+  const { id, erased, sampling, color, tap, reach, since, dismissing, selection } = pen;
+  if (!cancelled && selection?.request) previewSelection(selection.latest);
   dropPen();
+  if (selection) return finishSelection(selection, cancelled);
   if (tap) {
     // Only a tap: a finger that dragged or rested asks for nothing.
     const tapped = reach <= FINGER_SLOP_PX && performance.now() - since < TAP_MS;
@@ -1170,11 +1344,29 @@ canvas.addEventListener("wheel", (event) => {
 
 // ---- Toolbar ---------------------------------------------------------------
 
+/** Undo directly after a drag must take back the edit, not the stroke underneath. */
+function historyCommand(type) {
+  if (pendingEdit !== null) deferred.push(type);
+  else issue({ type });
+}
+
 /** What the toolbar can ask for. */
 const actions = {
-  undo: () => issue({ type: "undo" }),
-  redo: () => issue({ type: "redo" }),
-  clear: () => issue({ type: "clear" }),
+  done: () => {
+    lastTap = null;
+    select([]);
+  },
+  editText: () => editText(selected[0]),
+  format: (key) => updateNote(selected[0], { [key]: !selected[0][key] }),
+  resize: (step) => updateNote(selected[0], { width: Math.min(96, Math.max(12, Math.round(selected[0].width) + step)) }),
+  group: () => {
+    const group = grouped(selected) ? 0 : 1 + Math.floor(Math.random() * (2 ** 53 - 1));
+    edit(selected.map(({ id }) => [id, { group }]));
+  },
+  recolor: (color) => edit(selected.filter((s) => s.color !== color).map(({ id }) => [id, { color }])),
+  undo: () => historyCommand("undo"),
+  redo: () => historyCommand("redo"),
+  clear: () => historyCommand("clear"),
   setVisible: (visible) => issue({ type: "visibility", visible }),
   copy: () => sendDrawing(COPY).catch(() => toolbar.notify("Couldn't copy. Try again.")),
   snapshot: takeSnapshot,
@@ -1196,6 +1388,8 @@ const toolbar = createToolbar(actions);
 /** Tells the toolbar what it can do now. */
 function refresh() {
   toolbar.update({
+    selected,
+    grouped: grouped(selected),
     canUndo: undo.length > 0 || Boolean(current),
     canRedo: redo.length > 0,
     empty: !strokes.length && !current,
@@ -1302,6 +1496,10 @@ function connect() {
     session.abort();
     for (const opened of sockets) opened.close();
     socket = null;
+    pendingEdit = null;
+    deferred.length = 0;
+    if (pen?.selection) liftPen(true);
+    select([]);
     frozen = null;
     hasPicture = false;
     resetHover();
@@ -1381,6 +1579,13 @@ function connect() {
         snapshotTaken(message.saved);
         refresh();
         break;
+      case "edit":
+        apply(message);
+        if (message.ticket === pendingEdit) {
+          pendingEdit = null;
+          for (const type of deferred.splice(0)) issue({ type });
+        }
+        break;
       case "clear":
         // The computer may have received the start of this stroke after it cleared.
         if (pen?.id && current?.id === pen.id) send({ type: "cancel" });
@@ -1398,7 +1603,7 @@ function connect() {
         if (message.type === "screen") {
           // A color half picked is not taken from a picture that changed under the finger, nor does a
           // finger that has not moved yet leave a mark.
-          liftPen(Boolean(pen?.sampling || pen?.held || pen?.tap));
+          liftPen(Boolean(pen?.sampling || pen?.held || pen?.tap || pen?.selection));
         } else {
           dropPen();
           // What a panel or a notice was about is gone.

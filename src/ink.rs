@@ -1,5 +1,6 @@
 //! The drawing model: the strokes, the history of their changes and the commands that make them.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -68,6 +69,63 @@ pub enum Fill {
     Solid,
 }
 
+/// Scale and turn the finished geometry about the first sample, then move it by a fraction
+/// of the screen. Text changes size through its font instead.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Transform {
+    pub offset: [f32; 2],
+    pub angle: f32,
+    pub scale: f32,
+}
+
+impl Transform {
+    const IDENTITY: Self = Self { offset: [0.0; 2], angle: 0.0, scale: 1.0 };
+
+    pub fn identity(&self) -> bool {
+        *self == Self::IDENTITY
+    }
+
+    fn valid(&self) -> bool {
+        self.offset.iter().all(|v| v.abs() <= 2.0) && self.angle.abs() <= std::f32::consts::TAU
+            && (0.05..=16.0).contains(&self.scale)
+    }
+}
+
+/// Keep only the changed properties in history, even for a long brush stroke.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Edit {
+    Transform(Transform),
+    Color(u32),
+    Group(u64),
+    Note { text: String, width: f32, bold: bool, background: bool, transform: Transform },
+}
+
+impl Edit {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Transform(transform) => transform.valid(),
+            Self::Color(color) => *color <= 0xffffff,
+            Self::Group(group) => *group < 1 << 53,
+            Self::Note { text, width, transform, .. } => {
+                is_text(text) && TEXT_SIZES.contains(width) && transform.valid() && transform.scale == 1.0
+            }
+        }
+    }
+
+    fn fits(&self, stroke: &Stroke) -> bool {
+        match self {
+            Self::Note { .. } => stroke.tool == Tool::Text,
+            Self::Transform(transform) => stroke.tool != Tool::Text || transform.scale == 1.0,
+            _ => true,
+        }
+    }
+}
+
+fn ungrouped(group: &u64) -> bool {
+    *group == 0
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Stroke {
     /// Picked by the tablet that drew it.
@@ -88,12 +146,37 @@ pub struct Stroke {
     /// What a text says, its lines apart by `\n`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    #[serde(skip_serializing_if = "Transform::identity")]
+    pub transform: Transform,
+    #[serde(skip_serializing_if = "ungrouped")]
+    group: u64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bold: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
     /// Dropped when the stroke moves into history and rebuilt if it returns.
     #[serde(skip)]
     rendered: Option<Arc<Rendered>>,
 }
 
 impl Stroke {
+    fn exchange(&mut self, edit: &mut Edit) {
+        use std::mem::swap;
+        match edit {
+            Edit::Transform(transform) => swap(&mut self.transform, transform),
+            Edit::Color(color) => swap(&mut self.color, color),
+            Edit::Group(group) => return swap(&mut self.group, group),
+            Edit::Note { text, width, bold, background, transform } => {
+                swap(self.text.as_mut().expect("only notes have text"), text);
+                swap(&mut self.width, width);
+                swap(&mut self.bold, bold);
+                swap(&mut self.background, background);
+                swap(&mut self.transform, transform);
+            }
+        }
+        self.rendered = None;
+    }
+
     fn render(&mut self, screen: [f32; 2]) -> Arc<Rendered> {
         if let Some(rendered) = &self.rendered && rendered.screen == screen {
             return rendered.clone();
@@ -122,6 +205,7 @@ impl Stroke {
 pub enum Step {
     Insert(Vec<(usize, Stroke)>),
     Remove(Vec<usize>),
+    Edit(Vec<(usize, Edit)>),
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -135,6 +219,8 @@ pub enum Command {
     /// A finished text, whose first line starts at `at`, halfway up. It leaves the stroke in progress
     /// alone.
     Text { id: u64, color: u32, size: f32, at: [f32; 2], text: String },
+    /// One gesture, by stroke id. The sender recognizes its own edit by the ticket.
+    Edit { ticket: u64, changes: Vec<(u64, Edit)> },
     /// Removes some strokes in one step of the history.
     Erase { ids: Vec<u64> },
     Undo,
@@ -161,6 +247,7 @@ impl Command {
             Command::Text { color, size, at, text, .. } => {
                 *color <= 0xffffff && TEXT_SIZES.contains(size) && at.iter().all(unit) && is_text(text)
             }
+            Command::Edit { changes, .. } => !changes.is_empty() && changes.iter().all(|(_, edit)| edit.valid()),
             Command::Points { points } => points.iter().flatten().all(unit),
             Command::Hover { at } => at.iter().flatten().all(unit),
             _ => true,
@@ -224,6 +311,7 @@ impl Ink {
                 let points = Vec::new();
                 self.current = Some(Stroke {
                     id, tool, color, width, opacity, fill, number, points, text: None, rendered: None,
+                    transform: Transform::IDENTITY, group: 0, bold: false, background: false,
                 });
             }
             Command::Points { points } => {
@@ -245,7 +333,27 @@ impl Ink {
             Command::Text { id, color, size, at: [x, y], text } => {
                 let (tool, fill, points) = (Tool::Text, Fill::Outline, vec![[x, y, 0.5]]);
                 let (width, opacity, number, text) = (size, 1.0, None, Some(text));
-                self.add(Stroke { id, tool, color, width, opacity, fill, number, points, text, rendered: None });
+                self.add(Stroke {
+                    id, tool, color, width, opacity, fill, number, points, text, rendered: None,
+                    transform: Transform::IDENTITY, group: 0, bold: false, background: false,
+                });
+            }
+            Command::Edit { changes, .. } => {
+                // A stale or ambiguous selection must not edit just part of a group.
+                let count = changes.len();
+                let mut by_id: HashMap<_, _> = changes.into_iter().map(|(id, edit)| (id, Some(edit))).collect();
+                if by_id.len() != count { return; }
+                let mut edits = Vec::new();
+                for (index, stroke) in self.strokes.iter().enumerate() {
+                    if let Some(slot) = by_id.get_mut(&stroke.id) {
+                        let Some(edit) = slot.take() else { return };
+                        if !edit.fits(stroke) { return; }
+                        edits.push((index, edit));
+                    }
+                }
+                if edits.len() == count {
+                    self.change(Step::Edit(edits));
+                }
             }
             Command::Erase { ids } => {
                 let indices: Vec<usize> = (0..self.strokes.len())
@@ -307,6 +415,13 @@ impl Ink {
     /// Performs a step of the history and returns the one that takes it back.
     fn perform(&mut self, step: Step) -> Step {
         match step {
+            Step::Edit(mut edits) => {
+                for (index, edit) in &mut edits {
+                    self.strokes[*index].exchange(edit);
+                }
+                self.paint_all();
+                Step::Edit(edits)
+            }
             Step::Insert(strokes) => {
                 let indices: Vec<_> = strokes.iter().map(|(index, _)| *index).collect();
                 for (index, stroke) in strokes {

@@ -9,12 +9,25 @@ shares it (`Canvas`) and `src/paint.rs` paints it. On the page, `web/app.js` kee
 - Every change goes through `Canvas::apply`, which relays it to the other tablets under the same lock,
   so that all of them get the changes in one order.
 - `Ink::apply` in `src/ink.rs` and `apply` in `web/app.js` follow the same rules. Change them together.
-- Adding, erasing and clearing are steps of one undo history. A tablet that joins gets all of it.
+- Adding, editing, erasing and clearing are steps of one undo history. A tablet that joins gets all of it.
 - Visibility is part of the drawing. While it is off the overlay paints nothing, the pointer included,
   and tablets keep showing everything.
 - Sharing something else (`Share`) drops the drawing and its history. A new size (`Screen`) keeps them.
 - Copy and Snapshot never change the drawing. People take several while they draw, and clear it
   themselves.
+
+## Selection and editing
+
+- A selection belongs to one tablet. Group membership belongs to the drawing. A group is a common
+  nonzero number on its strokes. Grouping a selection replaces earlier groups without changing the
+  stacking order. Zero ungroups.
+- An `edit` carries one change per stroke id. Apply all of them or none if a stroke is missing,
+  ambiguous or of the wrong kind. Undo exchanges only those properties, never the original samples.
+  The computer echoes the edit to its author too. The ticket lets the page wait for its own edit
+  before undoing it.
+- A transform scales and turns the finished ink clockwise in radians about its first sample, then
+  offsets it by fractions of the shared screen. This keeps rotated shapes, arrowheads, nibs, hit
+  testing and captures together. A note uses its font size for scale, even in a group.
 
 ## Painting
 
@@ -30,7 +43,7 @@ shares it (`Canvas`) and `src/paint.rs` paints it. On the page, `web/app.js` kee
 
 - A text is one stroke made by one command (`Command::Text`), placed by the left end and the middle of
   its first line.
-- Only the page that places it breaks its long lines, once (`layOut` in `web/ink.js`), and the breaks are
+- The page that places or edits it breaks its long lines (`layOut` in `web/ink.js`), and the breaks are
   part of the text from then on. Each side draws the lines one at a time, from the same font. Characters
   the font lacks come from each system, so their width can differ a little.
 - What the computer accepts (`is_text` and `TEXT_SIZES` in `src/ink.rs`) is repeated in `web/text.js` and

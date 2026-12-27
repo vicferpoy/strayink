@@ -77,7 +77,11 @@ device.
   numbered markers and more) and a stroke eraser. Hold still at the end — or use the snap switch —
   for squares, circles and 45° angles.
 - **Notes and color.** Place wrapped notes with your device's keyboard, dictation or pen
-  handwriting. Pick from 165 colors, mix any shade, enter hex or sample from the screen.
+  handwriting. Double-tap a note with Text or Select to edit it, even in a group. Change its size,
+  make it bold or add a contrasting background. Pick from 165 colors, mix any shade, enter hex or
+  sample from the screen.
+- **Select.** Tap a mark or drag around several. Drag inside the frame to move them, a corner to
+  resize them or the round handle to rotate them. Choose **Group** to keep them together.
 - **Pen, palm and zoom.** Once a pen touches the screen, fingers only pan and pinch-zoom up to 800%
   (**Draw with finger** in **More** restores finger drawing). The toolbar folds, flips sides and
   adapts to phones.
