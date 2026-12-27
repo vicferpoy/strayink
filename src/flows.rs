@@ -233,6 +233,55 @@ fn shared_drawing() {
 }
 
 #[test]
+fn shared_drawing_edits() {
+    let computer = Computer::start();
+    let (mut author, _) = computer.join();
+    let (mut viewer, _) = computer.join();
+    let change = |from: &mut Tablet, to: &mut Tablet, message: Value| {
+        from.send(message.clone());
+        assert_eq!(to.next_change(), message);
+    };
+    let add = |id| json!({ "type": "text", "id": id, "text": "Price?", "at": [0.25, 0.5], "size": 20.0, "color": 255 });
+    change(&mut author, &mut viewer, add(1));
+    change(&mut author, &mut viewer, add(2));
+    let original = computer.join().1;
+
+    let group = json!({ "type": "edit", "ticket": 1, "changes": [[1, {"group": 7}], [2, {"group": 7}]] });
+    change(&mut author, &mut viewer, group.clone());
+    assert_eq!(author.next_change(), group);
+    let pose = json!({ "offset": [0.25, -0.25], "scale": 1.0, "angle": 0.5 });
+    let note = json!({ "text": "From €90", "width": 32.0, "bold": true, "background": true, "transform": pose });
+    let edit = json!({ "type": "edit", "ticket": 2, "changes": [[1, {"note": note}], [2, {"transform": pose}]] });
+    let mut invalid = edit.clone();
+    invalid["changes"][0][1]["note"]["width"] = json!(0);
+    author.send(invalid);
+    change(&mut author, &mut viewer, edit.clone());
+    assert_eq!(author.next_change(), edit);
+
+    // Every member moves in one step. The new tablet can undo it without losing the group.
+    let (mut late, edited) = computer.join();
+    assert_eq!(edited[0]["text"], "From €90");
+    assert_eq!(edited[0]["bold"], true);
+    assert_eq!(edited[0]["background"], true);
+    assert_eq!(edited[0]["width"], 32.0);
+    for index in 0..2 {
+        assert_eq!(edited[index]["group"], 7);
+        assert_eq!(edited[index]["transform"], pose);
+    }
+    change(&mut late, &mut viewer, json!({ "type": "undo" }));
+    let grouped = computer.join().1;
+    assert_eq!(grouped[0]["text"], "Price?");
+    assert_eq!(grouped[0]["group"], 7);
+    assert!(grouped[1].get("transform").is_none());
+    change(&mut late, &mut viewer, json!({ "type": "undo" }));
+    assert_eq!(computer.join().1, original);
+    for _ in 0..2 {
+        change(&mut late, &mut viewer, json!({ "type": "redo" }));
+    }
+    assert_eq!(computer.join().1, edited);
+}
+
+#[test]
 fn stop_sharing() {
     let computer = Computer::start();
     let rect = Rect { x: 0, y: 0, width: 100, height: 100 };

@@ -24,6 +24,7 @@ icons! {
     DASHED => "dashed",
     NEON => "neon",
     TEXT => "text",
+    SELECT => "select",
     ERASER => "eraser",
     FINGER => "finger",
     DROP => "drop",

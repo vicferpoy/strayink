@@ -28,7 +28,7 @@ const NOTE_WIDEST = 32;
 const NOTE_NARROWEST = 16;
 /** The computer's letters can come out this much wider than the ones measured here. */
 const NOTE_SLACK = 1.02;
-export const textFont = (size) => `${TEXT_WEIGHT} ${size}px MuseoModerno, system-ui, sans-serif`;
+export const textFont = (size, bold) => `${bold ? 800 : TEXT_WEIGHT} ${size}px MuseoModerno, system-ui, sans-serif`;
 
 /** The digits of number markers, on a grid 4 wide and 7 high. A `true` closes the line. */
 const DIGITS = [
@@ -320,9 +320,9 @@ function marker([u, v], number, color, width) {
 /** Where the width of a written line is measured. */
 let ruler = null;
 /** What measures text of a size, as `write` draws it. */
-function rule(size) {
+function rule(size, bold) {
   ruler ??= new OffscreenCanvas(1, 1).getContext("2d");
-  ruler.font = textFont(size);
+  ruler.font = textFont(size, bold);
   ruler.textRendering = "geometricPrecision";
   return ruler;
 }
@@ -358,8 +358,8 @@ function wrap(typed, fits) {
  * that all of it is on the screen, with `at` moved only as far as that takes. `null` if it can't be.
  * Only the page that places a text does this: the breaks it adds are part of the text from then on.
  */
-export function layOut(text, size, [x, y], [width, height]) {
-  const context = rule(size);
+export function layOut(text, size, [x, y], [width, height], bold) {
+  const context = rule(size, bold);
   const measure = (part) => {
     const { width, actualBoundingBoxRight } = context.measureText(part);
     return Math.max(width, actualBoundingBoxRight) * NOTE_SLACK;
@@ -387,25 +387,31 @@ export function layOut(text, size, [x, y], [width, height]) {
  * A written text: its lines as it holds them, the first one starting at `[x, y]`, halfway up. Its areas are
  * the boxes of the lines, which hold all their ink, also that of characters from other fonts.
  */
-function written([x, y], text, color, size) {
-  const context = rule(size);
+function written([x, y], { text, color, width: size, bold, background }) {
+  const context = rule(size, bold);
   const [line, edge] = [size * TEXT_LINE, size * TEXT_EDGE];
   const lines = text.split("\n").map((words, index) => ({ words, baseline: y + index * line + size * TEXT_BASELINE }));
   const areas = lines.filter(({ words }) => words).map(({ words, baseline }) => {
     const ink = context.measureText(words);
     const middle = baseline - size * TEXT_BASELINE;
-    const left = x - Math.max(ink.actualBoundingBoxLeft, 0) - edge;
-    const right = x + Math.max(ink.actualBoundingBoxRight, ink.width) + edge;
+    const pad = background ? 2 * edge : edge;
+    const left = x - Math.max(ink.actualBoundingBoxLeft, 0) - pad;
+    const right = x + Math.max(ink.actualBoundingBoxRight, ink.width) + pad;
     const top = Math.min(middle - line / 2, baseline - ink.actualBoundingBoxAscent - edge);
     const bottom = Math.max(middle + line / 2, baseline + ink.actualBoundingBoxDescent + edge);
     return { polygon: [[left, top], [right, top], [right, bottom], [left, bottom]] };
   });
-  return layer(color, 1, { areas, note: { x, size, lines, edge } });
+  return layer(color, 1, { areas, note: { x, y, size, lines, edge, bold, background } });
 }
 
 /** Writes the lines of a text over their contrasting edge. */
-function write(context, color, { x, size, lines, edge }) {
-  context.font = textFont(size);
+function write(context, color, { x, y, size, lines, edge, bold, background, at, angle }) {
+  if (at) {
+    context.translate(...at);
+    context.rotate(angle);
+    context.translate(-x, -y);
+  }
+  context.font = textFont(size, bold);
   context.textAlign = "left";
   context.textBaseline = "alphabetic";
   context.textRendering = "geometricPrecision";
@@ -416,7 +422,16 @@ function write(context, color, { x, size, lines, edge }) {
   for (const { words, baseline } of lines) {
     // As the computer does, a line that starts in a right-to-left script is ordered that way.
     context.direction = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(words) ? "rtl" : "ltr";
-    context.strokeText(words, x, baseline);
+    if (!words) continue;
+    if (background) {
+      const top = baseline - size * (TEXT_BASELINE + TEXT_LINE / 2);
+      context.save();
+      context.fillStyle = context.strokeStyle;
+      context.beginPath();
+      context.roundRect(x - 2 * edge, top, context.measureText(words).width + 4 * edge, size * TEXT_LINE, edge);
+      context.fill();
+      context.restore();
+    } else context.strokeText(words, x, baseline);
     context.fillText(words, x, baseline);
   }
 }
@@ -424,6 +439,33 @@ function write(context, color, { x, size, lines, edge }) {
 /** What a stroke paints, from bottom to top, in points of a `screen` of that size. */
 export function layers(stroke, screen, box = null, start = 0) {
   if (!draws(stroke)) return [];
+  // Build first, then turn the outlines. An upright clip cannot cull the original samples.
+  const list = geometry(stroke, screen, stroke.transform ? null : box, start);
+  if (!stroke.transform) return list;
+  const { offset, angle, scale } = stroke.transform;
+  const x = stroke.points[0][0] * screen[0], y = stroke.points[0][1] * screen[1];
+  const at = [x + offset[0] * screen[0], y + offset[1] * screen[1]];
+  const sin = Math.sin(angle), cos = Math.cos(angle);
+  const move = ([px, py]) => [
+    at[0] + scale * ((px - x) * cos - (py - y) * sin),
+    at[1] + scale * ((px - x) * sin + (py - y) * cos),
+  ];
+  for (const layer of list) {
+    layer.width *= scale;
+    for (const line of layer.lines) line.points = line.points.map(move);
+    for (const area of layer.areas) {
+      if (area.polygon) area.polygon = area.polygon.map(move);
+      else {
+        area.center = move(area.center);
+        area.radius *= scale;
+      }
+    }
+    if (layer.note) Object.assign(layer.note, { at, angle });
+  }
+  return list;
+}
+
+function geometry(stroke, screen, box, start) {
   const { tool, color, width, opacity, fill } = stroke;
   const points = distinct(toPoints(stroke.points, screen, start));
   const first = points[0], last = points.at(-1);
@@ -467,7 +509,7 @@ export function layers(stroke, screen, box = null, start = 0) {
     case "number":
       return marker(last, stroke.number ?? 1, color, width);
     case "text":
-      return [written(first, stroke.text, color, width)];
+      return [written(first, stroke)];
     default: {
       const lines = outline(tool, first, last, width);
       const stroked = layer(color, 1, { lines, width });
@@ -718,16 +760,36 @@ function cachedLayers(stroke, screen) {
   return built;
 }
 
+/** Tight bounds along the selection axes, including the paint outside the sampled path. */
+export function inkBox(stroke, screen, angle = 0) {
+  const sin = Math.sin(angle), cos = Math.cos(angle);
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  function include([x, y], d) {
+    const u = x * cos + y * sin, v = y * cos - x * sin;
+    l = Math.min(l, u - d);
+    t = Math.min(t, v - d);
+    r = Math.max(r, u + d);
+    b = Math.max(b, v + d);
+  }
+  for (const { areas, lines, width } of cachedLayers(stroke, screen)) {
+    for (const { center, radius, polygon } of areas) {
+      if (polygon) for (const point of polygon) include(point, 0);
+      else include(center, radius);
+    }
+    for (const line of lines) for (const point of line.points) include(point, width / 2);
+  }
+  return [l, t, r, b];
+}
+
 /** A box, in points, that holds all the ink of a stroke. */
 export function bounds(stroke, screen) {
   ensureScreen(screen);
   const entry = boxes.get(stroke);
   if (entry && entry.points === stroke.points && entry.length === stroke.points.length) return entry.box;
   let box;
-  if (stroke.tool === "text") {
-    // Only measuring tells how far a text goes.
-    const [{ areas }] = cachedLayers(stroke, screen);
-    box = boxAround(areas.flatMap(({ polygon }) => polygon), 1);
+  if (stroke.tool === "text" || stroke.transform) {
+    box = inkBox(stroke, screen);
+    box = [box[0] - 1, box[1] - 1, box[2] + 1, box[3] + 1];
   } else {
     // Arrowheads reach the furthest from the samples, 3.25 widths. Markers have a size of their own.
     const reach = stroke.tool === "number" ? 100 : 3.5 * stroke.width + 1;
@@ -741,20 +803,20 @@ export function bounds(stroke, screen) {
 export const reaches = (stroke, box, screen) => meet(bounds(stroke, screen), box);
 
 /** Whether the pen sweeping from the sample `from` to the sample `to` touches the ink of a stroke. */
-export function hits(stroke, from, to, screen) {
+export function hits(stroke, from, to, screen, reach = ERASER_REACH) {
   const ax = from[0] * screen[0], ay = from[1] * screen[1];
   const bx = to[0] * screen[0], by = to[1] * screen[1];
   const box = bounds(stroke, screen);
-  if (Math.min(ax, bx) - ERASER_REACH > box[2] || Math.max(ax, bx) + ERASER_REACH < box[0]
-    || Math.min(ay, by) - ERASER_REACH > box[3] || Math.max(ay, by) + ERASER_REACH < box[1]) return false;
+  if (Math.min(ax, bx) - reach > box[2] || Math.max(ax, bx) + reach < box[0]
+    || Math.min(ay, by) - reach > box[3] || Math.max(ay, by) + reach < box[1]) return false;
   const a = [ax, ay], b = [bx, by];
   const near = (path, closed, reach) =>
     path.some((point, index) => (index || closed) && apart(a, b, path.at(index - 1), point) <= reach);
   return cachedLayers(stroke, screen).some(({ areas, lines, width }) =>
     areas.some(({ center, radius, polygon }) =>
       polygon
-        ? inside(a, polygon) || near(polygon, true, ERASER_REACH)
-        : toSegment(center, a, b) <= radius + ERASER_REACH,
-    ) || lines.some(({ points, closed }) => near(points, closed, width / 2 + ERASER_REACH)),
+        ? inside(a, polygon) || near(polygon, true, reach)
+        : toSegment(center, a, b) <= radius + reach,
+    ) || lines.some(({ points, closed }) => near(points, closed, width / 2 + reach)),
   );
 }

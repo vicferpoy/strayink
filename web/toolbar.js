@@ -226,7 +226,7 @@ export function createToolbar(actions) {
   let cell = 0;
   /** The drag going on in the color panel, and what to go back to if it is cancelled. */
   let held = null;
-  let state = { canUndo: false, canRedo: false, empty: true, visible: true, frozen: false, hasPicture: false, zoom: 1, connected: false, stalled: false, latency: null, snapshots: 0, penDevice: false, fingerChosen: false };
+  let state = { selected: [], canUndo: false, canRedo: false, empty: true, visible: true, frozen: false, hasPicture: false, zoom: 1, connected: false, stalled: false, latency: null, snapshots: 0, penDevice: false, fingerChosen: false };
 
   const dock = byId("dock");
   const panels = [...document.querySelectorAll(".panel")];
@@ -338,7 +338,7 @@ export function createToolbar(actions) {
   /** The panel of the text tool. Closing it with a note chooses the tool that places it. */
   const text = createText();
   /** Whether a text is waiting for the tap that places it. */
-  const placing = () => tool === "text" && Boolean(text.note().text);
+  const placing = () => !state.selected.length && tool === "text" && Boolean(text.note().text);
 
   function selectTool(next) {
     const left = placing() && next !== "text";
@@ -355,6 +355,7 @@ export function createToolbar(actions) {
     color = next;
     if (!keepHsv) hsv = toHsv(color, hsv[0]);
     if (tool === "eraser") tool = brush;
+    if (state.selected.length && !held && !openPanel()) actions.recolor(color);
     renderStyle();
   }
 
@@ -390,6 +391,7 @@ export function createToolbar(actions) {
     press(brushes, tool in BRUSHES);
     press(shapes, tool in SHAPES);
     press(byId("text"), tool === "text");
+    press(byId("select"), tool === "select");
     press(byId("eraser"), tool === "eraser");
 
     label(byId("current-color"), `Color, ${hex(color)}`, "Color");
@@ -403,7 +405,7 @@ export function createToolbar(actions) {
 
     const expand = byId("expand");
     setIcon(expand.firstElementChild, tool);
-    const name = { eraser: "Eraser", text: "Text" }[tool] ?? BRUSHES[tool]?.name ?? SHAPES[tool];
+    const name = { eraser: "Eraser", select: "Select", text: "Text" }[tool] ?? BRUSHES[tool]?.name ?? SHAPES[tool];
     label(expand, `Expand toolbar, ${name}, ${hex(color)}`, "Expand toolbar");
 
     for (const item of document.querySelectorAll("[data-tool]")) press(item, item.dataset.tool === tool);
@@ -453,9 +455,36 @@ export function createToolbar(actions) {
     renderStyle();
   }
 
+  let drawingColor;
+  function renderSelection(previous) {
+    const { selected, grouped } = state;
+    const count = selected.length;
+    const note = count === 1 && selected[0].tool === "text" ? selected[0] : null;
+    byId("editing").hidden = !count;
+    byId("selection-count").hidden = !count || Boolean(note);
+    byId("selection-count").textContent = grouped ? "1 group" : `${count} selected`;
+    byId("group").hidden = count < 2;
+    byId("group").textContent = grouped ? "Ungroup" : "Group";
+    byId("format").hidden = !note;
+    if (note) {
+      byId("points").textContent = `${Math.round(note.width)} pt`;
+      byId("smaller").disabled = note.width <= 12;
+      byId("larger").disabled = note.width >= 96;
+      press(byId("bold"), Boolean(note.bold));
+      press(byId("background"), Boolean(note.background));
+    }
+    if (!previous.length && count) drawingColor = color;
+    if (count || previous.length) {
+      color = count ? selected[0].color : drawingColor;
+      hsv = toHsv(color, hsv[0]);
+      renderStyle();
+    }
+  }
+
   /** Shows what the page says about the drawing, the view and the connection. */
   function renderState(previous = {}) {
     const { canUndo, canRedo, empty, visible, zoom, connected, latency, snapshots, penDevice, fingerChosen } = state;
+    if (previous.selected && previous.selected !== state.selected) renderSelection(previous.selected);
     // Without a pen a finger draws anyway.
     if (penDevice !== previous.penDevice) byId("finger-draw").hidden = !penDevice;
     if (fingerChosen !== previous.fingerChosen) byId("finger-draw").ariaChecked = String(fingerChosen);
@@ -567,8 +596,13 @@ export function createToolbar(actions) {
     });
   }
 
+  function openerFor(panel) {
+    if (panel.id === "text-panel" && state.selected.length) return byId("edit-text");
+    return dock.querySelector(`[popovertarget="${panel.id}"]`);
+  }
+
   for (const panel of panels) {
-    const opener = dock.querySelector(`[popovertarget="${panel.id}"]`);
+    const opener = openerFor(panel);
     opener.setAttribute("aria-controls", panel.id);
     panel.addEventListener("beforetoggle", ({ newState }) => {
       hideTip();
@@ -576,15 +610,20 @@ export function createToolbar(actions) {
       if (newState !== "open") {
         panelLeft = performance.now();
         cancelDrag();
-        // However it closes, the next tap places the note in it. Cancel has emptied it by then.
+        // A whole scrub is a single color change on the selected ink.
+        if (panel.id === "color-panel" && state.selected.length && color !== state.selected[0].color) {
+          actions.recolor(color);
+        }
+        // Only a new note can become a draft waiting for a tap.
         if (panel.id === "text-panel") {
+          if (text.endEdit()) return;
           if (text.note().text) selectTool("text");
           rehint();
         }
         return;
       }
       holdBack();
-      place(panel, opener);
+      place(panel, openerFor(panel));
       if (panel.id === "color-panel") byId("hex").value = hex(color);
     });
     // Opened with the keyboard, the panel takes the focus and keeps it until it closes.
@@ -622,7 +661,7 @@ export function createToolbar(actions) {
   // Not on `resize`: the page only moves the dock once the screen's area has its new size.
   new ResizeObserver(() => {
     const panel = openPanel();
-    if (panel) place(panel, dock.querySelector(`[popovertarget="${panel.id}"]`));
+    if (panel) place(panel, openerFor(panel));
     // `place` knows nothing of a keyboard over the panel.
     text.lift();
   }).observe(document.querySelector("main"));
@@ -634,6 +673,20 @@ export function createToolbar(actions) {
 
   byId("brushes").addEventListener("click", () => selectTool(brush));
   byId("shapes").addEventListener("click", () => selectTool(shape));
+  byId("text").addEventListener("click", () => selectTool("text"));
+  byId("select").addEventListener("click", () => {
+    selectTool("select");
+    notify("Tap ink or drag around several marks");
+  });
+  byId("edit-text").addEventListener("click", () => actions.editText());
+  byId("done").addEventListener("click", () => actions.done());
+  byId("group").addEventListener("click", () => actions.group());
+  for (const id of ["bold", "background", "smaller", "larger"]) {
+    byId(id).addEventListener("click", () => {
+      const error = id === "smaller" || id === "larger" ? actions.resize(id === "smaller" ? -4 : 4) : actions.format(id);
+      if (error) notify(error);
+    });
+  }
   byId("eraser").addEventListener("click", () => selectTool("eraser"));
   for (const button of dock.querySelectorAll(".quick")) {
     button.addEventListener("click", () => selectColor(Number(button.value)));
@@ -662,6 +715,7 @@ export function createToolbar(actions) {
   for (const button of [byId("collapse"), byId("collapse-row"), byId("expand")]) {
     button.addEventListener("click", ({ detail }) => {
       closePanel();
+      if (state.selected.length && button.id !== "expand") actions.done();
       const collapsed = dock.classList.toggle("collapsed");
       settle();
       // The button that was pressed is gone, so the keyboard goes on from the one that undoes it.
@@ -885,7 +939,10 @@ export function createToolbar(actions) {
 
   document.addEventListener("keydown", (event) => {
     if (!state.connected) return;
-    if (event.key === "Escape") cancelSampling();
+    if (event.key === "Escape") {
+      if (sampling) cancelSampling();
+      else if (!openPanel() && state.selected.length) actions.done();
+    }
     if (event.target.matches('input[type="text"], textarea')) return;
     const command = event.ctrlKey || event.metaKey;
     if (command && event.key.toLowerCase() === "z") {
@@ -948,6 +1005,13 @@ export function createToolbar(actions) {
       text.clear();
       notify("");
       this.used(color);
+    },
+    edit(stroke, apply) {
+      text.edit(stroke, (note) => {
+        const error = apply(note);
+        if (error) notify(error);
+        return !error;
+      });
     },
     /** Asks for a text to place. */
     write: () => text.open(),

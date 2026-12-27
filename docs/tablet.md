@@ -28,6 +28,16 @@ It would lose its low latency.
 - Only `#loupe` may be there during a stroke. It shows what a finger hides while it drags a shape or
   picks a color.
 
+## Selection
+
+- `web/selection.js` measures the finished ink in screen points and the handles in CSS pixels. A
+  marquee takes marks whose centers lie inside it. Picking a member includes the whole group.
+- Paint the frame only in `present`, after the ink. A drag previews locally from the original strokes,
+  commits once on lift and rolls back on cancellation, including when a second finger starts a pinch.
+- Editing borrows the text field. Apply updates that note and Cancel or dismissal leaves it alone.
+  Restore the previous draft and size either way. Open the keyboard on click or touchend, after the
+  browser has dismissed popovers for the lift.
+
 ## Fingers
 
 - A finger draws only where no pen was ever seen, or where "Draw with finger" is on (`fingerDraws` in

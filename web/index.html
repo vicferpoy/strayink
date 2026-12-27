@@ -17,11 +17,27 @@
 <div id="dock" role="group" aria-label="Toolbar">
   <button type="button" id="expand" data-tip="Expand toolbar"><svg data-icon="pen"></svg><span class="dot"></span><svg data-icon="down" class="caret"></svg></button>
   <div class="row">
-    <div class="cluster">
+    <div class="cluster" id="tools">
       <button type="button" id="brushes" class="selector" popovertarget="brushes-panel"><svg data-icon="pen"></svg><svg data-icon="down" class="caret"></svg></button>
       <button type="button" id="shapes" class="selector" popovertarget="shapes-panel"><svg data-icon="arrow"></svg><svg data-icon="down" class="caret"></svg></button>
       <button type="button" id="text" popovertarget="text-panel" aria-label="Text" data-tip="Text"><svg data-icon="text"></svg></button>
+      <button type="button" id="select" aria-label="Select" data-tip="Select"><svg data-icon="select"></svg></button>
       <button type="button" id="eraser" aria-label="Eraser" data-tip="Eraser"><svg data-icon="eraser"></svg></button>
+      <div id="editing" class="cluster" hidden>
+        <span id="selection-count"></span>
+        <button type="button" id="group">Group</button>
+        <div id="format" class="cluster" hidden>
+          <button type="button" id="edit-text" aria-controls="text-panel">Edit text</button>
+          <div class="cluster" id="step-size">
+            <button type="button" id="smaller" aria-label="Decrease size">−</button>
+            <output id="points"></output>
+            <button type="button" id="larger" aria-label="Increase size">+</button>
+          </div>
+          <button type="button" id="bold" aria-label="Bold" data-tip="Bold">B</button>
+          <button type="button" id="background" aria-label="Text background" data-tip="Text background"><span>Aa</span></button>
+        </div>
+        <button type="button" id="done" aria-label="Done" data-tip="Done"><svg data-icon="check"></svg></button>
+      </div>
     </div>
     <span class="sep"></span>
     <div class="cluster">

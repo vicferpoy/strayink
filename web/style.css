@@ -149,11 +149,11 @@ svg {
 }
 
 /* The selected tool is a light tile, so the ink can be any color. */
-#dock :is(.selector, #text, #eraser)[aria-pressed="true"] {
+#dock :is(.selector, #text, #select, #eraser, #bold, #background)[aria-pressed="true"] {
   background: var(--paper);
   color: var(--ground);
 }
-#dock :is(.selector, #text, #eraser)[aria-pressed="true"]:focus-visible { outline-color: var(--ground); }
+#dock :is(.selector, #text, #select, #eraser, #bold, #background)[aria-pressed="true"]:focus-visible { outline-color: var(--ground); }
 
 /* A button whose panel is open. */
 body:has(#color-panel:popover-open) #current-color,
@@ -181,6 +181,25 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
   font-variant-numeric: tabular-nums;
 }
 #zoom svg { width: 12px; height: 12px; }
+
+/* Selection takes the place of the tools. Keep history and capture within reach. */
+#tools:has(#editing:not([hidden])) > button { display: none; }
+#dock #group, #dock #edit-text { inline-size: auto; padding-inline: 9px; }
+#selection-count { padding-inline: 8px; color: var(--muted); }
+#bold { font-size: 21px; font-weight: 800; }
+#background span { padding: 1px 3px; border: 1.5px solid currentColor; border-radius: 4px; }
+#step-size button { font-size: 21px; }
+#points { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; }
+#dock:has(#format:not([hidden])) .quick:nth-of-type(n+3) { display: none; }
+@media (width < 1151px) {
+  #step-size { display: none; }
+}
+@media (width < 445px), (700px <= width < 805px) and (height <= 500px) {
+  #dock .quick:nth-of-type(n+3) { display: none; }
+}
+@media (width < 400px), (700px <= width < 760px) and (height <= 500px) {
+  #dock .quick { display: none; }
+}
 
 /* ---- Collapsed ------------------------------------------------------------ */
 
@@ -789,7 +808,7 @@ body[data-state="idle"] #message svg { display: none; }
 body[data-state="idle"] #canvas { visibility: hidden; }
 
 @media (forced-colors: active) {
-  #dock :is(.selector, #text, #eraser)[aria-pressed="true"],
+  #dock :is(.selector, #text, #select, #eraser, #bold, #background)[aria-pressed="true"],
   #dock #visibility.off, #dock #freeze.frozen,
   #note-place,
   .choices button[aria-pressed="true"] {

@@ -566,22 +566,34 @@ struct Note {
     at: Point,
     size: f32,
     color: u32,
+    angle: f32,
+    bold: bool,
+    background: bool,
 }
 
 impl Note {
     /// One element for each line, so that Rune never decides where one breaks.
     fn view(&self) -> El {
-        let Self { text: written, at: [x, y], size, color } = self;
-        let (line, edge) = (size * TEXT_LINE, size * TEXT_EDGE);
-        let lines = written.split('\n').enumerate().filter(|(_, written)| !written.is_empty());
+        let [x, y] = self.at;
+        let (sin, cos) = self.angle.sin_cos();
+        let (line, edge) = (self.size * TEXT_LINE, self.size * TEXT_EDGE);
+        let weight = if self.bold { 800.0 } else { TEXT_WEIGHT };
+        let behind = Color::srgb(contrast(self.color));
+        let lines = self.text.split('\n').enumerate().filter(|(_, written)| !written.is_empty());
         el().absolute(0.0, 0.0).w_full().h_full().children(lines.map(|(index, written)| {
-            text(written.to_string())
-                .font(TextStyle::new(*size, TEXT_WEIGHT).lh(line))
+            let down = index as f32 * line;
+            let words = text(written.to_string())
+                .font(TextStyle::new(self.size, weight).lh(line))
                 // The control window asks for figures of one width, which the tablet doesn't draw.
                 .font_features([(*b"tnum", 0)])
-                .color(Color::srgb(*color))
-                .text_stroke(edge, Color::srgb(contrast(*color)))
-                .absolute(*x, y - line / 2.0 + index as f32 * line)
+                .color(Color::srgb(self.color));
+            let (words, pad) = if self.background {
+                (words.fill(behind).px(2.0 * edge).radius(edge), 2.0 * edge)
+            } else {
+                (words.text_stroke(edge, behind), 0.0)
+            };
+            words.absolute(x - down * sin - pad * cos, y + down * cos - pad * sin - line / 2.0)
+                .origin(0.0, 0.5).rotate(self.angle)
         }))
     }
 }
@@ -605,14 +617,32 @@ struct Sheet {
 /// their ink because Rune keeps a texture of that size for each one.
 fn sheets(stroke: &Stroke, screen: Point, path: &mut Path, fit: bool) -> Vec<Sheet> {
     let whole = [0.0, 0.0, screen[0], screen[1]];
+    let Some(&first) = path.points.first() else { return Vec::new() };
+    let [x, y] = position(first);
+    let crate::ink::Transform { offset, angle, scale } = stroke.transform;
+    let at = [x + offset[0] * screen[0], y + offset[1] * screen[1]];
     if let Some(written) = &stroke.text {
-        let at = position(path.points[0]);
-        let note = Note { text: written.clone(), at, size: stroke.width, color: stroke.color };
+        let note = Note {
+            text: written.clone(), at, size: stroke.width, color: stroke.color,
+            angle, bold: stroke.bold, background: stroke.background,
+        };
         return vec![Sheet { content: Content::Text(note), opacity: 1.0, area: whole }];
     }
     let mut sheets: Vec<Sheet> = Vec::new();
     path.normal = None;
     for mut layer in layers(stroke, &path.points) {
+        // Turn the finished outlines, not the two corners that describe a shape.
+        if !stroke.transform.identity() {
+            let (sin, cos) = angle.sin_cos();
+            for (p, _) in layer.points() {
+                let (u, v) = (p[0] - x, p[1] - y);
+                *p = [at[0] + scale * (u * cos - v * sin), at[1] + scale * (u * sin + v * cos)];
+            }
+            layer.width *= scale;
+            for area in &mut layer.areas {
+                if let Area::Disc(_, radius) = area { *radius *= scale; }
+            }
+        }
         // A single area doesn't overlap itself, so its colour can carry the alpha.
         let single = layer.lines.is_empty() && layer.areas.len() == 1;
         let (alpha, opacity) = if single { (layer.alpha, 1.0) } else { (1.0, layer.alpha) };

@@ -34,6 +34,9 @@ export function createText() {
   const size = byId("text-size");
   const button = byId("note-place");
 
+  // An edit borrows the same field and keyboard, but never becomes a note waiting to be placed.
+  let editing = null;
+
   const render = () => {
     size.style.setProperty("--filled", `${((size.value - size.min) / (size.max - size.min)) * 100}%`);
     size.ariaValueText = size.nextElementSibling.textContent = `${size.value} pt`;
@@ -67,6 +70,7 @@ export function createText() {
   }
   size.addEventListener("input", () => {
     render();
+    if (editing) return;
     try {
       localStorage.setItem(SIZE, size.value);
     } catch {
@@ -81,7 +85,10 @@ export function createText() {
   field.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) button.click();
   });
-  button.addEventListener("click", () => panel.hidePopover());
+  button.addEventListener("click", () => {
+    if (editing && !editing.apply(note())) return;
+    panel.hidePopover();
+  });
   byId("note-cancel").addEventListener("click", () => {
     clear();
     panel.hidePopover();
@@ -91,9 +98,27 @@ export function createText() {
   visualViewport.addEventListener("scroll", lift);
   render();
 
+  const note = () => ({ text: clean(field.value), size: Number(size.value) });
   return {
+    edit(stroke, apply) {
+      editing = { apply, draft: field.value, size: size.value };
+      field.value = stroke.text;
+      size.value = Math.round(stroke.width);
+      button.textContent = "Apply";
+      render();
+      this.open();
+    },
+    endEdit() {
+      if (!editing) return false;
+      field.value = editing.draft;
+      size.value = editing.size;
+      editing = null;
+      button.textContent = "Place text";
+      render();
+      return true;
+    },
     /** The text waiting to be placed and its size in points, or `""` if there is none. */
-    note: () => ({ text: clean(field.value), size: Number(size.value) }),
+    note,
     clear,
     /** Puts back in the field a text that has to be placed again, unless another is being written. */
     restore(value) {
