@@ -34,8 +34,8 @@ const IDLE_CHECK: Duration = Duration::from_millis(100);
 /// arrive.
 const SETTLE: Duration = Duration::from_millis(200);
 
-/// Whether the overlay must hide from every capture so the ink isn't streamed back to the tablet
-/// that drew it. macOS leaves this app's windows out of the recording instead.
+/// Windows starts with all our windows excluded. Only the ink may become visible in
+/// other captures, once our own recorder has excluded it. macOS filters its own recording.
 pub const HIDE_OVERLAY: bool = cfg!(windows);
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -44,7 +44,8 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 pub struct Picture {
     width: usize,
     height: usize,
-    /// RGBA rows from top to bottom.
+    /// Keep the recorder's channel order through cropping, diffing and JPEG encoding.
+    bgra: bool,
     pixels: Vec<u8>,
     pool: Option<FrameBufferPool>,
 }
@@ -115,7 +116,8 @@ impl Picture {
     }
 
     fn matches(&self, area: Area, previous: &Picture) -> bool {
-        if (previous.width, previous.height) != (area.right - area.left, area.bottom - area.top) {
+        if self.bgra != previous.bgra
+            || (previous.width, previous.height) != (area.right - area.left, area.bottom - area.top) {
             return false;
         }
         if area == self.whole() {
@@ -139,7 +141,7 @@ impl Picture {
         let (width, height) = (area.right - area.left, area.bottom - area.top);
         let mut pixels = pool.take(area.bytes());
         self.copy_rows(area, &mut pixels);
-        Arc::new(Picture { width, height, pixels, pool: Some(pool.clone()) })
+        Arc::new(Picture { width, height, bgra: self.bgra, pixels, pool: Some(pool.clone()) })
     }
 
     /// What a tablet showing `previous` needs to show this picture, if they differ: the width and
@@ -166,8 +168,9 @@ impl Picture {
         let mut encoder = Encoder::new(&mut *message, JPEG_QUALITY);
         // Halving the colour resolution, the usual default, smears small coloured text.
         encoder.set_sampling_factor(SamplingFactor::F_1_1);
+        let color = if self.bgra { ColorType::Bgra } else { ColorType::Rgba };
         encoder
-            .encode(pixels, to_u16(width), to_u16(height), ColorType::Rgba)
+            .encode(pixels, to_u16(width), to_u16(height), color)
             .expect("the pixels match the size and writing to memory can't fail");
         let changes = Bytes::copy_from_slice(message);
         scratch.trim();
@@ -188,18 +191,22 @@ impl Picture {
         let mut image = RgbaImage::from_raw(width, height, self.pixels.clone())
             .expect("the pixels match the size");
         // A screen is opaque, but recorders don't promise to say so, and blending rounds down.
-        let opaque = |image: &mut RgbaImage| image.pixels_mut().for_each(|pixel| pixel[3] = u8::MAX);
-        opaque(&mut image);
+        for pixel in image.pixels_mut() {
+            if self.bgra { pixel.0.swap(0, 2) }
+            pixel[3] = u8::MAX;
+        }
         imageops::overlay(&mut image, &drawing, 0, 0);
-        opaque(&mut image);
+        image.pixels_mut().for_each(|pixel| pixel[3] = u8::MAX);
         Ok(image)
     }
 
     /// The smallest area with every pixel that changed, grown to whole JPEG blocks so that its
     /// edges don't show.
     fn changed_area(&self, previous: Option<&Picture>) -> Option<Area> {
-        let same_size = |other: &&Picture| (other.width, other.height) == (self.width, self.height);
-        let Some(previous) = previous.filter(same_size) else {
+        let comparable = |other: &&Picture| {
+            (other.width, other.height, other.bgra) == (self.width, self.height, self.bgra)
+        };
+        let Some(previous) = previous.filter(comparable) else {
             return Some(self.whole());
         };
         let stride = self.width * 4;
@@ -246,7 +253,7 @@ impl Picture {
 impl From<RgbaImage> for Picture {
     fn from(image: RgbaImage) -> Self {
         let (width, height) = (image.width() as usize, image.height() as usize);
-        Self { width, height, pixels: image.into_raw(), pool: None }
+        Self { width, height, bgra: false, pixels: image.into_raw(), pool: None }
     }
 }
 
@@ -310,7 +317,10 @@ impl Cropper<'_> {
             }
         };
         self.place = Some((target, since));
-        if since.elapsed() < SETTLE {
+        // A whole Windows display has no window bounds to settle. Its protected
+        // first picture can reach the tablet while the recorder is still opening.
+        let desktop = cfg!(windows) && matches!(target.0, Source::Display(_));
+        if !desktop && since.elapsed() < SETTLE {
             return;
         }
 
@@ -457,7 +467,6 @@ fn record(
         Status::Sharing(shared) => (shared.source, shared.area),
         _ => return Ok(()),
     };
-    let monitor = monitor(area.display)?;
     let display = area.display;
     // A fixed region never moves, so the recorder can crop on the GPU without ever reopening.
     // Reopening DXGI on Windows takes ~210–350 ms, so moving windows keep full-display capture.
@@ -488,7 +497,52 @@ fn record(
         checked: None,
         place: None,
     };
-    if HIDE_OVERLAY {
+    let pool = FrameBufferPool::new(3);
+    let preview = if cfg!(windows) && matches!(source, Source::Display(_)) {
+        monitor(display).ok()
+    } else {
+        None
+    };
+    #[cfg(windows)]
+    {
+        // Keep the quick first picture on Windows. GDI is safe only while the
+        // ink is still excluded globally. A failed preview can wait for WGC.
+        if let Some(monitor) = &preview
+            && strayink_capture::protect_ink().is_ok()
+            && let Ok(initial) = monitor.capture_image() {
+            cropper.show(initial.into());
+        }
+        if fixed.is_some() {
+            cropper.place = Some(((source, area.rect), Instant::now()));
+        }
+        let crop = fixed.map(|r| [r.x, r.y, r.width, r.height]);
+        if let Ok(mut capture) = strayink_capture::Capture::start(display, crop, MAX_FPS) {
+            while *tablets.borrow() > 0 && cropper.target(&status.borrow()).is_some() {
+                match capture.receive(IDLE_CHECK, |bytes| pool.take(bytes)) {
+                    Ok(Some(frame)) => cropper.show(Picture {
+                        width: frame.width, height: frame.height, bgra: true,
+                        pixels: frame.pixels, pool: Some(pool.clone()),
+                    }),
+                    Ok(None) => cropper.follow(),
+                    // Retry a working session after a display change or device reset.
+                    // Only fall back when a new session can't produce a filtered frame.
+                    Err(error) if capture.active() => return Err(error.into()),
+                    Err(_) => break,
+                }
+            }
+            if *tablets.borrow() == 0 || cropper.target(&status.borrow()).is_none() {
+                return Ok(());
+            }
+        }
+        // DXGI and its initial GDI image both need the global exclusion. If we can't
+        // restore it, report the recording failure rather than send a doubled drawing.
+        strayink_capture::protect_ink()?;
+    }
+    let monitor = match preview {
+        Some(monitor) => monitor,
+        None => monitor(display)?,
+    };
+    if HIDE_OVERLAY && cropper.full.is_none() {
         // Windows only records changes, so a still screen needs a first picture of its own. On
         // macOS it would show the ink, and the recording starts with a picture anyway.
         let initial = match fixed {
@@ -497,7 +551,6 @@ fn record(
         };
         cropper.show(initial.into());
     }
-    let pool = FrameBufferPool::new(3);
     let mut options = VideoRecorderOptions::default().fps(MAX_FPS).buffer_pool(pool.clone());
     options.captures_cursor = false;
     if let Some(region) = fixed {
@@ -510,6 +563,7 @@ fn record(
             Ok(frame) => cropper.show(Picture {
                 width: frame.width as usize,
                 height: frame.height as usize,
+                bgra: false,
                 pixels: frame.raw,
                 pool: Some(pool.clone()),
             }),
@@ -537,7 +591,29 @@ mod tests {
         for (x, y) in white {
             pixels[(y * width + x) * 4..][..4].fill(255);
         }
-        Picture { width, height, pixels, pool: None }
+        Picture { width, height, bgra: false, pixels, pool: None }
+    }
+
+    #[test]
+    fn switching_capture_formats_refreshes_the_tablet_and_preserves_snapshot_colors() {
+        let rgba = Picture::from(RgbaImage::from_pixel(8, 8, xcap::image::Rgba([190, 60, 10, 255])));
+        let mut native = picture(12, 8, &[]);
+        native.bgra = true;
+        for pixel in native.pixels.as_chunks_mut::<4>().0 {
+            pixel.copy_from_slice(&[10, 60, 190, 255]);
+        }
+        let crop = Area { left: 2, top: 0, right: 10, bottom: 8 };
+        let bgra = Arc::new(native).cropped(crop, &FrameBufferPool::new(1));
+        let mut scratch = EncodeScratch::default();
+        assert_eq!(bgra.changes_since(None, &mut scratch), rgba.changes_since(None, &mut scratch));
+        let empty = png(&RgbaImage::new(8, 8)).unwrap();
+        assert_eq!(bgra.with_drawing(&empty).unwrap(), rgba.with_drawing(&empty).unwrap());
+
+        // Identical bytes have a different meaning after falling back to DXGI.
+        let mut switched = picture(8, 8, &[]);
+        switched.pixels.clone_from(&bgra.pixels);
+        assert!(!switched.matches(switched.whole(), &bgra));
+        assert_eq!(switched.changed_area(Some(&bgra)), Some(switched.whole()));
     }
 
     #[test]

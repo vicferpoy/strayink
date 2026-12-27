@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- On supported Windows systems, share the full display in a call or recording to show live
+  annotations. Each stroke still appears just once on the phone or tablet.
+
 ## 0.1.0
 
 ### Added

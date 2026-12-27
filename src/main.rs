@@ -116,7 +116,10 @@ fn run() -> Result<(), Box<dyn Error>> {
             exclude_from_capture: screen::HIDE_OVERLAY,
             ..Default::default()
         };
-        let spec = OverlaySpec::new("Strayink overlay", size, overlay_view).options(options);
+        const INK_TITLE: &str = "Strayink overlay";
+        let spec = OverlaySpec::new(INK_TITLE, size, overlay_view).options(options);
+        #[cfg(windows)]
+        let spec = spec.on_created(|_| strayink_capture::ink_created(INK_TITLE));
         let overlay = app.overlay(spec, layers.clone());
         layers.on_rebuild({
             let overlay = overlay.clone();
