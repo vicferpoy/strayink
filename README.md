@@ -158,9 +158,16 @@ memory until you quit.
 
 ## Screen capture on Windows
 
-Windows excludes Strayink's overlay and window from captures so ink isn't sent back to your device.
-Snipping Tool, OBS and video calls won't see the ink either, so use **Copy** or **Snapshot**
-instead.
+To show your annotations in a call, share the **entire display** in the meeting app while your
+tablet is connected. Sharing just the application window can leave out the ink. Check the preview
+before presenting.
+
+This works on Windows 11 with per-session capture filtering. Strayink hides the drawing from
+its own stream so each stroke appears once on your tablet. The controls and QR code stay hidden
+from supported capture apps.
+
+With the [0.1.0 downloads](#install), or if Windows can't filter a single recording, the ink
+stays hidden from other recorders too. Use **Copy** or **Snapshot** to share an annotated image.
 
 ## Contributing
 

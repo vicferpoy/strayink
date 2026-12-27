@@ -21,9 +21,16 @@
 
 ## Captures
 
-- The ink must not go back to the tablet. On Windows every window of the app is excluded from every
-  capture (`HIDE_OVERLAY`), and a new one has to be too. So Snipping Tool, OBS and video calls don't show
-  the drawing either. On macOS the recorder leaves out this app's windows by itself.
+- The ink must not go back to the tablet. On Windows create every window with global capture
+  exclusion (`HIDE_OVERLAY`). Only the ink window may become visible to other recorders.
+  macOS leaves out the app's windows in its own recorder.
+- Windows Graphics Capture can exclude the ink from one display session. Check support on the
+  session itself. Send a quick initial desktop picture while the ink is still globally excluded.
+  Keep that exclusion until the first frame with the requested configuration, and restore it
+  before DXGI or another initial screenshot can run.
+- A fixed region is cropped during the GPU copy. Keep the newest surface only, cap readback at
+  `MAX_FPS` and keep its BGRA order through JPEG encoding. A switch between BGRA and RGBA
+  needs a full refresh, even if the bytes match.
 - The control window is excluded too, as it has thumbnails of everything there is to share.
 - Known limit: the save dialog, and the picture under the pointer while a print is dragged out, do show.
   They are windows of the system, and Rune offers no way to leave them out.

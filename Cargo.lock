@@ -2208,9 +2208,19 @@ dependencies = [
  "rune-svg",
  "serde",
  "serde_json",
+ "strayink-capture",
  "tokio",
  "tungstenite",
  "xcap",
+]
+
+[[package]]
+name = "strayink-capture"
+version = "0.1.0"
+dependencies = [
+ "windows",
+ "windows-collections",
+ "windows-core 0.101.0",
 ]
 
 [[package]]

@@ -6,6 +6,7 @@ on:
     paths: &tested
       - src/ink.rs
       - src/screen.rs
+      - crates/strayink-capture/**
       - src/server.rs
       - src/source.rs
       - src/sharing.rs

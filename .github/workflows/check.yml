@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths: &compiled
       - src/**
+      - crates/strayink-capture/**
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
