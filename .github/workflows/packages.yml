@@ -3,6 +3,8 @@ name: Release packages
 on:
   push:
     branches: ['release/v*']
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -14,6 +16,8 @@ concurrency:
 
 jobs:
   notices:
+    # A release prepared from a draft already has its verified downloads.
+    if: github.event_name != 'release' || !contains(github.event.release.assets.*.name, 'SHA256SUMS.txt')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

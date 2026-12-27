@@ -4,8 +4,8 @@
    the Strayink entry in `Cargo.lock` and update the download links in the README. Move the
    user-facing changes in the changelog under the version, leaving `Unreleased` in place.
 2. Push the branch. **Release packages** builds the disk image, the per-user MSI and the
-   standalone EXE on hosted runners. It has read access to the repository. It cannot publish a
-   release or create a tag.
+   standalone EXE on hosted runners. It also runs on publication if the release has no checksum
+   file, or manually from Actions. It has read access and cannot publish a release or create a tag.
 3. Download both **Strayink** artifacts from the same successful run into an empty folder.
    Check the run's commit against the version being released. The Windows artifact includes
    `NOTICES.txt` for the portable EXE. Both the installed app and the Mac bundle include it too.
