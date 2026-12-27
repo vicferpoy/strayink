@@ -10,17 +10,16 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
-use axum::http::header::CONTENT_TYPE;
-use axum::response::{Html, IntoResponse};
+use axum::response::IntoResponse;
 use axum::routing::get;
 use rune::ClipboardImage;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, oneshot, watch};
 
-use crate::icons;
 use crate::ink::{Command, Ink, Step, Stroke};
 use crate::screen::{self, EncodeScratch, Picture, Screen};
 use crate::snapshots::Snapshots;
+use crate::tablet;
 
 pub const PORT: u16 = 7420;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -43,6 +42,32 @@ const COPY: u8 = 0;
 const SNAPSHOT: u8 = 1;
 /// The tablet has already put the drawing on its frozen picture.
 const FROZEN: u8 = 2;
+
+/// One thread drives the sockets and timers even while Rune or a simulated tablet is blocking.
+pub struct Background {
+    pub handle: tokio::runtime::Handle,
+    stop: oneshot::Sender<()>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl Background {
+    pub fn start() -> std::io::Result<Self> {
+        let runtime = tokio::runtime::Builder::new_current_thread().max_blocking_threads(4).enable_all().build()?;
+        let handle = runtime.handle().clone();
+        let (stop, stopped) = oneshot::channel();
+        let thread = std::thread::Builder::new().name("server".into()).spawn(move || {
+            // Dropping the sender also stops the server, including at the end of a test.
+            runtime.block_on(stopped).ok();
+            runtime.shutdown_background();
+        })?;
+        Ok(Self { handle, stop, thread })
+    }
+
+    pub fn shutdown(self) {
+        self.stop.send(()).ok();
+        self.thread.join().ok();
+    }
+}
 
 /// The drawing every tablet and the control window share. The computer owns it.
 #[derive(Clone)]
@@ -306,25 +331,11 @@ pub fn lan_address() -> Option<Ipv4Addr> {
 }
 
 pub async fn serve(listener: TcpListener, session: Session) -> std::io::Result<()> {
-    let page = |content_type: &'static str, body: &'static [u8]| {
-        get(move || async move { ([(CONTENT_TYPE, content_type)], body) })
-    };
-    let icons_js = page("text/javascript", icons::module().leak().as_bytes());
     let router = Router::new()
-        .route("/", get(|| async { Html(include_str!("../web/index.html")) }))
-        .route("/style.css", page("text/css", include_bytes!("../web/style.css")))
-        .route("/app.js", page("text/javascript", include_bytes!("../web/app.js")))
-        .route("/ink.js", page("text/javascript", include_bytes!("../web/ink.js")))
-        .route("/png.js", page("text/javascript", include_bytes!("../web/png.js")))
-        .route("/toolbar.js", page("text/javascript", include_bytes!("../web/toolbar.js")))
-        .route("/text.js", page("text/javascript", include_bytes!("../web/text.js")))
-        .route("/icons.js", icons_js)
-        .route("/favicon.svg", page("image/svg+xml", include_bytes!("../assets/logo/app-icon-small.svg")))
-        .route("/lockup.svg", page("image/svg+xml", include_bytes!("../assets/logo/lockup-on-dark.svg")))
-        .route("/museo-moderno.woff2", page("font/woff2", include_bytes!("../assets/fonts/museo-moderno.woff2")))
         .route("/ink", get(|socket, state| upgrade(socket, state, serve_ink)))
         .route("/screen", get(|socket, state| upgrade(socket, state, serve_screen)))
-        .with_state(session);
+        .with_state(session)
+        .merge(tablet::routes());
     listener.set_nonblocking(true)?;
     axum::serve(tokio::net::TcpListener::from_std(listener)?, router).await
 }

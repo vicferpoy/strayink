@@ -1,7 +1,8 @@
 # The tablet page
 
 Plain HTML, CSS and JavaScript in `web/`, embedded in the binary at build time. A new file needs a route
-in `src/server.rs`. For strokes and messages, see [drawing.md](drawing.md).
+in `src/tablet.rs`. Keep the WebSocket routes in `src/server.rs`, where changes run the flow tests.
+For strokes and messages, see [drawing.md](drawing.md).
 
 - **`/icons.js` is not in `web/`.** The server makes it from `assets/icons`. To serve the page without
   the app, see [assets/icons](../assets/icons/README.md).

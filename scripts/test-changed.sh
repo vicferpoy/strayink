@@ -20,7 +20,8 @@ while read -r file; do
     src/bar/motion.rs) filters+=(bar::motion) ;;
     src/control/drawer.rs) filters+=(control::drawer) ;;
     src/spring.rs) filters+=(bar::motion snapshots::rope control::drawer) ;;
-    Cargo.toml | Cargo.lock | build.rs | rust-toolchain.toml | scripts/test-changed.sh | .github/workflows/test.yml)
+    Cargo.toml | Cargo.lock | build.rs | rust-toolchain.toml | assets/logo/icon.rc | assets/logo/icon.ico | \
+      scripts/test-changed.sh | .github/workflows/test.yml)
       filters+=(::) ;; # Matches every test.
   esac
 done <<< "$changed"

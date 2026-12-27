@@ -20,6 +20,7 @@ mod sharing;
 mod snapshots;
 mod source;
 mod spring;
+mod tablet;
 mod tray;
 
 use std::error::Error;
@@ -29,7 +30,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use rune::{ClipboardContent, Cx, El, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, WindowSpec};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::watch;
 
 use actions::Actions;
 use control::Control;
@@ -37,7 +38,7 @@ use failure::PortTaken;
 use ink::Ink;
 use paint::Layers;
 use screen::Screen;
-use server::{Canvas, PORT, Session};
+use server::{Background, Canvas, PORT, Session};
 use sharing::Sharing;
 use snapshots::Snapshots;
 
@@ -73,32 +74,6 @@ fn main() -> ExitCode {
             failure::report(&*error);
             ExitCode::FAILURE
         }
-    }
-}
-
-/// One thread drives the sockets and timers even while Rune or a simulated tablet is blocking.
-struct Background {
-    handle: tokio::runtime::Handle,
-    stop: oneshot::Sender<()>,
-    thread: std::thread::JoinHandle<()>,
-}
-
-impl Background {
-    fn start() -> std::io::Result<Self> {
-        let runtime = tokio::runtime::Builder::new_current_thread().max_blocking_threads(4).enable_all().build()?;
-        let handle = runtime.handle().clone();
-        let (stop, stopped) = oneshot::channel();
-        let thread = std::thread::Builder::new().name("server".into()).spawn(move || {
-            // Dropping the sender also stops the server, including at the end of a test.
-            runtime.block_on(stopped).ok();
-            runtime.shutdown_background();
-        })?;
-        Ok(Self { handle, stop, thread })
-    }
-
-    fn shutdown(self) {
-        self.stop.send(()).ok();
-        self.thread.join().ok();
     }
 }
 
