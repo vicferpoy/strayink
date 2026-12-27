@@ -2,7 +2,7 @@
 //! follows it.
 
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rune::{DisplayTarget, OverlayHandle, OverlayPlacement};
 use tokio::runtime::Handle;
@@ -10,10 +10,17 @@ use tokio::sync::watch;
 
 use crate::paint::Layers;
 use crate::server::Canvas;
-use crate::source::{Area, Source};
+use crate::source::{Area, Locator, Source};
 
 /// How often a shared window is checked for having moved, changed size or gone away.
 const FOLLOW_INTERVAL: Duration = Duration::from_millis(150);
+
+#[derive(Default)]
+struct Tracking {
+    locator: Locator,
+    /// The follower can skip a check the recorder just made. Never the other way around.
+    confirmed: Option<Instant>,
+}
 
 #[derive(Clone)]
 pub struct Shared {
@@ -22,6 +29,13 @@ pub struct Shared {
     pub title: String,
     pub detail: String,
     pub area: Area,
+    tracking: Arc<Mutex<Tracking>>,
+}
+
+impl Shared {
+    fn tracking(&self) -> MutexGuard<'_, Tracking> {
+        self.tracking.lock().expect("no code panics while locating a source")
+    }
 }
 
 #[derive(Clone)]
@@ -44,7 +58,12 @@ impl Status {
     /// Whether a shared window is still where it was last seen.
     pub fn in_place(&self) -> bool {
         match self {
-            Status::Sharing(Shared { source: source @ Source::Window(_), area, .. }) => source.locate() == Some(*area),
+            Status::Sharing(shared) if matches!(shared.source, Source::Window(_)) => {
+                let mut tracking = shared.tracking();
+                let here = tracking.locator.locate(shared.source) == Some(shared.area);
+                tracking.confirmed = here.then(Instant::now);
+                here
+            }
             _ => true,
         }
     }
@@ -106,14 +125,15 @@ impl Sharing {
         let follower = sharing.clone();
         std::thread::spawn(move || {
             let mut status = follower.status.subscribe();
+            let mut wait = FOLLOW_INTERVAL;
             loop {
                 let window = matches!(
                     &*status.borrow_and_update(),
                     Status::Sharing(Shared { source: Source::Window(_), .. })
                 );
                 if window {
-                    std::thread::sleep(FOLLOW_INTERVAL);
-                    follower.refresh();
+                    std::thread::sleep(wait);
+                    wait = follower.refresh(false);
                 } else if runtime.block_on(status.changed()).is_err() {
                     break;
                 }
@@ -126,7 +146,7 @@ impl Sharing {
     #[cfg(test)]
     pub fn showing(canvas: Canvas, area: Area) -> Self {
         let source = Source::Display(area.display);
-        let shared = Shared { source, title: String::new(), detail: String::new(), area };
+        let shared = Shared { source, title: String::new(), detail: String::new(), area, tracking: Arc::default() };
         let status = watch::Sender::new(Status::Sharing(shared));
         let on_screen = watch::Sender::new(OnScreen { outline: true, bar: BarMode::Waiting });
         let screens = Arc::new(Mutex::new(Screens { displays: Vec::new(), starts: 1 }));
@@ -141,7 +161,9 @@ impl Sharing {
     /// is still there to be shared.
     pub fn start(&self, source: Source, title: String, detail: String) -> bool {
         let mut screens = self.lock();
-        let Some(area) = source.locate() else { return false };
+        let mut tracking = Tracking::default();
+        let Some(area) = tracking.locator.locate(source) else { return false };
+        let tracking = Arc::new(Mutex::new(tracking));
         let same = matches!(&*self.status.borrow(), Status::Sharing(shared) if shared.source == source);
         if same {
             self.canvas.resize(area.size());
@@ -152,16 +174,29 @@ impl Sharing {
         self.place(&screens, area);
         self.show_outline(&screens);
         self.overlay.show();
-        self.status.send_replace(Status::Sharing(Shared { source, title, detail, area }));
+        self.status.send_replace(Status::Sharing(Shared { source, title, detail, area, tracking }));
         true
     }
 
-    /// Catches up with the shared source if it moved, changed size or is gone.
-    pub fn refresh(&self) {
+    /// Catches up with the shared source and returns how long until the next check is due.
+    fn refresh(&self, displays_changed: bool) -> Duration {
         let screens = self.lock();
-        let Status::Sharing(shared) = self.status.borrow().clone() else { return };
-        match shared.source.locate() {
-            Some(area) if area == shared.area => {}
+        let status = self.status.borrow();
+        let Status::Sharing(shared) = &*status else { return FOLLOW_INTERVAL };
+        let mut tracking = shared.tracking();
+        if displays_changed {
+            *tracking = Tracking::default();
+        } else if let Some(remaining) = tracking.confirmed.and_then(|when| FOLLOW_INTERVAL.checked_sub(when.elapsed())) {
+            return remaining;
+        }
+        let area = tracking.locator.locate(shared.source);
+        if area == Some(shared.area) {
+            return FOLLOW_INTERVAL;
+        }
+        drop(tracking);
+        let shared = shared.clone();
+        drop(status);
+        match area {
             Some(area) => {
                 self.canvas.resize(area.size());
                 self.place(&screens, area);
@@ -174,6 +209,7 @@ impl Sharing {
                 self.rest_bar(&screens);
             }
         }
+        FOLLOW_INTERVAL
     }
 
     /// Stops sharing: the tablets are told that there is nothing to see.
@@ -201,7 +237,7 @@ impl Sharing {
             self.place(&screens, area);
         }
         drop(screens);
-        self.refresh();
+        self.refresh(true);
         // The usable part of a display can change while what is shared stays where it was.
         self.status.send_modify(|_| {});
     }

@@ -4,9 +4,8 @@
 
 use crate::spring::{Spring, Steps};
 
-/// The fewest steps after the last input before it may be called still: with the line out, while
-/// the line goes away, and for the bar alone.
-const QUIET: (u32, u32, u32) = (130, 56, 54);
+/// Let a fresh push or knock reach the cord before testing for rest.
+const QUIET: u32 = 5;
 /// The `(stiffness, damping)` of the fold, and of arriving: a critical spring of 24 rad/s.
 const FOLD: (f32, f32) = (550.0, 43.0);
 const PRESENCE: (f32, f32) = (576.0, 48.0);
@@ -111,7 +110,7 @@ impl Motion {
 
     /// Moves on for `seconds`, taking `step` along with each of its own. `travel` is how many points
     /// it grows as it unfolds, which says how close is close enough. False once it is still.
-    pub fn advance(&mut self, seconds: f64, travel: f32, mut step: impl FnMut()) -> bool {
+    pub fn advance(&mut self, seconds: f64, travel: f32, rope_moving: bool, mut step: impl FnMut()) -> bool {
         if !self.moving {
             return false;
         }
@@ -126,15 +125,10 @@ impl Motion {
         });
         self.steps = steps;
         let (fold, presence, drawer) = self.goals();
-        let quiet = match (self.line, self.drawer.at == 0.0) {
-            (true, _) => QUIET.0,
-            (false, false) => QUIET.1,
-            (false, true) => QUIET.2,
-        };
         let near = near(&self.fold, fold, 0.125 / travel.max(1.0))
             && near(&self.presence, presence, 0.004)
             && near(&self.drawer, drawer, 0.000_4);
-        if self.quiet >= quiet && near {
+        if self.quiet >= QUIET && near && !rope_moving {
             self.settle();
         }
         self.moving
@@ -159,7 +153,7 @@ mod tests {
 
     /// Frames of `seconds` until it sleeps.
     fn run(motion: &mut Motion, seconds: f64) -> usize {
-        (0..10_000).take_while(|_| motion.advance(seconds, TRAVEL, || {})).count()
+        (0..10_000).take_while(|_| motion.advance(seconds, TRAVEL, false, || {})).count()
     }
 
     #[test]
@@ -171,6 +165,12 @@ mod tests {
             assert!((run(&mut motion, seconds) as f64) * seconds < 1.5);
             assert_eq!((motion.unfolded(), motion.presence()), (1.0, 1.0));
             assert!(!motion.moving());
+            motion.set_line(true);
+            motion.settle();
+            motion.wake();
+            assert!((0..150).all(|_| motion.advance(seconds, TRAVEL, true, || {})));
+            assert!(!motion.advance(seconds, TRAVEL, false, || {}));
+            assert_eq!(motion.drawer(), 1.0);
         }
     }
 
@@ -182,7 +182,7 @@ mod tests {
             motion.set_open(true);
             let (mut seconds, mut last) = (1.0 / 120.0, 0.0);
             for frame in 0.. {
-                motion.advance(seconds, TRAVEL, || {});
+                motion.advance(seconds, TRAVEL, false, || {});
                 assert!(motion.unfolded() > last, "{fps} fps, frame {frame}: {last} again");
                 (seconds, last) = (1.0 / fps, motion.unfolded());
                 if last > 0.99 {
@@ -201,7 +201,7 @@ mod tests {
             // A stall of a minute counts as one short frame.
             let seconds = if turn % 7 == 0 { 60.0 } else { 0.004 * f64::from(turn % 11) };
             motion.set_line(turn % 5 == 0);
-            motion.advance(seconds, TRAVEL, || {});
+            motion.advance(seconds, TRAVEL, false, || {});
             assert!((-0.3..1.3).contains(&motion.fold.at) && motion.fold.velocity.abs() < 30.0);
             assert!((-0.3..1.3).contains(&motion.presence.at));
         }

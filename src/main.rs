@@ -28,8 +28,8 @@ use std::process::ExitCode;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use rune::{Cx, El, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, WindowSpec};
-use tokio::sync::watch;
+use rune::{ClipboardContent, Cx, El, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, WindowSpec};
+use tokio::sync::{oneshot, watch};
 
 use actions::Actions;
 use control::Control;
@@ -57,14 +57,49 @@ fn new_token() -> Result<Arc<str>, getrandom::Error> {
 }
 
 fn main() -> ExitCode {
-    // A panic on this thread ends the app, so it is reported like an error.
-    let error = match std::panic::catch_unwind(run) {
-        Ok(Ok(())) => return ExitCode::SUCCESS,
-        Ok(Err(error)) => error,
-        Err(panic) => failure::from_panic(panic),
-    };
-    failure::report(&*error);
-    ExitCode::FAILURE
+    // In release builds even a panic on a worker ends the process.
+    #[cfg(panic = "abort")]
+    {
+        #[cfg(target_os = "macos")]
+        if let Ok(message) = std::env::var(failure::PANIC_MESSAGE) {
+            failure::report(&*Box::<dyn Error>::from(message));
+            return ExitCode::FAILURE;
+        }
+        std::panic::set_hook(Box::new(failure::panic));
+    }
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            failure::report(&*error);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// One thread drives the sockets and timers even while Rune or a simulated tablet is blocking.
+struct Background {
+    handle: tokio::runtime::Handle,
+    stop: oneshot::Sender<()>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+impl Background {
+    fn start() -> std::io::Result<Self> {
+        let runtime = tokio::runtime::Builder::new_current_thread().max_blocking_threads(4).enable_all().build()?;
+        let handle = runtime.handle().clone();
+        let (stop, stopped) = oneshot::channel();
+        let thread = std::thread::Builder::new().name("server".into()).spawn(move || {
+            // Dropping the sender also stops the server, including at the end of a test.
+            runtime.block_on(stopped).ok();
+            runtime.shutdown_background();
+        })?;
+        Ok(Self { handle, stop, thread })
+    }
+
+    fn shutdown(self) {
+        self.stop.send(()).ok();
+        self.thread.join().ok();
+    }
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
@@ -79,8 +114,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let usb_url = format!("http://localhost:{PORT}/#{token}");
     let usb_command = format!("adb reverse tcp:{PORT} tcp:{PORT}");
 
-    let server = tokio::runtime::Runtime::new()?;
-    let runtime = server.handle().clone();
+    let server = Background::start()?;
+    let runtime = server.handle.clone();
     // The icon `build.rs` puts in the executable. On macOS there is no bundle to carry one.
     #[cfg(windows)]
     rune::set_app_icon_resource(1);
@@ -131,7 +166,20 @@ fn run() -> Result<(), Box<dyn Error>> {
             actions,
         };
         let app = control::install(app, control);
-        let session = Session { token, canvas, screen, snapshots, tablets };
+        let window = app.handle();
+        let copy: server::CopyImage = Arc::new(move |image, done| {
+            window.update(move |_, tx| {
+                // A stalled window may wake after the tablet's request has timed out.
+                if done.is_closed() {
+                    return;
+                }
+                let content = ClipboardContent::new("").with_image(image);
+                tx.copy_rich_then(content, move |_: &mut control::State, result, _| {
+                    done.send(result.is_ok()).ok();
+                });
+            });
+        });
+        let session = Session { token, canvas, screen, snapshots, tablets, copy };
         let serving = runtime.spawn(server::serve(listener, session));
         // Without the server, the window offers a code that leads nowhere: better to close and say so.
         let window = app.handle();
@@ -150,11 +198,10 @@ fn run() -> Result<(), Box<dyn Error>> {
     let failure = failed.get().cloned();
     // Tablets are told that the app was closed, or they would wait for it to come back.
     quitting.quit();
-    server.block_on(async {
+    server.handle.block_on(async {
         tokio::time::timeout(Duration::from_secs(1), connected.wait_for(|count| *count == 0)).await.is_ok()
     });
-    // Threads may still be waiting on the runtime, and quitting doesn't wait for them.
-    server.shutdown_background();
+    server.shutdown();
     ended?;
     match failure {
         Some(why) => Err(why.into()),

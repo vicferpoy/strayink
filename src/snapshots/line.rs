@@ -222,8 +222,9 @@ fn print<S: Embeds>(line: &Clothesline, shot: &Arc<Snapshot>) -> Option<El> {
             if !state.line().calm() {
                 tx.live_only();
             }
-            state.line_mut().hover(id, over);
-            state.moved(tx);
+            if state.line_mut().hover(id, over) {
+                state.moved(tx);
+            }
         })
         .child(hanging)
         .child(below);
@@ -234,7 +235,7 @@ fn print<S: Embeds>(line: &Clothesline, shot: &Arc<Snapshot>) -> Option<El> {
 fn paper<S: Embeds>(line: &Clothesline, shot: &Arc<Snapshot>, width: f32, height: f32) -> El {
     let id = shot.id;
     let dragged = shot.clone();
-    let index = line.shots.iter().position(|other| other.id == id).unwrap_or(0);
+    let index = line.index(id).unwrap_or(0);
     let kind = match shot.kind {
         Kind::Screen => "screen",
         Kind::Window => "window",

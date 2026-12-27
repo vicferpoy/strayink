@@ -107,28 +107,64 @@ pub enum Source {
     Region(u32, Rect),
 }
 
-impl Source {
+/// The recorder and the follower use the same display geometry until Rune reports a change.
+#[derive(Default)]
+pub struct Locator {
+    displays: Vec<Display>,
+    #[cfg(target_os = "macos")]
+    window: Option<Window>,
+}
+
+impl Locator {
     /// Where the source is now, or `None` if it is gone or minimized.
-    pub fn locate(self) -> Option<Area> {
-        let displays = all_displays();
-        let find = |id| displays.iter().find(|display| display.id == id);
-        match self {
+    pub fn locate(&mut self, source: Source) -> Option<Area> {
+        if self.displays.is_empty() {
+            self.displays = all_displays();
+        }
+        let find = |id| self.displays.iter().find(|display| display.id == id);
+        match source {
             Source::Display(id) => find(id).map(|display| display.area(display.pixels())),
             Source::Region(id, rect) => {
                 let display = find(id)?;
                 Some(display.area(rect.intersection(display.pixels())?))
             }
             Source::Window(id) => {
-                // The list leaves out windows that are hidden or on another virtual desktop.
-                let windows = Window::all().ok()?;
-                let window = windows.iter().find(|window| window.id().ok() == Some(id))?;
-                if window.is_minimized().unwrap_or(false) {
-                    return None;
-                }
-                locate_window(bounds(window)?, &displays)
+                let rect = self.window_bounds(id)?;
+                locate_window(rect, &self.displays).or_else(|| {
+                    // The window can reach a new display before Rune tells us about it.
+                    self.displays = all_displays();
+                    locate_window(rect, &self.displays)
+                })
             }
         }
     }
+
+    // On macOS each xcap 0.11 bounds getter looks up the ID in the on-screen list. It fails
+    // for closed, hidden or minimized windows and other Spaces. is_minimized would also list
+    // the displays via is_maximized, without telling us anything more.
+    #[cfg(target_os = "macos")]
+    fn window_bounds(&mut self, id: u32) -> Option<Rect> {
+        if self.window.as_ref().and_then(|window| window.id().ok()) != Some(id) {
+            self.window = find_window(id);
+        }
+        bounds(self.window.as_ref()?)
+    }
+
+    // On Windows a closed HWND can fail the bounds query, but a hidden or cloaked window
+    // (including another desktop's) can still have bounds. Only Window::all checks visibility
+    // and DWMWA_CLOAKED. Other backends can have snapshot properties, so refresh there too.
+    #[cfg(not(target_os = "macos"))]
+    fn window_bounds(&mut self, id: u32) -> Option<Rect> {
+        let window = find_window(id)?;
+        if window.is_minimized().ok()? {
+            return None;
+        }
+        bounds(&window)
+    }
+}
+
+fn find_window(id: u32) -> Option<Window> {
+    Window::all().ok()?.into_iter().find(|window| window.id().ok() == Some(id))
 }
 
 /// A source to pick from, with what it looks like.
@@ -175,7 +211,7 @@ pub fn display_at(origin: (i32, i32)) -> Option<u32> {
 
 /// What a part of a display looks like now.
 pub fn preview(source: Source) -> Option<RgbaImage> {
-    let area = source.locate()?;
+    let area = Locator::default().locate(source)?;
     let (monitor, _) = monitors().into_iter().find(|(_, display)| display.id == area.display)?;
     let image = monitor.capture_image().ok()?;
     let Rect { x, y, width, height } = area.rect;

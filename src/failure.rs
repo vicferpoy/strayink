@@ -1,6 +1,5 @@
 //! Says why the app is closing. Release builds have no console to print it on.
 
-use std::any::Any;
 use std::error::Error;
 use std::fmt;
 use std::io;
@@ -21,10 +20,22 @@ impl fmt::Display for PortTaken {
 
 impl Error for PortTaken {}
 
-/// What a panic was raised with, as an error.
-pub fn from_panic(panic: Box<dyn Any + Send>) -> Box<dyn Error> {
-    let text = panic.downcast_ref::<&str>().copied().or_else(|| panic.downcast_ref::<String>().map(String::as_str));
-    text.unwrap_or("unexpected failure").into()
+// AppKit only presents a message on the main thread. A panicking worker cannot rely on the
+// event loop still running, so give the dialog a main thread of its own.
+#[cfg(all(panic = "abort", target_os = "macos"))]
+pub const PANIC_MESSAGE: &str = "STRAYINK_PANIC_MESSAGE";
+
+#[cfg(panic = "abort")]
+pub fn panic(info: &std::panic::PanicHookInfo<'_>) {
+    let text = info.payload_as_str().unwrap_or("unexpected failure");
+    #[cfg(target_os = "macos")]
+    if !MessageDialog::is_supported()
+        && let Ok(exe) = std::env::current_exe()
+        && std::process::Command::new(exe).env(PANIC_MESSAGE, text).status().is_ok()
+    {
+        return;
+    }
+    report(&*Box::<dyn Error>::from(text));
 }
 
 /// Prints the error and, in release builds, shows it in a message of the system.

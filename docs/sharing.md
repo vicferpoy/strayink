@@ -7,6 +7,8 @@
 - Sharing something else drops the drawing. Resizing a shared window keeps it.
 - A shared window's picture goes out only once the window has been in its place for a moment (`SETTLE` in
   `src/screen.rs`), or it would show what is behind.
+- `source::Locator` caches display geometry. Keep Rune's display events wired to `Sharing::set_displays`
+  so the follower and recorder refresh it.
 
 ## Recording
 
@@ -41,4 +43,5 @@
 - When it quits, `/ink` closes with code 4001 and the page stops retrying. `run` in `src/main.rs` waits
   for that before the runtime goes. A killed process can't send it.
 - `run` returns what ends the app, also when the server ends by itself, and `src/failure.rs` shows it in a
-  message.
+  message. Release builds use `panic = "abort"`. The panic hook calls `failure::report` before a panic on
+  any thread ends the process.

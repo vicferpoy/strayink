@@ -2,9 +2,11 @@
 //! with the same names, so both can be compared line by line. Everything is in points of the screen.
 
 use std::f32::consts::{PI, TAU};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use rune::{Color, El, LineCap, LiveShape, Shape, TextStyle, canvas_live, el, text};
+use rune::shape::Op;
+use rune::{Color, El, LineCap, LiveRev, LiveShape, Shape, TextStyle, canvas, canvas_live, canvas_with_live, el, memo, text};
 
 use crate::ink::{Fill, Sample, Stroke, Tool};
 use crate::outline;
@@ -115,20 +117,19 @@ fn closed(points: Vec<Point>) -> Line {
     Line { points, closed: true }
 }
 
-fn to_points(samples: &[Sample], [width, height]: Point) -> Vec<Pressed> {
-    samples.iter().map(|&[x, y, pressure]| [x * width, y * height, pressure.clamp(0.0, 1.0)]).collect()
-}
-
-/// Samples at the same position keep only the latest pressure.
-fn distinct(points: Vec<Pressed>) -> Vec<Pressed> {
-    let mut kept: Vec<Pressed> = Vec::with_capacity(points.len());
-    for point in points {
-        if kept.last().is_some_and(|last| last[0] == point[0] && last[1] == point[1]) {
-            kept.pop();
+/// Like `toPoints` followed by `distinct` in web/ink.js, for just the new samples.
+/// Keep the latest pressure at each position and return whether a sample was replaced.
+fn extend(points: &mut Vec<Pressed>, samples: &[Sample], [width, height]: Point) -> bool {
+    let mut replaced = false;
+    for &[x, y, pressure] in samples {
+        let point = [x * width, y * height, pressure.clamp(0.0, 1.0)];
+        if points.last().is_some_and(|last| position(*last) == position(point)) {
+            points.pop();
+            replaced = true;
         }
-        kept.push(point);
+        points.push(point);
     }
-    kept
+    replaced
 }
 
 fn position([x, y, _]: Pressed) -> Point {
@@ -393,13 +394,12 @@ fn marker([u, v]: Point, number: u32, color: u32, width: f32) -> Vec<Layer> {
     ]
 }
 
-/// What a stroke paints, from bottom to top, on a screen of that size.
-fn layers(stroke: &Stroke, screen: Point) -> Vec<Layer> {
+/// What a stroke paints, from bottom to top, given its distinct points in screen coordinates.
+fn layers(stroke: &Stroke, points: &[Pressed]) -> Vec<Layer> {
     if !stroke.draws() {
         return Vec::new();
     }
     let Stroke { tool, color, width, opacity, fill, .. } = *stroke;
-    let points = distinct(to_points(&stroke.points, screen));
     let (first, last) = (position(points[0]), position(points[points.len() - 1]));
     let single = points.len() == 1;
     // A line of constant width, or a dot for a single point.
@@ -407,12 +407,12 @@ fn layers(stroke: &Stroke, screen: Point) -> Vec<Layer> {
         if single {
             Layer::areas(ink, alpha, vec![Area::Disc(first, size / 2.0)])
         } else {
-            Layer::lines(ink, alpha, vec![line(positions(&points))], size)
+            Layer::lines(ink, alpha, vec![line(positions(points))], size)
         }
     };
 
     match tool {
-        Tool::Pen => vec![Layer::areas(color, opacity, ribbon(&points, &pen_radii(&points, width)))],
+        Tool::Pen => vec![Layer::areas(color, opacity, ribbon(points, &pen_radii(points, width)))],
         Tool::Fineliner | Tool::Marker => vec![constant(color, opacity, width)],
         Tool::Highlighter => {
             if !single {
@@ -423,17 +423,17 @@ fn layers(stroke: &Stroke, screen: Point) -> Vec<Layer> {
             vec![Layer::areas(color, opacity, vec![Area::Polygon(square)])]
         }
         Tool::Brush => {
-            let fine = subdivide(&points);
+            let fine = subdivide(points);
             vec![Layer::areas(color, opacity, ribbon(&fine, &brush_radii(&fine, width)))]
         }
         Tool::Calligraphy => {
-            vec![Layer::areas(color, opacity, ribbon(&points, &calligraphy_radii(&points, width)))]
+            vec![Layer::areas(color, opacity, ribbon(points, &calligraphy_radii(points, width)))]
         }
         Tool::Dashed => {
             if single {
                 vec![constant(color, opacity, width)]
             } else {
-                vec![Layer::lines(color, opacity, dashes(&points, width), width)]
+                vec![Layer::lines(color, opacity, dashes(points, width), width)]
             }
         }
         Tool::Neon => {
@@ -480,9 +480,8 @@ fn layers(stroke: &Stroke, screen: Point) -> Vec<Layer> {
 
 /// The triangles of an open line with flat ends and bevelled corners. Rune can work them out too,
 /// but untangles the line first, which takes too long for a long one.
-fn flat_line(points: &[Point], width: f32) -> Vec<Point> {
-    let mut triangles = Vec::with_capacity(18 * points.len());
-    let mut previous: Option<Point> = None;
+fn flat_line(points: &[Point], width: f32, previous: &mut Option<Point>, triangles: &mut Vec<Point>) {
+    triangles.reserve(18 * points.len());
     for pair in points.windows(2) {
         let ([x, y], [u, v]) = (pair[0], pair[1]);
         let length = distance([x, y], [u, v]);
@@ -492,7 +491,7 @@ fn flat_line(points: &[Point], width: f32) -> Vec<Point> {
         }
         let half = width / 2.0 / length;
         let [mut nx, mut ny] = [(y - v) * half, (u - x) * half];
-        if let Some([mx, my]) = previous {
+        if let Some([mx, my]) = *previous {
             if (mx - nx).abs() + (my - ny).abs() > 0.05 {
                 triangles.extend([[x, y], [x + mx, y + my], [x + nx, y + ny]]);
                 triangles.extend([[x, y], [x - nx, y - ny], [x - mx, y - my]]);
@@ -508,14 +507,23 @@ fn flat_line(points: &[Point], width: f32) -> Vec<Point> {
             triangles.extend([[x, y], [x + ox, y + oy], [u + ox, v + oy]]);
             triangles.extend([[x, y], [u + ox, v + oy], [u, v]]);
         }
-        previous = Some([nx, ny]);
+        *previous = Some([nx, ny]);
     }
-    triangles
 }
 
 /// Adds everything a layer covers to `shape` in one opaque colour, or one translucent area.
-fn emit(mut shape: Shape, layer: &Layer, color: Color) -> Shape {
-    let mut triangles = Vec::new();
+fn emit(mut shape: Shape, layer: &Layer, color: Color, normal: &mut Option<Point>) -> Shape {
+    // All the discs precede one triangle list. Rune detects shared edges only within that list.
+    let mut tail = if matches!(shape.ops.last(), Some(Op::Tris(_))) {
+        shape.ops.pop()
+    } else {
+        None
+    };
+    let mut fresh = Vec::new();
+    let triangles = match &mut tail {
+        Some(Op::Tris(tris)) => &mut tris.points,
+        _ => &mut fresh,
+    };
     for area in &layer.areas {
         match area {
             &Area::Disc(center, radius) => {
@@ -536,17 +544,24 @@ fn emit(mut shape: Shape, layer: &Layer, color: Color) -> Shape {
     }
     for line in &layer.lines {
         if layer.flat {
-            triangles.extend(flat_line(&line.points, layer.width));
+            flat_line(&line.points, layer.width, normal, triangles);
         } else {
             shape = shape.stroke_with(line.points.clone(), line.closed, layer.width, LineCap::Round, color);
         }
     }
-    shape.triangles(triangles, [color])
+    if let Some(tail) = tail {
+        shape.ops.push(tail);
+        shape
+    } else if fresh.is_empty() {
+        shape
+    } else {
+        shape.triangles(fresh, [color])
+    }
 }
 
 /// A written text: its lines as typed, the first one starting at `at`, halfway up.
-#[derive(Clone, PartialEq)]
-pub struct Note {
+#[derive(Clone, Debug, PartialEq)]
+struct Note {
     text: String,
     at: Point,
     size: f32,
@@ -572,58 +587,187 @@ impl Note {
 }
 
 /// What a sheet holds: the shapes of some strokes, or a text.
-enum Content<S> {
-    Ink(S),
+#[derive(Debug, PartialEq)]
+enum Content {
+    Ink(Shape),
     Text(Note),
 }
 
 /// Strokes painted together and faded as one, in a box `[left, top, width, height]` of the screen.
-pub struct Sheet<S = Shape> {
-    content: Content<S>,
+#[derive(Debug, PartialEq)]
+struct Sheet {
+    content: Content,
     opacity: f32,
     area: [f32; 4],
 }
 
-/// The strokes as sheets. A translucent stroke needs one of its own, so that the alpha applies once
-/// where its pieces overlap. `fit` makes those as small as their stroke, because Rune keeps a
-/// texture of that size for each one.
-pub fn sheets<'a>(strokes: impl IntoIterator<Item = &'a Stroke>, screen: Point, fit: bool) -> Vec<Sheet> {
+/// One translucent layer per sheet, so that its alpha applies just once. Finished layers fit
+/// their ink because Rune keeps a texture of that size for each one.
+fn sheets(stroke: &Stroke, screen: Point, path: &mut Path, fit: bool) -> Vec<Sheet> {
     let whole = [0.0, 0.0, screen[0], screen[1]];
+    if let Some(written) = &stroke.text {
+        let at = position(path.points[0]);
+        let note = Note { text: written.clone(), at, size: stroke.width, color: stroke.color };
+        return vec![Sheet { content: Content::Text(note), opacity: 1.0, area: whole }];
+    }
     let mut sheets: Vec<Sheet> = Vec::new();
-    for stroke in strokes {
-        if let Some(written) = &stroke.text {
-            let [x, y, _] = to_points(&stroke.points, screen)[0];
-            let note = Note { text: written.clone(), at: [x, y], size: stroke.width, color: stroke.color };
-            sheets.push(Sheet { content: Content::Text(note), opacity: 1.0, area: whole });
-            continue;
-        }
-        for mut layer in layers(stroke, screen) {
-            // A single area doesn't overlap itself, so its colour can carry the alpha.
-            let single = layer.lines.is_empty() && layer.areas.len() == 1;
-            let (alpha, opacity) = if single { (layer.alpha, 1.0) } else { (1.0, layer.alpha) };
-            let color = Color::srgb(layer.color).alpha(alpha);
-            match sheets.last_mut() {
-                Some(Sheet { content: Content::Ink(shape), opacity: 1.0, .. }) if opacity == 1.0 => {
-                    *shape = emit(std::mem::take(shape), &layer, color);
-                }
-                _ => {
-                    let area = if fit && opacity < 1.0 { layer.fit() } else { whole };
-                    let content = Content::Ink(emit(Shape::new(), &layer, color));
-                    sheets.push(Sheet { content, opacity, area });
-                }
+    path.normal = None;
+    for mut layer in layers(stroke, &path.points) {
+        // A single area doesn't overlap itself, so its colour can carry the alpha.
+        let single = layer.lines.is_empty() && layer.areas.len() == 1;
+        let (alpha, opacity) = if single { (layer.alpha, 1.0) } else { (1.0, layer.alpha) };
+        let color = Color::srgb(layer.color).alpha(alpha);
+        match sheets.last_mut() {
+            Some(Sheet { content: Content::Ink(shape), opacity: 1.0, .. }) if opacity == 1.0 => {
+                *shape = emit(std::mem::take(shape), &layer, color, &mut path.normal);
+            }
+            _ => {
+                let area = if fit && opacity < 1.0 { layer.fit() } else { whole };
+                let content = Content::Ink(emit(Shape::new(), &layer, color, &mut path.normal));
+                sheets.push(Sheet { content, opacity, area });
             }
         }
     }
     sheets
 }
 
+/// Cached on the finished stroke itself because tablet ids can repeat.
+#[derive(Debug, PartialEq)]
+pub struct Rendered {
+    pub screen: Point,
+    revision: u64,
+    sheets: Vec<Sheet>,
+}
+
+impl Rendered {
+    pub fn new(stroke: &Stroke, screen: Point) -> Self {
+        let mut path = Path::default();
+        extend(&mut path.points, &stroke.points, screen);
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let revision = NEXT.fetch_add(1, Ordering::Relaxed);
+        Self { screen, revision, sheets: sheets(stroke, screen, &mut path, true) }
+    }
+
+    /// Keep adjacent opaque strokes on the same canvas. Its key follows its place in the
+    /// stack, and its revision follows the strokes, so unchanged canvases need no copies.
+    fn show(mut view: El, finished: &[Arc<Self>]) -> El {
+        let sheets: Vec<_> = finished.iter().flat_map(|stroke| {
+            stroke.sheets.iter().enumerate().map(|(index, sheet)| ((stroke.revision, index), sheet))
+        }).collect();
+        let opaque = |sheet: &Sheet| sheet.opacity == 1.0 && matches!(sheet.content, Content::Ink(_));
+        let groups = sheets.chunk_by(|(_, a), (_, b)| opaque(a) && opaque(b));
+        for (index, group) in groups.enumerate() {
+            let (_, sheet) = group[0];
+            let [left, top, width, height] = sheet.area;
+            let element = || el().absolute(left, top).size(width, height);
+            let revision: Vec<_> = group.iter().map(|(id, _)| *id).collect();
+            view = view.child(match &sheet.content {
+                Content::Text(note) => memo(format!("finished-text-{index}"), revision, || element().child(note.view())),
+                Content::Ink(_) => memo(format!("finished-{index}"), revision, || {
+                    let mut shape = Shape::new();
+                    for (_, part) in group {
+                        let Content::Ink(ink) = &part.content else { unreachable!() };
+                        shape.ops.extend_from_slice(&ink.ops);
+                    }
+                    element().child(canvas(shape).w_full().h_full()).layer_opacity(sheet.opacity)
+                }),
+            });
+        }
+        view
+    }
+}
+
+/// The distinct points of the current stroke and the last normal actually used by flat_line.
+#[derive(Default)]
+pub struct Path {
+    points: Vec<Pressed>,
+    normal: Option<Point>,
+}
+
+impl Path {
+    pub fn clear(&mut self) {
+        self.points.clear();
+        self.normal = None;
+    }
+
+    pub fn draw(&mut self, stroke: &Stroke, screen: Point, start: usize, overlay: &Layers) {
+        if start == 0 || !stroke.tool.is_brush() {
+            self.clear();
+        }
+        let count = self.points.len();
+        let samples = if count == 0 { &stroke.points[..] } else { &stroke.points[start..] };
+        let replaced = extend(&mut self.points, samples, screen);
+        let constant = matches!(stroke.tool, Tool::Highlighter | Tool::Marker | Tool::Fineliner | Tool::Neon);
+        if constant && count > 0 && self.points.len() == count {
+            return;
+        }
+        // A dot can carry its own alpha. Once it becomes a line the whole sheet has to fade.
+        let incremental = constant || (stroke.tool == Tool::Pen && !replaced);
+        if count < 2 || !incremental {
+            overlay.show_current(sheets(stroke, screen, self, false));
+        } else if !samples.is_empty() {
+            self.append(stroke, count, &lock(&overlay.drawing).current);
+        }
+    }
+
+    fn append(&mut self, stroke: &Stroke, count: usize, sheets: &[LiveInk]) {
+        let points = &self.points[count - 1..];
+        for ink in sheets {
+            let mut shape = lock(&ink.shape);
+            match stroke.tool {
+                Tool::Fineliner | Tool::Marker | Tool::Neon => {
+                    // Preserve Rune's original round stroke, including all three widths of neon.
+                    let [Op::Stroke { points: line, .. }] = shape.ops.as_mut_slice() else { unreachable!() };
+                    line.extend(points[1..].iter().copied().map(position));
+                }
+                Tool::Pen | Tool::Highlighter => {
+                    let mut layer = layers(stroke, points).pop().unwrap();
+                    if stroke.tool == Tool::Pen {
+                        // The joining point's disc was already there.
+                        layer.areas.remove(0);
+                    }
+                    *shape = emit(std::mem::take(&mut shape), &layer, Color::srgb(stroke.color), &mut self.normal);
+                }
+                _ => unreachable!(),
+            }
+            drop(shape);
+            ink.rev.bump();
+        }
+    }
+}
+
+/// LiveShape::update clears its buffer. Keep the growing shape here instead, and let Rune
+/// take its copy once per frame, even when several packets arrive between frames.
+#[derive(Clone)]
+struct LiveInk {
+    shape: Arc<Mutex<Shape>>,
+    rev: LiveRev,
+    opacity: f32,
+    area: [f32; 4],
+}
+
+impl LiveInk {
+    fn view(&self) -> El {
+        let shape = self.shape.clone();
+        canvas_with_live(&self.rev, move |_, _, mut buffer| {
+            buffer.ops.clone_from(&lock(&shape).ops);
+            buffer
+        })
+    }
+}
+
+#[derive(Default)]
+struct Drawing {
+    finished: Vec<Arc<Rendered>>,
+    current: Vec<LiveInk>,
+}
+
 /// What the overlay window paints. Changing it repaints the window from any thread.
 #[derive(Clone, Default)]
 pub struct Layers {
-    finished: Arc<Mutex<Vec<Sheet<LiveShape>>>>,
-    /// The stroke being drawn, kept apart so a new sample never rebuilds the finished ones.
-    current: Arc<Mutex<Vec<Sheet<LiveShape>>>>,
+    drawing: Arc<Mutex<Drawing>>,
     cursor: LiveShape,
+    at: Option<Point>,
     /// Which start of sharing the outline is shown for, if it is shown.
     pub outline: Option<u64>,
     /// Makes the window lay out its elements again, once there is one.
@@ -636,21 +780,64 @@ impl Layers {
         self.rebuild.set(Box::new(rebuild)).ok();
     }
 
-    pub fn show_finished(&self, sheets: Vec<Sheet>) {
-        self.show(&self.finished, sheets);
+    fn rebuild(&self) {
+        if let Some(rebuild) = self.rebuild.get() {
+            rebuild();
+        }
     }
 
-    pub fn show_current(&self, sheets: Vec<Sheet>) {
-        self.show(&self.current, sheets);
+    pub fn show_finished(&self, change: impl FnOnce(&mut Vec<Arc<Rendered>>)) {
+        change(&mut lock(&self.drawing).finished);
+        self.rebuild();
+    }
+
+    pub fn add(&self, stroke: Arc<Rendered>, end: bool) {
+        let mut drawing = lock(&self.drawing);
+        // Hand the stroke over in one frame, or a translucent stroke could be seen twice.
+        if end {
+            drawing.current.clear();
+        }
+        drawing.finished.push(stroke);
+        drop(drawing);
+        self.rebuild();
+    }
+
+    pub fn clear_current(&self) {
+        self.show_current(Vec::new());
+    }
+
+    fn show_current(&self, next: Vec<Sheet>) {
+        let mut drawing = lock(&self.drawing);
+        let sheets = &mut drawing.current;
+        let same = sheets.len() == next.len()
+            && sheets.iter().zip(&next).all(|(old, new)| old.opacity == new.opacity && old.area == new.area);
+        if same {
+            for (ink, new) in sheets.iter().zip(next) {
+                let Content::Ink(shape) = new.content else { unreachable!() };
+                *lock(&ink.shape) = shape;
+                ink.rev.bump();
+            }
+        } else {
+            *sheets = next.into_iter().map(|Sheet { content, opacity, area }| {
+                let Content::Ink(shape) = content else { unreachable!() };
+                LiveInk { shape: Arc::new(Mutex::new(shape)), rev: LiveRev::new(), opacity, area }
+            }).collect();
+            drop(drawing);
+            self.rebuild();
+        }
     }
 
     /// Shows where the pen hovers, or nothing.
-    pub fn point(&self, at: Option<Point>) {
-        self.cursor.set(at.map_or_else(Shape::new, |point| {
-            Shape::new()
-                .segment(point, point, CURSOR_SIZE, LineCap::Round, Color::srgb(0xffffff))
+    pub fn point(&mut self, at: Option<Point>) {
+        if self.at == at {
+            return;
+        }
+        self.at = at;
+        self.cursor.update(|shape| {
+            let Some(point) = at else { return shape };
+            shape.segment(point, point, CURSOR_SIZE, LineCap::Round, Color::srgb(0xffffff))
                 .segment(point, point, CURSOR_SIZE - 3.0, LineCap::Round, Color::srgb(0xe5484d))
-        }));
+        });
     }
 
     /// The content of the overlay window.
@@ -658,56 +845,21 @@ impl Layers {
         // The outline goes under the ink, so that the pen can draw over it, and stays while the ink
         // is hidden.
         let mut view = el().w_full().h_full().children(self.outline.map(outline::outline));
-        for (name, sheets) in [("finished", &self.finished), ("current", &self.current)] {
-            for (index, sheet) in lock(sheets).iter().enumerate() {
-                let [left, top, width, height] = sheet.area;
-                let element = el().absolute(left, top).size(width, height);
-                view = view.child(match &sheet.content {
-                    Content::Ink(shape) => {
-                        // Faded on the canvas itself, Rune would fade a lone list of triangles one by
-                        // one, and darken it where they overlap. The element around it fades the shape
-                        // as a whole.
-                        let shape = canvas_live(shape).w_full().h_full();
-                        element.key(format!("{name}-{index}")).child(shape).layer_opacity(sheet.opacity)
-                    }
-                    Content::Text(note) => element.key(format!("{name}-text-{index}")).child(note.view()),
-                });
-            }
+        let drawing = lock(&self.drawing);
+        let finished = drawing.finished.clone();
+        let current = drawing.current.clone();
+        drop(drawing);
+        view = Rendered::show(view, &finished);
+        for (index, ink) in current.iter().enumerate() {
+            let [left, top, width, height] = ink.area;
+            // Fade the parent. Fading the canvas would darken overlapping triangles.
+            view = view.child(el().absolute(left, top).size(width, height).key(format!("current-{index}"))
+                .child(ink.view().w_full().h_full()).layer_opacity(ink.opacity));
         }
         view.child(canvas_live(&self.cursor).key("cursor").absolute(0.0, 0.0).w_full().h_full())
     }
-
-    fn show(&self, sheets: &Mutex<Vec<Sheet<LiveShape>>>, next: Vec<Sheet>) {
-        let mut sheets = lock(sheets);
-        // Shapes change in place. Anything else needs the window to lay out its elements again.
-        let same_elements = sheets.len() == next.len()
-            && sheets.iter().zip(&next).all(|(old, new)| {
-                let same_content = match (&old.content, &new.content) {
-                    (Content::Ink(_), Content::Ink(_)) => true,
-                    (Content::Text(old), Content::Text(new)) => old == new,
-                    _ => false,
-                };
-                same_content && old.opacity == new.opacity && old.area == new.area
-            });
-        let mut old = std::mem::take(&mut *sheets).into_iter();
-        sheets.extend(next.into_iter().map(|Sheet { content, opacity, area }| {
-            let content = match (old.next().map(|sheet| sheet.content), content) {
-                (Some(Content::Ink(live)), Content::Ink(shape)) => {
-                    live.set(shape);
-                    Content::Ink(live)
-                }
-                (_, Content::Ink(shape)) => Content::Ink(LiveShape::new(shape)),
-                (_, Content::Text(note)) => Content::Text(note),
-            };
-            Sheet { content, opacity, area }
-        }));
-        drop(sheets);
-        if !same_elements && let Some(rebuild) = self.rebuild.get() {
-            rebuild();
-        }
-    }
 }
 
-fn lock(sheets: &Mutex<Vec<Sheet<LiveShape>>>) -> MutexGuard<'_, Vec<Sheet<LiveShape>>> {
-    sheets.lock().expect("no code panics while holding the sheets")
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().expect("no code panics while holding the drawing")
 }

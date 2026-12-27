@@ -136,6 +136,16 @@ fn picture_id(source: Source) -> String {
     format!("picture-{source:?}")
 }
 
+/// At most one thumbnail job shares the blocking pool with screen encoding.
+enum Listing {
+    Idle,
+    Running,
+    /// Once the current job finishes, list the latest tab once.
+    Again,
+    /// The window was hidden while the job was running.
+    Discard,
+}
+
 pub struct State {
     control: Control,
     handle: AppHandle<State>,
@@ -148,6 +158,7 @@ pub struct State {
     /// The displays and windows to pick from, `None` until they are listed.
     screens: Option<Vec<Card>>,
     windows: Option<Vec<Card>>,
+    listing: Listing,
     status: Status,
     /// What the shared source looked like when it was chosen.
     preview: Option<Pixels>,
@@ -189,15 +200,27 @@ pub struct State {
 
 impl State {
     /// Lists what can be shared in the current mode, off the UI thread.
-    fn list(&self) {
+    fn list(&mut self) {
         let mode = self.mode;
         if mode == Mode::Region {
             return;
         }
+        if !matches!(self.listing, Listing::Idle) {
+            self.listing = Listing::Again;
+            return;
+        }
+        self.listing = Listing::Running;
         let handle = self.handle.clone();
-        std::thread::spawn(move || {
+        self.control.runtime.spawn_blocking(move || {
             let choices = if mode == Mode::Screen { source::displays() } else { source::windows() };
             handle.update(move |state, _| {
+                let listing = std::mem::replace(&mut state.listing, Listing::Idle);
+                if state.page != Page::Choose || matches!(listing, Listing::Discard) {
+                    return;
+                }
+                if matches!(listing, Listing::Again) {
+                    return state.list();
+                }
                 let cards = Some(choices.into_iter().map(Card::from).collect());
                 match mode {
                     Mode::Screen => state.screens = cards,
@@ -274,13 +297,22 @@ impl State {
         self.tray.as_ref().is_some_and(|tray| tray.host_shown() == Some(true))
     }
 
+    fn hide(&mut self) {
+        if !matches!(self.listing, Listing::Idle) {
+            self.listing = Listing::Discard;
+        }
+        self.screens = None;
+        self.windows = None;
+        self.handle.hide();
+    }
+
     /// Takes the window off the screen. Without the icon next to the clock it couldn't be reached
     /// again, so the app quits instead.
     fn close(&mut self) {
         // It comes back with the line closed.
         self.retire_line();
         match self.has_tray() {
-            true => self.handle.hide(),
+            true => self.hide(),
             false => self.control.actions.run(Action::Quit),
         }
     }
@@ -294,7 +326,7 @@ impl State {
             return;
         }
         self.retired = true;
-        self.handle.hide();
+        self.hide();
         if self.status.area().is_some() {
             self.control.actions.run(Action::HideBar);
         }
@@ -308,7 +340,7 @@ impl State {
             // Not while someone is looking at the snapshots in it.
             if !self.shelf.open() {
                 self.retire_line();
-                self.handle.hide();
+                self.hide();
             }
         }
     }
@@ -415,8 +447,8 @@ impl State {
         self.copied = Some(key);
         self.copies += 1;
         let (handle, copies) = (self.handle.clone(), self.copies);
-        std::thread::spawn(move || {
-            std::thread::sleep(COPIED_FOR);
+        self.control.runtime.spawn(async move {
+            tokio::time::sleep(COPIED_FOR).await;
             handle.update(move |state, _| {
                 if state.copies == copies {
                     state.copied = None;
@@ -433,7 +465,7 @@ impl State {
         };
         // Out of the way, so that what is under this window can be selected.
         tx.minimize();
-        self.pickers.open(&self.control.sharing.displays(), current);
+        self.pickers.open(&self.control.sharing.displays(), current, &self.control.runtime);
     }
 
     /// Takes in what changed elsewhere. Returns whether there is anything new to show.
@@ -489,12 +521,15 @@ impl State {
             self.stopped(tx);
         }
         if lost {
+            let was_visible = self.handle.is_visible();
             self.choose(self.mode, tx);
             // Also when the list was open already: the card that had the focus may be gone.
             tx.focus(self.mode.name(), tx.by_keys());
             // Say why, without taking the keyboard from whoever is working.
             self.handle.show();
-            self.list();
+            if !was_visible {
+                self.list();
+            }
         } else if self.page == Page::Session && self.panel() != panel && tx.focus_within("actions") {
             // The button that had the focus leaves with its side.
             tx.focus("change", tx.by_keys());
@@ -520,7 +555,7 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
     let follow = move |_: &rune::DisplayEvent, displays: &[rune::Display]| {
         sharing.set_displays(displays.to_vec());
     };
-    let shelf = Shelf::new(handle.clone(), control.snapshots.clone());
+    let shelf = Shelf::new(handle.clone(), control.snapshots.clone(), &control.runtime);
     let app = app
         .on_close_request(|state, _| {
             state.close();
@@ -539,6 +574,7 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         direction: 0.0,
         screens: None,
         windows: None,
+        listing: Listing::Idle,
         status: Status::Idle,
         preview: None,
         lost: None,

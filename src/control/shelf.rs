@@ -46,9 +46,10 @@ pub struct Shelf {
 }
 
 impl Shelf {
-    pub fn new(handle: AppHandle<State>, snapshots: Snapshots) -> Self {
+    pub fn new(handle: AppHandle<State>, snapshots: Snapshots, runtime: &tokio::runtime::Handle) -> Self {
         let (post, close, tell) = (handle.clone(), handle.clone(), handle);
         let host = Host {
+            runtime: runtime.clone(),
             post: Arc::new(move |change: Change| {
                 post.update(move |state, tx| {
                     change(&mut state.shelf.line);
@@ -60,7 +61,7 @@ impl Shelf {
         };
         Self {
             line: Clothesline::new(snapshots, host, WINDOW),
-            viewer: Viewer::new(move |event| tell.update(move |state, tx| state.heard(event, tx))),
+            viewer: Viewer::new(runtime.clone(), move |event| tell.update(move |state, tx| state.heard(event, tx))),
             depth: Depth::default(),
             moves: Moves::default(),
             clock: None,
@@ -315,7 +316,8 @@ impl State {
             let elapsed = shelf.clock.map_or(1.0 / 120.0, |then| now - then);
             shelf.clock = Some(now);
             let line = &mut shelf.line;
-            if !shelf.depth.advance(elapsed, || line.step()) {
+            let rope_moving = shelf.depth.open() && line.is_moving();
+            if !shelf.depth.advance(elapsed, rope_moving, || line.step()) {
                 line.settle();
                 shelf.clock = None;
             }
@@ -386,7 +388,7 @@ impl State {
             Event::Dragged => self.drop_photo(),
             Event::Left => {}
             event => {
-                deleted = shelf.line.heard(&event);
+                deleted = shelf.line.heard(&event, tx);
                 if matches!(event, Event::Delete) && shelf.line.viewing().is_none() {
                     shelf.viewer.dismiss(tx);
                     shelf.focus_after = Some(("undo", tx.by_keys()));

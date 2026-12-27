@@ -1,5 +1,7 @@
 //! Connecting a tablet, with the QR code or over USB.
 
+use std::cell::RefCell;
+
 use qrcode::QrCode;
 use rune::{Align, Color, El, Shape, Tx, canvas, col, el, row};
 
@@ -29,7 +31,7 @@ pub fn code(state: &State, [x, width]: [f32; 2], height: f32) -> El {
     let moves = &state.shelf.moves;
     let (at, offset) = moves.place(move |depth| [x + (width - side(depth)) / 2.0, top(depth)]);
     let (size, scale) = moves.size(side);
-    let code = canvas(qr_shape(&state.control.url).view_box(QR_SIZE, QR_SIZE))
+    let code = qr(&state.control.url)
         .key("qr")
         .size(size, size)
         .label("QR code to connect");
@@ -114,6 +116,21 @@ fn value(state: &State, device: &str, key: &'static str, name: &str, content: &s
                         .on_press(move |state: &mut State, tx: &mut Tx| state.copy(key, text.clone(), tx)),
                 ),
         )
+}
+
+/// Cloning the canvas shares Rune's shape, including all the module rectangles.
+fn qr(content: &str) -> El {
+    thread_local! {
+        static CODE: RefCell<Option<(String, El)>> = const { RefCell::new(None) };
+    }
+    CODE.with_borrow_mut(|cached| {
+        if let Some((url, code)) = cached && url == content {
+            return code.clone();
+        }
+        let code = canvas(qr_shape(content).view_box(QR_SIZE, QR_SIZE));
+        *cached = Some((content.to_owned(), code.clone()));
+        code
+    })
 }
 
 fn qr_shape(content: &str) -> Shape {
