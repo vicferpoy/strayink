@@ -12,6 +12,7 @@ const APP_CLOSED = 4001;
 /** First byte of a binary message on /ink, as in src/server.rs. */
 const COPY = 0;
 const SNAPSHOT = 1;
+const FROZEN = 2;
 const MAX_ZOOM = 8;
 /** Pinches that end closer than this to the whole screen show the whole screen. */
 const SNAP_ZOOM = 1.05;
@@ -77,6 +78,9 @@ const composed = new OffscreenCanvas(1, 1).getContext("2d", { alpha: false });
 const live = new OffscreenCanvas(1, 1).getContext("2d");
 
 let screen = [16, 9];
+/** The live size to return to when this device resumes, or null while watching live. */
+let frozen = null;
+let hasPicture = false;
 /** The finished strokes, from bottom to top. */
 let strokes = [];
 /** The steps of the history that undo and redo perform, the next one last. */
@@ -566,11 +570,15 @@ function toPng(canvas) {
   });
 }
 
-/** Sends the computer the drawing as a picture of the screen's size, to put on top of the screen. */
+/** Only a frozen view needs to send the picture too. The computer no longer has it. */
 async function sendDrawing(action) {
   const connection = socket;
   const { width, height } = background.canvas;
   const drawing = new OffscreenCanvas(width, height).getContext("2d");
+  if (frozen) {
+    drawing.drawImage(background.canvas, 0, 0);
+    action |= FROZEN;
+  }
   const whole = { left: 0, top: 0, width, height, screen };
   for (const stroke of current ? [...shown(), current] : shown()) paint(drawing, stroke, whole);
   const png = await toPng(drawing.canvas);
@@ -1168,7 +1176,7 @@ const actions = {
   redo: () => issue({ type: "redo" }),
   clear: () => issue({ type: "clear" }),
   setVisible: (visible) => issue({ type: "visibility", visible }),
-  copy: () => sendDrawing(COPY),
+  copy: () => sendDrawing(COPY).catch(() => toolbar.notify("Couldn't copy. Try again.")),
   snapshot: takeSnapshot,
   // Moving the view under the pen would break its stroke.
   resetZoom: () => {
@@ -1192,10 +1200,12 @@ function refresh() {
     canRedo: redo.length > 0,
     empty: !strokes.length && !current,
     visible: shownOnComputer,
+    frozen: Boolean(frozen),
+    hasPicture,
     zoom: view.scale,
     // Nor is there anything to act on while nothing is shared.
     connected: document.body.dataset.state === "ready",
-    stalled,
+    stalled: stalled && !frozen,
     latency,
     snapshots,
     penDevice,
@@ -1221,7 +1231,7 @@ let startOver = null;
 
 function connect() {
   const session = new AbortController();
-  const sockets = [];
+  const sockets = new Set();
   let retry = 0;
   startOver = () => {
     clearTimeout(retry);
@@ -1234,33 +1244,57 @@ function connect() {
     const opened = new WebSocket(`ws://${location.host}/${path}`);
     const { signal } = session;
     opened.binaryType = "arraybuffer";
-    sockets.push(opened);
+    sockets.add(opened);
     opened.addEventListener("open", () => {
       opened.send(JSON.stringify({ type: "hello", token: location.hash.slice(1) }));
     }, { signal });
     opened.addEventListener("message", ({ data }) => onMessage(opened, data), { signal });
     opened.addEventListener("close", ({ code }) => {
+      sockets.delete(opened);
       if (path === "ink" || opened === pictures) end(code);
     }, { signal });
     return opened;
   }
 
-  /** The socket that brings the pictures, open only while something is shared. */
+  /** Open only while this device is watching live. */
   let pictures = null;
+
+  function stopPictures() {
+    pictures?.close();
+    pictures = null;
+  }
+
+  // Keep the clean background and the ink connection. Reopening starts with a whole picture,
+  // however many changes this device missed.
+  actions.freeze = () => {
+    if (!hasPicture) return;
+    if (frozen) {
+      const size = frozen;
+      frozen = null;
+      hasPicture = false;
+      if (size !== screen) apply({ type: "screen", screen: size });
+      pictures = open("screen", showChange);
+    } else {
+      frozen = screen;
+      stopPictures();
+    }
+    refresh();
+  };
 
   /** Takes what the computer shares now: something of `command.screen` points, or nothing if `null`. */
   function share(command) {
+    if (!command.screen || command.type === "share" || !pictures) {
+      stopPictures();
+      frozen = null;
+      hasPicture = false;
+      background.reset();
+    }
     apply(command);
     if (command.screen) {
       setState("ready");
       pictures ??= open("screen", showChange);
       return;
     }
-    // A new socket starts with a whole picture, so nothing of this one has to be kept.
-    const dropped = pictures;
-    pictures = null;
-    dropped?.close();
-    background.reset();
     setState("idle", "Nothing is being shared", "Choose what to share on your computer.");
   }
 
@@ -1268,6 +1302,8 @@ function connect() {
     session.abort();
     for (const opened of sockets) opened.close();
     socket = null;
+    frozen = null;
+    hasPicture = false;
     resetHover();
     latency = null;
     stalled = false;
@@ -1352,6 +1388,11 @@ function connect() {
         break;
       case "share":
       case "screen":
+        // A resize changes neither the frozen picture nor the gesture on it.
+        if (frozen && message.type === "screen" && message.screen) {
+          frozen = message.screen;
+          break;
+        }
         // What was under the pen and the fingers is not there any more, so their gestures end. A new
         // size keeps what the pen did; something else drops it.
         if (message.type === "screen") {
@@ -1376,8 +1417,11 @@ function connect() {
 async function showChange(opened, data) {
   const [width, height, left, top] = new Uint16Array(data, 0, 4);
   const change = await createImageBitmap(new Blob([new Uint8Array(data, 8)], { type: "image/jpeg" }));
-  // Sharing stopped while it was being decoded.
-  if (opened.readyState !== WebSocket.OPEN) return;
+  // Sharing stopped or the tablet froze the previous picture during the decode.
+  if (opened.readyState !== WebSocket.OPEN) {
+    change.close();
+    return;
+  }
   const { canvas: surface } = background;
   const resized = surface.width !== width || surface.height !== height;
   if (resized) Object.assign(surface, { width, height });
@@ -1390,6 +1434,10 @@ async function showChange(opened, data) {
   ];
   change.close();
   present(box);
+  if (!hasPicture) {
+    hasPicture = true;
+    refresh();
+  }
   opened.send("shown");
 }
 

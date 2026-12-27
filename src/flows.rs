@@ -318,9 +318,25 @@ fn snapshots() {
     assert_eq!(reply, json!({ "type": "snapshot", "saved": false, "count": 1 }));
     assert_eq!(computer.snapshots.kept().len(), 1);
 
+    // A frozen window already has its drawing and can outlast a resize of the live one.
+    let frozen = RgbaImage::from_pixel(60, 100, Rgba([255, 255, 0, 255]));
+    send(&mut tablet, 3, &frozen);
+    assert_eq!(tablet.next_change(), json!({ "type": "snapshot", "saved": true, "count": 2 }));
+    let kept = computer.snapshots.kept();
+    assert_eq!(xcap::image::load_from_memory(&kept[1].png).unwrap().into_rgba8(), frozen);
+    send(&mut tablet, 2, &frozen);
+    let (image, done) = computer.clipboard.recv_timeout(REPLY_TIMEOUT).unwrap();
+    assert_eq!(xcap::image::load_from_memory(image.png()).unwrap().into_rgba8(), frozen);
+    done.send(true).unwrap();
+    assert_eq!(tablet.next_change(), json!({ "type": "copied", "ok": true }));
+
     // Quitting still closes the connection if the window never answers.
     send(&mut tablet, 0, &drawing);
     let _pending = computer.clipboard.recv_timeout(REPLY_TIMEOUT).unwrap();
+    computer.canvas.unshare();
+    assert_eq!(tablet.next_change(), json!({ "type": "screen", "screen": null }));
+    send(&mut tablet, 3, &frozen);
+    assert_eq!(tablet.next_change(), json!({ "type": "snapshot", "saved": false, "count": 2 }));
     computer.canvas.quit();
     match tablet.0.read().unwrap() {
         Message::Close(Some(frame)) => assert_eq!(u16::from(frame.code), 4001),

@@ -427,6 +427,17 @@ impl Screen {
     }
 }
 
+/// A frozen picture already has its ink. The live window may have changed size, so bound the
+/// decode independently of it, up to an 8K frame in either orientation.
+pub fn frozen(png: &[u8]) -> Result<RgbaImage> {
+    let reader = || ImageReader::with_format(Cursor::new(png), ImageFormat::Png);
+    let (width, height) = reader().into_dimensions()?;
+    if width.max(height) > u32::from(u16::MAX) || u64::from(width) * u64::from(height) > 8192 * 4320 {
+        return Err("the frozen picture is too large".into());
+    }
+    Ok(reader().decode()?.into_rgba8())
+}
+
 /// Copy and Snapshot use the same fast PNG encoder, off the UI and server threads.
 pub fn png(image: &RgbaImage) -> Result<Arc<[u8]>> {
     let mut png = Cursor::new(Vec::new());
