@@ -22,9 +22,23 @@ https://github.com/user-attachments/assets/f4191645-ebe1-4d22-9068-736478e36ab7
 
 ## Install
 
-Strayink is an early prototype for Windows and macOS, with no prebuilt releases yet. Install
-[Git](https://git-scm.com) and [Rust](https://rustup.rs), along with the platform prerequisites
-below.
+**[Windows installer](https://github.com/vicferpoy/strayink/releases/download/v0.1.0/Strayink-v0.1.0-windows-x64.msi)**
+· [Portable EXE](https://github.com/vicferpoy/strayink/releases/download/v0.1.0/Strayink-v0.1.0-windows-x64.exe)
+· **[Mac disk image](https://github.com/vicferpoy/strayink/releases/download/v0.1.0/Strayink-v0.1.0-macos-arm64.dmg)**
+· [Changelog](CHANGELOG.md)
+
+- **Windows x64** — Run the installer and open Strayink from Start, or run the portable EXE
+  from a folder you'll keep. Allow connections on your private network if Windows asks.
+- **Mac with Apple silicon** — Open the disk image, drag Strayink to Applications and allow
+  [Screen Recording](https://support.apple.com/guide/mac-help/control-access-to-screen-recording-on-mac-mchld6aa7d23/mac)
+  when prompted.
+
+The Windows builds are unsigned and the Mac app isn't notarized. Your system may warn you or
+block the first launch. See the [release notes and checksums](https://github.com/vicferpoy/strayink/releases/tag/v0.1.0).
+
+### Build from source
+
+Install [Git](https://git-scm.com) and [Rust](https://rustup.rs), along with the platform prerequisites below.
 
 - **Windows** — [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
   with the C++ desktop workload.

@@ -1,0 +1,80 @@
+name: Release packages
+
+on:
+  push:
+    branches: ['release/v*']
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  notices:
+    # A release prepared from a draft already has its verified downloads.
+    if: github.event_name != 'release' || !contains(github.event.release.assets.*.name, 'SHA256SUMS.txt')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Collect notices for both platforms
+        run: |
+          archive=cargo-about-0.9.3-x86_64-unknown-linux-musl
+          curl -fsSL "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$archive.tar.gz" -o about.tar.gz
+          echo "3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4  about.tar.gz" | sha256sum --check
+          tar -xzf about.tar.gz "$archive/cargo-about"
+          PATH="$PWD/$archive:$PATH" scripts/release/notices.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notices
+          path: target/NOTICES.txt
+          if-no-files-found: error
+
+  packages:
+    needs: notices
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notices
+          path: target
+      - name: Build Windows x64 with the static C runtime
+        if: runner.os == 'Windows'
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked
+      - name: Package, install, launch and uninstall
+        if: runner.os == 'Windows'
+        run: ./scripts/release/windows.ps1 -SmokeTest
+      - name: Build for Apple silicon and install the matching Rune CLI
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+        run: |
+          test "$(uname -m)" = arm64
+          cargo build --release --locked
+          rev=$(sed -nE 's/^rune = .*rev = "([0-9a-f]+)".*/\1/p' Cargo.toml)
+          cargo install --locked --git https://github.com/anomalyco/rune --rev "$rev" rune-cli
+      - name: Build and verify the disk image
+        if: runner.os == 'macOS'
+        run: scripts/release/mac.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Strayink-${{ runner.os }}
+          path: target/packages/
+          if-no-files-found: error
