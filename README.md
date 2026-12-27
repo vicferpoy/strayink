@@ -22,9 +22,9 @@ https://github.com/user-attachments/assets/f4191645-ebe1-4d22-9068-736478e36ab7
 
 ## Install
 
-**[Windows installer](https://github.com/vicferpoy/strayink/releases/download/v0.1.0/Strayink-v0.1.0-windows-x64.msi)**
-· [Portable EXE](https://github.com/vicferpoy/strayink/releases/download/v0.1.0/Strayink-v0.1.0-windows-x64.exe)
-· **[Mac disk image](https://github.com/vicferpoy/strayink/releases/download/v0.1.0/Strayink-v0.1.0-macos-arm64.dmg)**
+**[Windows installer](https://github.com/vicferpoy/strayink/releases/download/v0.2.0/Strayink-v0.2.0-windows-x64.msi)**
+· [Portable EXE](https://github.com/vicferpoy/strayink/releases/download/v0.2.0/Strayink-v0.2.0-windows-x64.exe)
+· **[Mac disk image](https://github.com/vicferpoy/strayink/releases/download/v0.2.0/Strayink-v0.2.0-macos-arm64.dmg)**
 · [Changelog](CHANGELOG.md)
 
 - **Windows x64** — Run the installer and open Strayink from Start, or run the portable EXE
@@ -34,7 +34,7 @@ https://github.com/user-attachments/assets/f4191645-ebe1-4d22-9068-736478e36ab7
   when prompted.
 
 The Windows builds are unsigned and the Mac app isn't notarized. Your system may warn you or
-block the first launch. See the [release notes and checksums](https://github.com/vicferpoy/strayink/releases/tag/v0.1.0).
+block the first launch. See the [release notes and checksums](https://github.com/vicferpoy/strayink/releases/tag/v0.2.0).
 
 ### Build from source
 
@@ -166,8 +166,8 @@ This works on Windows 11 with per-session capture filtering. Strayink hides the 
 its own stream so each stroke appears once on your tablet. The controls and QR code stay hidden
 from supported capture apps.
 
-With the [0.1.0 downloads](#install), or if Windows can't filter a single recording, the ink
-stays hidden from other recorders too. Use **Copy** or **Snapshot** to share an annotated image.
+If Windows can't filter a single recording, the ink stays hidden from other recorders too.
+Use **Copy** or **Snapshot** to share an annotated image.
 
 ## Contributing
 

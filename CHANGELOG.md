@@ -2,10 +2,13 @@
 
 ## Unreleased
 
+## 0.2.0
+
 ### Added
 
-- On supported Windows systems, share the full display in a call or recording to show live
-  annotations. Each stroke still appears just once on the phone or tablet.
+- On supported Windows 11 systems, share your entire display in a call or recording to show
+  live annotations. Each stroke still appears just once on your phone or tablet. If Windows
+  can't filter a single recording, use **Copy** or **Snapshot** to share the drawing.
 
 ## 0.1.0
 
