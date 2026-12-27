@@ -56,6 +56,8 @@ icons! {
     TRASH => "trash",
     ALERT => "alert",
     // The view and the windows.
+    FREEZE => "freeze",
+    RESUME => "resume",
     FULL => "full",
     EXIT => "exit",
     FLIP => "flip",

@@ -11,6 +11,9 @@ in `src/server.rs`. For strokes and messages, see [drawing.md](drawing.md).
   is created with, and `web/app.js` reads and updates it through what `createToolbar` returns.
 - **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
   canvas. Trace through it, and send positions relative to the screen.
+- **Freeze frame is local.** Close only `/screen` and keep the clean background and its size. Ink stays
+  shared. Defer window resizes until resuming, when a new socket gets a whole picture. A change of
+  source, a stop or a lost connection ends the freeze.
 
 ## Nothing may stay over the canvas
 

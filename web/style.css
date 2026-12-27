@@ -19,7 +19,7 @@
   --paper: #f6f5f1;
   --ground: #17181a;
   --muted: #bcbec2;
-  /* The ink is hidden on the computer. */
+  /* Ink is hidden on the computer or the picture is frozen here. */
   --warm: #ffcc87;
   --ink: #e5484d;
   --settle: cubic-bezier(0.2, 0, 0, 1);
@@ -165,9 +165,9 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
   #dock .caret { transition: transform 180ms var(--settle); }
 }
 
-/* Hiding changes what the person at the computer sees, so it stands out until turned off. */
-#dock #visibility.off { background: var(--warm); color: #322417; }
-#dock #visibility.off:focus-visible { outline-color: var(--ground); }
+/* Make it clear when this device and the computer show different things. */
+#dock #visibility.off, #dock #freeze.frozen { background: var(--warm); color: #322417; }
+#dock #visibility.off:focus-visible, #dock #freeze.frozen:focus-visible { outline-color: var(--ground); }
 
 #copy svg { width: 21px; height: 21px; }
 #dock #snapshot { inline-size: 70px; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -193,13 +193,14 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
   padding: 4px;
 }
 .collapsed :is(.row, .cluster) { display: contents; }
-.collapsed .sep, .collapsed button:not(#expand, #undo, #visibility, #zoom) { display: none !important; }
+.collapsed .sep, .collapsed button:not(#expand, #undo, #visibility, #freeze, #zoom) { display: none !important; }
 .collapsed #expand { display: flex !important; }
 #dock.collapsed #expand { inline-size: auto; gap: 12px; padding-inline: 14px; }
 #expand .dot { width: 20px; height: 20px; outline: 2px solid var(--paper); outline-offset: 2px; }
 /* One order for either hand, so the dividers of undo stay between its neighbors. */
 .collapsed #undo { order: 1; position: relative; margin-inline: 14px; }
 .collapsed #visibility { order: 2; }
+.collapsed #freeze { order: 3; }
 .collapsed #undo::before, .collapsed #undo::after {
   content: "";
   position: absolute;
@@ -253,7 +254,7 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
 }
 
 @media (width < 460px) {
-  #dock.collapsed #zoom { order: 3; position: static; }
+  #dock.collapsed #zoom { order: 4; position: static; }
 }
 
 /* ---- Panels --------------------------------------------------------------- */
@@ -655,7 +656,7 @@ input[type="range"]::-webkit-slider-thumb {
   #dock .selector { inline-size: 50px; }
   #dock #current-color { inline-size: 44px; }
   #dock #snapshot { inline-size: 56px; }
-  #dock .quick:nth-of-type(4) { display: flex; }
+  #dock .quick:nth-of-type(4) { display: none; }
   .row { justify-content: space-between; }
   .cluster { gap: 0; }
   .sep { margin-inline: 2px; }
@@ -693,10 +694,10 @@ input[type="range"]::-webkit-slider-thumb {
   #recents .swatch:nth-child(n + 4) { display: none; }
 }
 
-/* A narrow phone keeps two quick colors beside the current one, to fit the tools: upright, and on its
+/* A narrow phone keeps one quick color beside the current one, to fit the tools: upright, and on its
    side where one row only just starts to be used. */
 @media (width < 400px), (700px <= width < 760px) and (orientation: landscape) and (height <= 500px) {
-  #dock .quick:nth-of-type(4) { display: none; }
+  #dock .quick:nth-of-type(3) { display: none; }
 }
 
 /* Where there is no room for both Clear ink and Full screen, the second one is in "More". While
@@ -710,6 +711,7 @@ input[type="range"]::-webkit-slider-thumb {
    on a line of its own or shared whole, and only the rule past undo and redo stays, under them.
    `toolbar.js` has the same query. */
 @media (width < 360px) {
+  #dock.collapsed #expand { gap: 6px; padding-inline: 8px; }
   .row { justify-content: space-around; }
   .row .sep { display: none; }
   .row .sep.history { display: block; flex-basis: 100%; height: 1px; margin: 4px 0; }
@@ -788,7 +790,7 @@ body[data-state="idle"] #canvas { visibility: hidden; }
 
 @media (forced-colors: active) {
   #dock :is(.selector, #text, #eraser)[aria-pressed="true"],
-  #dock #visibility.off,
+  #dock #visibility.off, #dock #freeze.frozen,
   #note-place,
   .choices button[aria-pressed="true"] {
     background: Highlight;

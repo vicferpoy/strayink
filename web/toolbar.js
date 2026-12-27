@@ -197,7 +197,7 @@ function load() {
 
 /**
  * Builds the toolbar. `actions` are what it asks of the page: `undo`, `redo`, `clear`,
- * `setVisible(visible)`, `setFingerDraws(draws)`, `copy`, `snapshot`, `resetZoom` and
+ * `setVisible(visible)`, `freeze`, `setFingerDraws(draws)`, `copy`, `snapshot`, `resetZoom` and
  * `sample(callback)`, which calls back with the color of the next point of the screen the pen
  * touches, or is cancelled with `null`.
  */
@@ -226,7 +226,7 @@ export function createToolbar(actions) {
   let cell = 0;
   /** The drag going on in the color panel, and what to go back to if it is cancelled. */
   let held = null;
-  let state = { canUndo: false, canRedo: false, empty: true, visible: true, zoom: 1, connected: false, stalled: false, latency: null, snapshots: 0, penDevice: false, fingerChosen: false };
+  let state = { canUndo: false, canRedo: false, empty: true, visible: true, frozen: false, hasPicture: false, zoom: 1, connected: false, stalled: false, latency: null, snapshots: 0, penDevice: false, fingerChosen: false };
 
   const dock = byId("dock");
   const panels = [...document.querySelectorAll(".panel")];
@@ -477,6 +477,16 @@ export function createToolbar(actions) {
       setIcon(visibility.firstElementChild, visible ? "visibility" : "hide");
     }
 
+    if (state.hasPicture !== previous.hasPicture) {
+      for (const id of ["freeze", "copy", "copy-row", "snapshot"]) byId(id).disabled = !state.hasPicture;
+    }
+    if (state.frozen !== previous.frozen) {
+      const freeze = byId("freeze");
+      freeze.classList.toggle("frozen", state.frozen);
+      label(freeze, state.frozen ? "Resume live view" : "Freeze frame");
+      setIcon(freeze.firstElementChild, state.frozen ? "resume" : "freeze");
+    }
+
     if (zoom !== previous.zoom) {
       const zoomed = zoom > 1;
       if (previous.zoom === undefined || zoomed !== (previous.zoom > 1)) {
@@ -636,6 +646,7 @@ export function createToolbar(actions) {
   });
   byId("visibility").addEventListener("click", () => actions.setVisible(!state.visible));
   byId("finger-draw").addEventListener("click", () => actions.setFingerDraws(!state.fingerChosen));
+  byId("freeze").addEventListener("click", () => actions.freeze());
   byId("copy").addEventListener("click", () => actions.copy());
   byId("snapshot").addEventListener("click", () => actions.snapshot());
   byId("zoom").addEventListener("click", () => actions.resetZoom());
@@ -674,8 +685,14 @@ export function createToolbar(actions) {
       ? [[tools, toolsRule, colors], [history, historyRule, capture, viewRule, view]]
       : [[tools, toolsRule, colors, historyRule, history], [capture, viewRule, view]];
     // Clear sits past a divider there: a tap that misses Redo would clear, and take what Redo had.
-    if (phone.matches) capture.prepend(byId("clear"));
-    else history.append(byId("clear"));
+    if (phone.matches) {
+      capture.prepend(byId("clear"));
+      // The actions fill their row. Give Freeze the place of one quick color.
+      colors.append(byId("freeze"));
+    } else {
+      history.append(byId("clear"));
+      byId("visibility").after(byId("freeze"));
+    }
     rows[0].append(...order(drawing));
     // The narrowest phone has undo, redo and "More" on one line, and the rest under a rule.
     rows[1].append(...(tight.matches ? [...order([history, view]), historyRule, capture, viewRule] : order(acting)));

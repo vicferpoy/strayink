@@ -41,6 +41,8 @@ const APP_CLOSED: u16 = 4001;
 /// paints at the size of the picture of the screen.
 const COPY: u8 = 0;
 const SNAPSHOT: u8 = 1;
+/// The tablet has already put the drawing on its frozen picture.
+const FROZEN: u8 = 2;
 
 /// The drawing every tablet and the control window share. The computer owns it.
 #[derive(Clone)]
@@ -465,17 +467,26 @@ async fn copy_result(copying: &mut VecDeque<PendingCopy>) -> bool {
 async fn receive_drawing(
     socket: &mut WebSocket, session: &Session, data: Bytes, copying: &mut VecDeque<PendingCopy>,
 ) -> bool {
-    let Some(&action @ (COPY | SNAPSHOT)) = data.first() else {
+    let Some(action @ (COPY | SNAPSHOT)) = data.first().map(|byte| byte & !FROZEN) else {
         eprintln!("ignored a binary message with an unknown action");
         return true;
     };
     if action == COPY && copying.len() >= COPY_LIMIT {
         return send(socket, &Reply::Copied { ok: false }).await;
     }
+    let frozen = data[0] & FROZEN != 0;
+    let sharing = session.canvas.lock().screen().is_some();
     let (screen, snapshots) = (session.screen.clone(), session.snapshots.clone());
     let keep = move || -> Result<Option<ClipboardImage>, Box<dyn std::error::Error>> {
+        if !sharing {
+            return Err("nothing is being shared".into());
+        }
         let kind = screen.kind();
-        let image = screen.annotated(&data[1..])?;
+        let image = if frozen {
+            screen::frozen(&data[1..])?
+        } else {
+            screen.annotated(&data[1..])?
+        };
         if action == SNAPSHOT {
             snapshots.add(image, kind)?;
             return Ok(None);

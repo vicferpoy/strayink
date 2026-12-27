@@ -156,7 +156,8 @@ Use points, seconds, radians and positive y down. Clamp elapsed to 50 ms after s
 
 - Keep the toolbar in its own strip above the canvas. Safe insets outside. Single row in wide landscape, two in portrait or through 980 wide. Through 1150 the single row is compact: 44 wide buttons, closer groups and one ink less.
 - Preserve tool, color, history, visibility, capture and view groups. Reverse group order for the other hand. Keep focus in visual order.
-- Fold to active tool and color, Undo and visibility. Keep zoom reset when zoomed. Never resize the picture for a panel.
+- Fold to active tool and color, Undo, visibility and Freeze frame. Keep zoom reset when zoomed. Never resize the picture for a panel.
+- Put Freeze frame beside visibility. On a phone it takes the place of one quick color. Show pause inside the open frame, then play on amber to resume. Disable it and the capture actions until a picture arrives.
 - Keep ink on every tablet when hidden on the computer. Strike out the monitor’s stroke, use amber and briefly say “Ink hidden on computer”.
 - Brushes 386 wide, Shapes 368, Color 862, Text 348, More 312. The opener provides the title. Keep brush names beside real stroke samples.
 - Color is one surface. 15 × 11 contiguous cells, 44 square at full size, 7 × 6 on a phone. Keep the 11-tone neutral axis at right and a continuous saturation/value field beside it. Hue below the field. Put selected color, hex entry, six recent inks and sampler on one baseline.

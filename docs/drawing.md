@@ -49,7 +49,8 @@ shares it (`Canvas`) and `src/paint.rs` paints it. On the page, `web/app.js` kee
   is shared, as in `ready`.
 - A binary message is a screenshot to make: byte 0 is the action (0 copy, 1 snapshot) and the rest a PNG
   of the strokes, transparent and of the picture's size. `Picture::with_drawing` puts it over the latest
-  picture, so the screen is never captured again. The page makes the PNG in a worker (`web/png.js`):
+  picture. With the frozen flag (bit 1) set, the PNG already includes the frozen background and may
+  have a different size from the live picture. The page makes the PNG in a worker (`web/png.js`):
   on its own thread the browser encodes in idle time, and a busy page waits seconds.
 - Close code 4401 means that the pairing code is not valid, and 4001 that the app quit. The page retries
   after neither.

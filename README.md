@@ -83,6 +83,9 @@ device.
   adapts to phones.
 - **Shared ink.** Connect more devices with **Add device** so strokes, undo and clear stay in sync
   everywhere. Toggle **Ink** to hide the computer's overlay while devices keep drawing.
+- **Freeze frame.** Tap pause to keep drawing on the same picture while the computer moves on.
+  Only your view freezes. Ink stays shared, and **Copy** and **Snapshot** use the frozen picture.
+  Tap play to return to the live view with your ink intact.
 
 ## Snapshots
 
