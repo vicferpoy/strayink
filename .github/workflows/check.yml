@@ -16,9 +16,9 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels its previous run. Every push to main runs.
+# Each check covers both targets for the whole tree. Only the latest one per PR or main matters.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:

@@ -11,7 +11,7 @@ Each file has rules that the code can't show in one place. Read the ones your ch
 | Change | Read |
 |---|---|
 | Strokes, tools, text, undo or messages: `src/ink.rs`, `src/paint.rs`, `src/server.rs`, `web/ink.js`, `web/text.js` | [docs/drawing.md](docs/drawing.md) |
-| The tablet page: `web/` | [docs/tablet.md](docs/tablet.md) |
+| The tablet page: `web/`, `src/tablet.rs` | [docs/tablet.md](docs/tablet.md) |
 | What is shared, recording, captures, connections or quitting: `src/sharing.rs`, `src/source.rs`, `src/screen.rs`, `src/server.rs`, `src/main.rs` | [docs/sharing.md](docs/sharing.md) |
 | The window, the bar, the tray icon, the snapshots or their motion: `src/control/`, `src/bar/`, `src/snapshots/`, `src/tray.rs`, `src/actions.rs`, `src/spring.rs` | [docs/desktop.md](docs/desktop.md) |
 | How anything looks, reads or moves | [DESIGN.md](DESIGN.md): follow it, or update it. It also describes parts not built yet |

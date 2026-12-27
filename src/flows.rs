@@ -10,11 +10,10 @@ use tokio::sync::watch;
 use tungstenite::{Error, Message, WebSocket};
 use xcap::image::{ImageFormat, Rgba, RgbaImage};
 
-use crate::Background;
 use crate::ink::Ink;
 use crate::paint::Layers;
 use crate::screen::{Picture, Screen};
-use crate::server::{self, Canvas, Session};
+use crate::server::{self, Background, Canvas, Session};
 use crate::sharing::{Sharing, Status};
 use crate::snapshots::Snapshots;
 use crate::source::{Area, Rect};

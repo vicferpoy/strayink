@@ -19,6 +19,8 @@ on:
       - Cargo.lock
       - rust-toolchain.toml
       - build.rs
+      - assets/logo/icon.rc
+      - assets/logo/icon.ico
       - scripts/test-changed.sh
       - .github/workflows/test.yml
   pull_request:
@@ -27,7 +29,7 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels its previous run. Every push to main runs.
+# A PR covers its full diff. Each push to main covers only its own changes.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
@@ -37,6 +39,11 @@ env:
 
 jobs:
   test:
+    # Let each main push finish writing the cache before the next restores it.
+    # Each PR has its own ref and can run alongside main and other PRs.
+    concurrency:
+      group: test-cache-${{ github.ref }}
+      queue: max
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -44,6 +51,8 @@ jobs:
         with:
           fetch-depth: 0
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: scripts/test-changed.sh "$BASE"
         shell: bash
         env:
