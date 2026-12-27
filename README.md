@@ -156,18 +156,13 @@ memory until you quit.
 
 </details>
 
-## Screen capture on Windows
+<a name="screen-capture-on-windows"></a>
 
-To show your annotations in a call, share the **entire display** in the meeting app while your
-tablet is connected. Sharing just the application window can leave out the ink. Check the preview
-before presenting.
+## Presenting in a call
 
-This works on Windows 11 with per-session capture filtering. Strayink hides the drawing from
-its own stream so each stroke appears once on your tablet. The controls and QR code stay hidden
-from supported capture apps.
-
-If Windows can't filter a single recording, the ink stays hidden from other recorders too.
-Use **Copy** or **Snapshot** to share an annotated image.
+Keep your device connected and share your **entire screen** in the meeting app.
+Draw a test stroke. If it doesn't show up in the preview, tap **Copy** and paste the image
+into the chat on your computer.
 
 ## Contributing
 
