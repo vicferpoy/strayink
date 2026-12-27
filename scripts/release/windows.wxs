@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Strayink" Manufacturer="Strayink" Language="1033"
+           Version="$(var.Version)" UpgradeCode="23322B23-95E3-4AA7-AF14-EBB981D5AC7D">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" />
+    <!-- MSI ignores prerelease labels. Consecutive betas can share a numeric version. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Strayink is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="Strayink.ico" SourceFile="assets\logo\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Strayink.ico" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="UserPrograms" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="Strayink">
+            <Component Id="Strayink" Guid="BE5A8835-B01E-4464-8EA5-120BF8DA393A">
+              <File Id="Exe" Source="target\release\strayink.exe" />
+              <File Id="Notices" Source="target\NOTICES.txt" />
+              <Shortcut Id="Start" Directory="ProgramMenuFolder" Name="Strayink"
+                        Target="[#Exe]" WorkingDirectory="INSTALLFOLDER" Icon="Strayink.ico" />
+              <RegistryValue Root="HKCU" Key="Software\Strayink" Name="Installed"
+                             Type="integer" Value="1" KeyPath="yes" />
+              <RemoveFolder Id="INSTALLFOLDER" On="uninstall" />
+              <RemoveFolder Id="UserPrograms" Directory="UserPrograms" On="uninstall" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Application" Title="Strayink" Level="1">
+      <ComponentRef Id="Strayink" />
+    </Feature>
+  </Product>
+</Wix>
