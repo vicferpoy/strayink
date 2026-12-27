@@ -1,4 +1,4 @@
-# Preparing a beta
+# Preparing a release
 
 1. Start a branch named `release/v<version>` from `main`. Set the version in `Cargo.toml`, refresh
    the Strayink entry in `Cargo.lock` and update the download links in the README. Move the
@@ -19,7 +19,7 @@
 ```sh
 shasum -a 256 *.dmg *.msi *.exe NOTICES.txt > SHA256SUMS.txt
 gh release create "v$version" --repo vicferpoy/strayink --target "$commit" \
-  --draft --prerelease --title "Strayink $version" --notes-file notes.md \
+  --draft --title "Strayink $version" --notes-file notes.md \
   *.dmg *.msi *.exe NOTICES.txt SHA256SUMS.txt
 ```
 

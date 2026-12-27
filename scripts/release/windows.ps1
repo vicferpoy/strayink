@@ -5,7 +5,7 @@ $version = (cargo metadata --no-deps --locked --format-version 1 | ConvertFrom-J
 $out = (New-Item target\packages -ItemType Directory -Force).FullName
 $base = "$out\Strayink-v$version-windows-x64"
 $wix = "$env:WIX\bin"
-& "$wix\candle.exe" -nologo -arch x64 "-dVersion=$($version.Split('-')[0])" -out target\windows.wixobj scripts\release\windows.wxs
+& "$wix\candle.exe" -nologo -arch x64 "-dVersion=$version" -out target\windows.wixobj scripts\release\windows.wxs
 & "$wix\light.exe" -nologo -spdb -out "$base.msi" target\windows.wixobj
 Copy-Item target\release\strayink.exe "$base.exe"
 Copy-Item target\NOTICES.txt $out

@@ -22,10 +22,10 @@ https://github.com/user-attachments/assets/f4191645-ebe1-4d22-9068-736478e36ab7
 
 ## Install
 
-**[Windows installer](https://github.com/vicferpoy/strayink/releases/download/v0.1.0-beta.1/Strayink-v0.1.0-beta.1-windows-x64.msi)**
-· [Portable EXE](https://github.com/vicferpoy/strayink/releases/download/v0.1.0-beta.1/Strayink-v0.1.0-beta.1-windows-x64.exe)
-· **[Mac disk image](https://github.com/vicferpoy/strayink/releases/download/v0.1.0-beta.1/Strayink-v0.1.0-beta.1-macos-arm64.dmg)**
-· [What's in the beta](CHANGELOG.md)
+**[Windows installer](https://github.com/vicferpoy/strayink/releases/download/v0.1.0/Strayink-v0.1.0-windows-x64.msi)**
+· [Portable EXE](https://github.com/vicferpoy/strayink/releases/download/v0.1.0/Strayink-v0.1.0-windows-x64.exe)
+· **[Mac disk image](https://github.com/vicferpoy/strayink/releases/download/v0.1.0/Strayink-v0.1.0-macos-arm64.dmg)**
+· [Changelog](CHANGELOG.md)
 
 - **Windows x64** — Run the installer and open Strayink from Start, or run the portable EXE
   from a folder you'll keep. Allow connections on your private network if Windows asks.
@@ -34,7 +34,7 @@ https://github.com/user-attachments/assets/f4191645-ebe1-4d22-9068-736478e36ab7
   when prompted.
 
 The Windows builds are unsigned and the Mac app isn't notarized. Your system may warn you or
-block the first launch. See the [beta notes and checksums](https://github.com/vicferpoy/strayink/releases/tag/v0.1.0-beta.1).
+block the first launch. See the [release notes and checksums](https://github.com/vicferpoy/strayink/releases/tag/v0.1.0).
 
 ### Build from source
 

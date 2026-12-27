@@ -3,8 +3,7 @@
   <Product Id="*" Name="Strayink" Manufacturer="Strayink" Language="1033"
            Version="$(var.Version)" UpgradeCode="23322B23-95E3-4AA7-AF14-EBB981D5AC7D">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" />
-    <!-- MSI ignores prerelease labels. Consecutive betas can share a numeric version. -->
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Strayink is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Strayink is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <Icon Id="Strayink.ico" SourceFile="assets\logo\icon.ico" />
     <Property Id="ARPPRODUCTICON" Value="Strayink.ico" />

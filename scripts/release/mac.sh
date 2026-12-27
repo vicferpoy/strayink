@@ -18,7 +18,7 @@ iconutil -c icns "$build/Strayink.iconset"
 
 rune bundle --format app --target aarch64-apple-darwin --bin-path target/release/strayink \
   --out-dir "$build" --name Strayink --id com.vicferpoy.strayink \
-  --version "${version%%-*}" --build-version "${version/-beta./b}" --min-macos 13.0 \
+  --version "$version" --build-version "$version" --min-macos 13.0 \
   --usage 'NSLocalNetworkUsageDescription=Connect to your phone or tablet to share your screen and drawings.' \
   --usage 'NSScreenCaptureUsageDescription=Show the screen, window or region you choose on your connected devices.' \
   --icon "$build/Strayink.icns" --resource target/NOTICES.txt --sign-identity -
