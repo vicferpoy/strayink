@@ -58,9 +58,11 @@ bar on macOS). Switching to another source clears the ink. Use the bar, window o
 <details>
 <summary><strong>Connect over USB on Android</strong></summary>
 
-USB avoids Wi-Fi delays, keeps the device awake and unlocks full-rate pen input. Enable **USB
-debugging** on your Android phone or tablet, connect it by cable and forward port `7420` with `adb`
-from [Android SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools).
+USB bypasses Wi-Fi. In supported browsers, Strayink can receive pen input between frames and
+ask the browser to keep the screen awake.
+
+Enable **USB debugging** on your Android phone or tablet, connect it by cable and forward port
+`7420` with `adb` from [Android SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools).
 
 ```sh
 adb reverse tcp:7420 tcp:7420
