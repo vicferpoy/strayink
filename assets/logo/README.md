@@ -19,7 +19,7 @@ Windows reads the `.exe`, such as in Explorer.
 | `mark.svg`, `mark-on-dark.svg` | Main drawing | Source of the app icon and the lockups, and the tray icon above 24 px; the dark one is also in the control window |
 | `mark-small.svg`, `mark-small-on-dark.svg` | Compact drawing | Source of the small app icons, and the tray icon up to 24 px; the dark one is for dark surfaces, and is the bar's mark |
 | `wordmark-on-dark.svg` | The name | The control window, beside the mark |
-| `lockup-on-light.svg`, `lockup-on-dark.svg` | Mark and name | The README, and the dark one the tablet page |
+| `lockup-on-light.svg`, `lockup-on-dark.svg` | Mark and name | Light and dark surfaces. The tablet page uses the dark version. |
 | `app-icon-small.svg` | Compact drawing on a tile, 16 px grid | `icon.ico`, the tablet page's favicon |
 | `app-icon-20.svg`, `app-icon-24.svg` | The same, snapped to the 20 and 24 px grids | `icon.ico` |
 | `app-icon.svg` | Main drawing on a tile, 74% of it wide | `icon.ico` |

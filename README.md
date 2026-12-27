@@ -1,18 +1,24 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/lockup-on-dark.svg">
-    <img src="assets/logo/lockup-on-light.svg" alt="Strayink" width="270" height="56">
-  </picture>
+  <a href="#a-design-review-in-50-seconds">
+    <img src="docs/media/cover.png" alt="Strayink — Draw what you mean." width="100%">
+  </a>
 </p>
 
 <p align="center">
-  Draw on your computer's screen from the browser on your phone or tablet.<br>
-  Circle a button in a review, jot a question beside it and take a snapshot.
+  Draw live on your Mac or Windows PC from the browser on your phone or tablet.<br>
+  Circle a button, show where it belongs and share a snapshot.
 </p>
 
 <p align="center">
-  <img src="docs/media/review.gif" alt="Strayink's browser toolbar above a fictional booking page, with a handwritten 'Price?' and an arrow pointing at the circled 'Book a stay' button">
+  <strong><a href="#a-design-review-in-50-seconds">Watch demo</a></strong> ·
+  <a href="#install">Install</a> ·
+  <a href="#draw">Draw</a> ·
+  <a href="#snapshots">Snapshots</a>
 </p>
+
+## A design review in 50 seconds
+
+https://github.com/user-attachments/assets/f4191645-ebe1-4d22-9068-736478e36ab7
 
 ## Install
 
@@ -52,9 +58,11 @@ bar on macOS). Switching to another source clears the ink. Use the bar, window o
 <details>
 <summary><strong>Connect over USB on Android</strong></summary>
 
-USB avoids Wi-Fi delays, keeps the device awake and unlocks full-rate pen input. Enable **USB
-debugging** on your Android phone or tablet, connect it by cable and forward port `7420` with `adb`
-from [Android SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools).
+USB bypasses Wi-Fi. In supported browsers, Strayink can receive pen input between frames and
+ask the browser to keep the screen awake.
+
+Enable **USB debugging** on your Android phone or tablet, connect it by cable and forward port
+`7420` with `adb` from [Android SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools).
 
 ```sh
 adb reverse tcp:7420 tcp:7420
@@ -90,6 +98,10 @@ device.
 - **Freeze frame.** Tap pause to keep drawing on the same picture while the computer moves on.
   Only your view freezes. Ink stays shared, and **Copy** and **Snapshot** use the frozen picture.
   Tap play to return to the live view with your ink intact.
+
+<p align="center">
+  <img src="docs/media/review.gif" alt="An arrow points from a handwritten 'Price?' to the circled 'Book a stay' button on a booking page" width="600">
+</p>
 
 ## Snapshots
 
