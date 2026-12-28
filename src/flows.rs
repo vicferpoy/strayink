@@ -36,6 +36,10 @@ struct Computer {
 
 impl Computer {
     fn start() -> Self {
+        Self::with_screen(|_, shown| Screen::showing(shown))
+    }
+
+    fn with_screen(build: impl FnOnce(&Canvas, watch::Receiver<Option<Arc<Picture>>>) -> Screen) -> Self {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let address = listener.local_addr().unwrap();
         let canvas = Canvas::new(Ink::new(Layers::default()));
@@ -48,7 +52,7 @@ impl Computer {
         let session = Session {
             token: TOKEN.into(),
             canvas: canvas.clone(),
-            screen: Screen::showing(shown),
+            screen: build(&canvas, shown),
             snapshots: snapshots.clone(),
             tablets,
             copy: Arc::new(move |image, done| {
@@ -454,4 +458,121 @@ fn shared_drawing_follows_what_is_shared() {
     computer.canvas.unshare();
     assert_eq!(viewer.receive(), json!({ "type": "screen", "screen": null }));
     assert_eq!(computer.connect("ink", TOKEN).receive()["screen"], json!(null));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn live_screen_rejects_a_restored_layout_during_monitor_selection() {
+    let computer = Computer::start();
+    let rect = Rect { x: 0, y: 0, width: 100, height: 100 };
+    let area = Area { display: 0, origin: (0, 0), rect, scale: 1.0, whole: true };
+    let sharing = Sharing::showing(computer.canvas.clone(), area);
+    let (mut tablet, _) = computer.join();
+    let display = rune::Display {
+        id: None, name: None, position: (0, 0), size: (100, 100), scale: 1.0, primary: true,
+    };
+    let original = vec![display.clone()];
+    sharing.set_displays(original.clone());
+    assert_eq!(tablet.receive(), json!({ "type": "screen", "screen": null }));
+
+    let pending = sharing.layout_changes();
+    sharing.set_displays(original.clone());
+    assert!(!pending.has_changed().unwrap());
+    sharing.set_displays(vec![rune::Display { position: (-100, 0), ..display.clone() }]);
+    sharing.set_displays(original.clone());
+    let permit = crate::linux::Permit::default();
+    assert!(pending.has_changed().unwrap());
+    assert!(!sharing.monitor(&permit, &pending, &original, &display, None));
+    assert!(!permit.allowed());
+    tablet.assert_silence();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn live_screen_rejects_unverified_and_revoked_frames() {
+    use crate::linux::{Frame, Permit};
+
+    let computer = Computer::start();
+    let mut tablet = computer.connect("screen", TOKEN);
+    let permit = Permit::default();
+    let show = |color| {
+        let frame = Frame { width: 64, height: 32, bgra: true, pixels: vec![color; 64 * 32 * 4] };
+        computer.pictures.send_replace(Some(Arc::new(Picture::captured(frame, permit.clone()))));
+    };
+    show(0);
+    tablet.assert_silence();
+    let pending = computer.pictures.borrow().clone().unwrap();
+    assert!(permit.clean_window());
+    assert!(!pending.allowed());
+    show(1);
+    assert_eq!(tablet.receive_change(), [64, 32, 0, 0]);
+    show(2);
+    permit.revoke();
+    assert!(!permit.clean_window());
+    tablet.send(json!("shown"));
+    tablet.assert_silence();
+
+    // A replacement session needs a complete image even if the pixels are identical to the
+    // last acknowledged one and the socket missed the intermediate empty watch value.
+    let replacement = Permit::default();
+    assert!(replacement.verified_monitor());
+    assert!(!replacement.clean_window());
+    let frame = Frame { width: 64, height: 32, bgra: true, pixels: vec![1; 64 * 32 * 4] };
+    let picture = Arc::new(Picture::captured(frame, replacement.clone()));
+    let pool = xcap::FrameBufferPool::new(1);
+    let rect = crate::source::Rect { x: 8, y: 4, width: 48, height: 24 };
+    assert!(picture.region(crate::source::Rect { x: 17, ..rect }, &pool).is_none());
+    let crop = picture.region(rect, &pool).unwrap();
+    assert!(crop.authorized_by(&replacement));
+    assert!(!crop.authorized_by(&permit));
+    computer.pictures.send_replace(Some(picture));
+    assert_eq!(tablet.receive_change(), [64, 32, 0, 0]);
+    replacement.revoke();
+    assert!(!crop.allowed());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn live_screen_pauses_without_forgetting_the_drawing() {
+    use crate::linux::{Frame, Permit};
+
+    let mut source = None;
+    let permit = Permit::default();
+    assert!(permit.clean_window());
+    let computer = Computer::with_screen(|canvas, _| {
+        let rect = Rect { x: 0, y: 0, width: 100, height: 100 };
+        let area = Area { display: 0, origin: (0, 0), rect, scale: 1.0, whole: true };
+        let sharing = Sharing::showing(canvas.clone(), area);
+        sharing.window(&permit, String::new(), [100, 100]);
+        source = Some(sharing.clone());
+        Screen::linux(&sharing)
+    });
+    let sharing = source.unwrap();
+    let picture = || Arc::new(Picture::captured(Frame {
+        width: 100, height: 100, bgra: true, pixels: vec![0; 100 * 100 * 4],
+    }, permit.clone()));
+    let (mut author, _) = computer.join();
+    let (mut viewer, _) = computer.join();
+    let points = json!({ "type": "points", "points": [[0.5, 0.5, 0.5]] });
+    author.send(json!({ "type": "begin", "id": 1, "tool": "pen", "color": 0, "width": 4.0, "opacity": 1.0, "fill": "tint" }));
+    author.send(points.clone());
+    assert_eq!(viewer.next_change()["type"], "begin");
+    assert_eq!(viewer.receive(), points);
+    let queued = picture();
+    sharing.publish(&permit, queued.clone());
+    drop(author);
+    computer.await_tablets(1);
+    assert!(queued.allowed());
+    drop(viewer);
+    computer.await_tablets(0);
+    assert!(permit.allowed());
+    assert!(!queued.allowed());
+    assert!(sharing.pictures().borrow().is_none());
+    let (_rejoined, strokes) = computer.join();
+    assert_eq!(strokes[0]["points"], points["points"]);
+    let mut stream = computer.connect("screen", TOKEN);
+    sharing.publish(&permit, queued);
+    stream.assert_silence();
+    sharing.publish(&permit, picture());
+    assert_eq!(stream.receive_change(), [100, 100, 0, 0]);
 }

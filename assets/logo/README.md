@@ -22,7 +22,7 @@ Windows reads the `.exe`, such as in Explorer.
 | `lockup-on-light.svg`, `lockup-on-dark.svg` | Mark and name | Light and dark surfaces. The tablet page uses the dark version. |
 | `app-icon-small.svg` | Compact drawing on a tile, 16 px grid | `icon.ico`, the tablet page's favicon |
 | `app-icon-20.svg`, `app-icon-24.svg` | The same, snapped to the 20 and 24 px grids | `icon.ico` |
-| `app-icon.svg` | Main drawing on a tile, 74% of it wide | `icon.ico` |
+| `app-icon.svg` | Main drawing on a tile, 74% of it wide | `icon.ico` and the Linux `.deb` launcher icon (`app.strayink.svg`) |
 | `icon.ico` | Windows icon | The `.exe`, through `icon.rc` and `build.rs` |
 | `app-icon-dock.svg` | The same on a full tile, in the shape and margin of a macOS icon | `icon-dock.png` |
 | `icon-dock.png` | 512 px render of it | The Dock on macOS |

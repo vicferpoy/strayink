@@ -5,6 +5,9 @@ mod connected;
 mod drawer;
 mod pair;
 mod picker;
+#[cfg(target_os = "linux")]
+#[path = "../linux/control.rs"]
+mod linux;
 mod session;
 mod shelf;
 pub(crate) mod style;
@@ -23,12 +26,17 @@ use crate::bar::Owner;
 use crate::server::Canvas;
 use crate::sharing::{BarMode, OnScreen, Sharing, Status};
 use crate::snapshots::Snapshots;
-use crate::source::{self, Choice, Source};
+#[cfg(not(target_os = "linux"))]
+use crate::source::{self, Choice};
+use crate::source::Source;
 use crate::{NAME, tray};
 use picker::Pickers;
 use shelf::Shelf;
 
 const SIZE: (f32, f32) = (940.0, 680.0);
+#[cfg(target_os = "linux")]
+use linux::MIN_SIZE;
+#[cfg(not(target_os = "linux"))]
 const MIN_SIZE: (f32, f32) = (820.0, 640.0);
 /// The band with the logo, which is the window's title bar.
 const HEADER: f32 = 76.0;
@@ -51,6 +59,8 @@ pub struct Control {
     /// The snapshots taken from tablets.
     pub snapshots: Snapshots,
     pub actions: Actions,
+    #[cfg(target_os = "linux")]
+    pub layers: crate::paint::Layers,
 }
 
 /// What the window shows.
@@ -103,13 +113,17 @@ impl Mode {
         match self {
             Mode::Screen => "Only what you choose is shared.",
             // The window is cut out of its display, so whatever covers it is shared too.
+            #[cfg(not(target_os = "linux"))]
             Mode::Window => "Anything on top of this window is shared too.",
+            #[cfg(target_os = "linux")]
+            Mode::Window => crate::linux::copy::CLEAN_PRIVACY,
             Mode::Region => "Everything inside the region is shared.",
         }
     }
 }
 
 /// A source in the list, ready to draw.
+#[cfg(not(target_os = "linux"))]
 #[derive(Clone)]
 struct Card {
     source: Source,
@@ -118,6 +132,7 @@ struct Card {
     thumbnail: Option<Pixels>,
 }
 
+#[cfg(not(target_os = "linux"))]
 impl From<Choice> for Card {
     fn from(choice: Choice) -> Self {
         let thumbnail = choice.thumbnail.map(pixels);
@@ -137,6 +152,7 @@ fn picture_id(source: Source) -> String {
 }
 
 /// At most one thumbnail job shares the blocking pool with screen encoding.
+#[cfg(not(target_os = "linux"))]
 enum Listing {
     Idle,
     Running,
@@ -150,17 +166,23 @@ pub struct State {
     control: Control,
     handle: AppHandle<State>,
     pickers: Pickers,
+    #[cfg(target_os = "linux")]
+    linux: linux::Desktop,
     page: Page,
     mode: Mode,
     /// Which way the tabs were last switched, -1 or 1, for the contents to follow. 0 if the list
     /// was opened some other way.
     direction: f32,
     /// The displays and windows to pick from, `None` until they are listed.
+    #[cfg(not(target_os = "linux"))]
     screens: Option<Vec<Card>>,
+    #[cfg(not(target_os = "linux"))]
     windows: Option<Vec<Card>>,
+    #[cfg(not(target_os = "linux"))]
     listing: Listing,
     status: Status,
     /// What the shared source looked like when it was chosen.
+    #[cfg(not(target_os = "linux"))]
     preview: Option<Pixels>,
     /// The title of a source that went away, until another one is chosen.
     lost: Option<String>,
@@ -192,7 +214,7 @@ pub struct State {
     /// The icon next to the clock, if the system took it.
     tray: Option<Tray>,
     /// What the menu of the icon was last made for: the bar, while something is shared.
-    tray_menu: Option<Option<BarMode>>,
+    tray_menu: Option<(Option<BarMode>, bool)>,
     /// Set once the window went away by itself for what is shared now, or the person brought it
     /// back: it doesn't go away again.
     retired: bool,
@@ -200,6 +222,7 @@ pub struct State {
 
 impl State {
     /// Lists what can be shared in the current mode, off the UI thread.
+    #[cfg(not(target_os = "linux"))]
     fn list(&mut self) {
         let mode = self.mode;
         if mode == Mode::Region {
@@ -231,6 +254,7 @@ impl State {
     }
 
     /// Lists again from nothing, so that it shows.
+    #[cfg(not(target_os = "linux"))]
     fn refresh(&mut self) {
         match self.mode {
             Mode::Screen => self.screens = None,
@@ -253,6 +277,8 @@ impl State {
     }
 
     fn choose(&mut self, mode: Mode, tx: &mut Tx) {
+        #[cfg(target_os = "linux")]
+        { self.linux.error = None; }
         let at = |mode| Mode::ALL.iter().position(|other| *other == mode).unwrap_or(0) as f32;
         self.direction = match self.page {
             Page::Choose => (at(mode) - at(self.mode)).clamp(-1.0, 1.0),
@@ -260,6 +286,7 @@ impl State {
         };
         self.mode = mode;
         self.go(Page::Choose, tx);
+        #[cfg(not(target_os = "linux"))]
         // Nobody looks at thumbnails in a hidden window, and `show` takes new ones.
         if self.handle.is_visible() {
             self.list();
@@ -277,7 +304,10 @@ impl State {
 
     /// Brings the window back, to stay.
     pub fn show(&mut self) {
+        #[cfg(target_os = "linux")]
+        self.cancel_portal();
         self.retired = true;
+        #[cfg(not(target_os = "linux"))]
         if self.page == Page::Choose {
             self.list();
         }
@@ -298,17 +328,22 @@ impl State {
     }
 
     fn hide(&mut self) {
-        if !matches!(self.listing, Listing::Idle) {
-            self.listing = Listing::Discard;
+        #[cfg(not(target_os = "linux"))]
+        {
+            if !matches!(self.listing, Listing::Idle) {
+                self.listing = Listing::Discard;
+            }
+            self.screens = None;
+            self.windows = None;
         }
-        self.screens = None;
-        self.windows = None;
         self.handle.hide();
     }
 
     /// Takes the window off the screen. Without the icon next to the clock it couldn't be reached
     /// again, so the app quits instead.
     fn close(&mut self) {
+        #[cfg(target_os = "linux")]
+        if self.linux.pending.is_some() { return self.cancel_portal() }
         // It comes back with the line closed.
         self.retire_line();
         match self.has_tray() {
@@ -335,6 +370,9 @@ impl State {
     /// Once a device draws on what is shared, the window has nothing left to do. It goes once for
     /// each thing that is shared.
     fn retire(&mut self) {
+        if cfg!(target_os = "linux") && matches!(&self.status, Status::Sharing(s) if matches!(s.source, Source::Window(_))) {
+            return;
+        }
         if self.connected > 0 && self.status.area().is_some() && !self.retired && self.has_tray() {
             self.retired = true;
             // Not while someone is looking at the snapshots in it.
@@ -356,9 +394,11 @@ impl State {
     fn sync_tray(&mut self) {
         let bar = self.status.area().map(|_| self.on_screen.bar);
         let Some(tray) = &self.tray else { return };
-        if self.tray_menu != Some(bar) {
-            tray.set_menu(tray::menu(bar));
-            self.tray_menu = Some(bar);
+        let controls = !cfg!(target_os = "linux")
+            || !matches!(&self.status, Status::Sharing(s) if matches!(s.source, Source::Window(_)));
+        if self.tray_menu != Some((bar, controls)) {
+            tray.set_menu(tray::menu(bar, controls));
+            self.tray_menu = Some((bar, controls));
         }
     }
 
@@ -368,6 +408,7 @@ impl State {
         }
     }
 
+    #[cfg(not(target_os = "linux"))]
     fn share(&mut self, source: Source, title: String, detail: String, preview: Option<Pixels>, tx: &mut Tx) {
         if self.control.sharing.start(source, title, detail) {
             self.preview = preview;
@@ -386,6 +427,8 @@ impl State {
     }
 
     fn stop(&mut self, tx: &mut Tx) {
+        #[cfg(target_os = "linux")]
+        self.linux.close();
         self.control.actions.run(Action::StopSharing);
         self.status = Status::Idle;
         self.stopped(tx);
@@ -393,10 +436,11 @@ impl State {
 
     /// Goes back to the chooser once nothing is shared.
     fn stopped(&mut self, tx: &mut Tx) {
-        self.preview = None;
+        #[cfg(not(target_os = "linux"))]
+        { self.preview = None; }
         self.lost = None;
         self.pair(false);
-        self.choose(Mode::Screen, tx);
+        self.choose(if cfg!(target_os = "linux") { Mode::Window } else { Mode::Screen }, tx);
     }
 
     /// Shows how to connect a tablet, or goes back to the controls.
@@ -408,6 +452,8 @@ impl State {
 
     /// Goes to how to connect a tablet.
     pub fn connect(&mut self, tx: &mut Tx) {
+        #[cfg(target_os = "linux")]
+        if self.linux.compact.get() { self.close_line(tx) }
         self.pair(true);
         self.go(Page::Session, tx);
     }
@@ -422,6 +468,8 @@ impl State {
     }
 
     fn escape(&mut self, tx: &mut Tx) {
+        #[cfg(target_os = "linux")]
+        if self.linux.pending.is_some() { return self.cancel_portal() }
         if self.escape_line(tx) {
             return;
         }
@@ -458,6 +506,7 @@ impl State {
     }
 
     /// Lets the person drag a rectangle on any display.
+    #[cfg(not(target_os = "linux"))]
     fn select_region(&mut self, tx: &mut Tx) {
         let current = match &self.status {
             Status::Sharing(shared) if matches!(shared.source, Source::Region(..)) => Some(shared.area),
@@ -499,6 +548,10 @@ impl State {
         if connected > self.connected {
             self.pair(false);
         }
+        #[cfg(target_os = "linux")]
+        if self.linux.compact.get() && connected == 0 && self.connected > 0 && self.page == Page::Session {
+            self.close_line(tx);
+        }
         let joined = connected > 0 && self.connected == 0;
         (self.connected, self.hidden, self.inked, self.snapshots) = (connected, hidden, inked, snapshots);
         self.removed = removed;
@@ -506,6 +559,8 @@ impl State {
         (self.dropped, self.stalled) = (dropped, stalled);
 
         let status = self.control.sharing.status().borrow().clone();
+        #[cfg(target_os = "linux")]
+        self.sync_linux(&status, tx);
         let area = |status: &Status| status.area().map(|area| area.size());
         let lost = matches!(status, Status::Lost(_)) && !matches!(self.status, Status::Lost(_));
         // Something else than this window stopped it.
@@ -514,19 +569,24 @@ impl State {
         let changed = taken || touched || lost || stopped || area(&status) != area(&self.status);
         if let (true, Status::Lost(title)) = (lost, &status) {
             self.lost = Some(title.clone());
-            self.preview = None;
+            #[cfg(not(target_os = "linux"))]
+            { self.preview = None; }
         }
         self.status = status;
+        #[cfg(target_os = "linux")]
+        if self.linux.compact.get() && (lost || stopped) { self.close_line(tx) }
         if stopped {
             self.stopped(tx);
         }
         if lost {
+            #[cfg(not(target_os = "linux"))]
             let was_visible = self.handle.is_visible();
             self.choose(self.mode, tx);
             // Also when the list was open already: the card that had the focus may be gone.
             tx.focus(self.mode.name(), tx.by_keys());
             // Say why, without taking the keyboard from whoever is working.
             self.handle.show();
+            #[cfg(not(target_os = "linux"))]
             if !was_visible {
                 self.list();
             }
@@ -551,9 +611,20 @@ impl State {
 pub fn install(app: App<State>, control: Control) -> App<State> {
     let handle = app.handle();
     let pickers = Pickers::new(handle.clone());
+    #[cfg(target_os = "linux")]
+    let (app, linux) = linux::Desktop::install(app, &control);
+    #[cfg(target_os = "linux")]
+    let native = linux.native.clone();
     let sharing = control.sharing.clone();
     let follow = move |_: &rune::DisplayEvent, displays: &[rune::Display]| {
         sharing.set_displays(displays.to_vec());
+        #[cfg(target_os = "linux")]
+        if let Some(window) = native.borrow().as_ref()
+            && let Some(size) = window.outer_size() {
+            let current = window.display();
+            let fit = linux::fit(size, current.as_ref().map_or(displays, std::slice::from_ref));
+            if fit != size { window.resize_instant(fit) }
+        }
     };
     let shelf = Shelf::new(handle.clone(), control.snapshots.clone(), &control.runtime);
     let app = app
@@ -569,13 +640,19 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         control,
         handle,
         pickers,
+        #[cfg(target_os = "linux")]
+        linux,
         page: Page::Choose,
-        mode: Mode::Screen,
+        mode: if cfg!(target_os = "linux") { Mode::Window } else { Mode::Screen },
         direction: 0.0,
+        #[cfg(not(target_os = "linux"))]
         screens: None,
+        #[cfg(not(target_os = "linux"))]
         windows: None,
+        #[cfg(not(target_os = "linux"))]
         listing: Listing::Idle,
         status: Status::Idle,
+        #[cfg(not(target_os = "linux"))]
         preview: None,
         lost: None,
         connected: 0,
@@ -598,7 +675,11 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
     })
 }
 
-pub fn app() -> App<State> {
+pub fn app(#[cfg(target_os = "linux")] displays: &[rune::Display]) -> App<State> {
+    #[cfg(target_os = "linux")]
+    let size = linux::fit(SIZE, displays);
+    #[cfg(not(target_os = "linux"))]
+    let size = SIZE;
     let spec = AppSpec {
         fonts: &[style::FONT],
         // The overlays inherit these. The mono slot too, so that nothing brings a second family.
@@ -636,12 +717,13 @@ pub fn app() -> App<State> {
                     window.update_if(|state, tx| state.update(tx));
                 }
             });
+            #[cfg(not(target_os = "linux"))]
             state.list();
         }),
         min_size: Some(MIN_SIZE),
         poll: Some(|state, now, tx| state.tick(now, tx)),
         on_key: Some(|state, event, tx| state.line_key(event, tx)),
-        ..AppSpec::without_init(NAME, SIZE, view)
+        ..AppSpec::without_init(NAME, size, view)
     };
     App::new(spec)
         // Closing the window leaves the app running, next to the clock.
@@ -656,8 +738,16 @@ pub fn app() -> App<State> {
 
 fn view(state: &State, cx: &mut Cx<State>) -> El {
     let (width, height) = cx.window_size();
+    #[cfg(target_os = "linux")]
+    if state.linux.pending.is_some() {
+        return state.marker(width, height);
+    }
+    #[cfg(target_os = "linux")]
+    if crate::linux::kwin::checking() { return crate::linux::kwin::marker() }
     cx.help_look(style::help_look());
     let room = [width, height - HEADER];
+    #[cfg(target_os = "linux")]
+    state.linux.compact.set(height < 640.0);
     state.shelf.begin(width);
     let waiting = state.connected > 0 && state.removed == 0;
     let line = state.shelf.view(if waiting { "Tap Snapshot on your device." } else { "No snapshots" }, cx);
@@ -681,6 +771,12 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                     .live_opacity(&seam),
             )
     });
+    // On short Linux desktops the line needs the page to itself. Keep the header,
+    // the viewer and the line active, and let a press below the prints dismiss it.
+    #[cfg(target_os = "linux")]
+    let backdrop = if state.linux.compact.get() {
+        backdrop.map(|el| el.on_press(|state: &mut State, tx: &mut Tx| state.close_line(tx)))
+    } else { backdrop };
     let (name, page) = match state.page {
         Page::Choose => ("choose", choose::view(state, room)),
         Page::Session => ("session", session::view(state, room)),
@@ -694,6 +790,11 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         .transition_motion(style::DETAILS_ARRIVE, style::fade(0.125));
     let page = el().key("page").absolute(0.0, 0.0).size(room[0], room[1]).child(page);
     let page = if state.shelf.viewing() { page.inert() } else { page };
+    #[cfg(target_os = "linux")]
+    let page = if state.linux.compact.get() && line.is_some() {
+        let opacity = state.shelf.moves.opacity(|depth| 1.0 - drawer::smooth(depth / 90.0));
+        page.inert().a11y_hidden().live_opacity(&opacity)
+    } else { page };
     let below = el()
         .key("below")
         .absolute(0.0, HEADER)
@@ -706,14 +807,17 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     // With Reduce Motion, Rune drops movement but still fades what arrives. The design wants it there
     // at once.
     let root = if cx.is_reduced_motion() { root.instant_changes() } else { root };
-    root.w_full()
+    let root = root.w_full()
         .h_full()
         .fill(style::paint(style::GROUND))
         .on_escape(|state: &mut State, tx: &mut Tx| state.escape(tx))
         .on_layout_tx(|state: &mut State, [_, _, width, _], tx: &mut Tx| state.resized(width, tx))
         .child(below)
         .children(state.shelf.photo(room, cx))
-        .child(header(state, width))
+        .child(header(state, width));
+    #[cfg(target_os = "linux")]
+    let root = linux::resize_edges(root);
+    root
 }
 
 fn header(state: &State, width: f32) -> El {

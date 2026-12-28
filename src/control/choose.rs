@@ -1,14 +1,20 @@
 //! The first screen: what to share.
 
+#[cfg(not(target_os = "linux"))]
 use std::sync::OnceLock;
 
 use rune::{
-    El, FocusGroupAxis, ScrollSpec, Shape, Transition, Tx, canvas, col, el, row, spacer,
+    El, FocusGroupAxis, Transition, Tx, col, el, row, spacer,
 };
 
+#[cfg(not(target_os = "linux"))]
+use rune::{ScrollSpec, Shape, canvas};
 use super::style::{self, Weight};
-use super::{Card, HEADER, Mode, Page, SIDE, State, drawer, picture_id};
+#[cfg(not(target_os = "linux"))]
+use super::{Card, picture_id};
+use super::{HEADER, Mode, Page, SIDE, State, drawer};
 use crate::sharing::Status;
+#[cfg(not(target_os = "linux"))]
 use crate::source::Source;
 use crate::spring::mix;
 
@@ -17,15 +23,22 @@ use crate::spring::mix;
 /// they show.
 const MARK_ROOM: f32 = 14.0;
 /// How far outside a picture its corners are.
+#[cfg(not(target_os = "linux"))]
 const CORNER_REACH: f32 = 9.0;
+#[cfg(not(target_os = "linux"))]
 const SCREEN_COLUMNS: usize = 2;
+#[cfg(not(target_os = "linux"))]
 const WINDOW_COLUMNS: usize = 3;
 /// How far from the middle each of two screens is.
+#[cfg(not(target_os = "linux"))]
 const SCREEN_HALF_GAP: f32 = 13.0;
 /// The room under a screen's picture for its names.
+#[cfg(not(target_os = "linux"))]
 const NAMES: f32 = 44.0;
 /// The drawing of the region tab, and how high its button is with the gap to it.
+#[cfg(not(target_os = "linux"))]
 const DRAWING: [f32; 2] = [206.0, 132.0];
+#[cfg(not(target_os = "linux"))]
 const UNDER_DRAWING: f32 = 54.0;
 
 /// Where things are at each depth of the line of snapshots, from the top of the room under the
@@ -36,6 +49,8 @@ struct Frame {
     short: bool,
     height: f32,
     footer: f32,
+    #[cfg(target_os = "linux")]
+    alert: bool,
 }
 
 impl Frame {
@@ -50,6 +65,8 @@ impl Frame {
 
     /// Where the contents of a tab start, under it.
     fn top(self, depth: f32) -> f32 {
+        #[cfg(target_os = "linux")]
+        if self.alert { return self.privacy(depth) + 65.0 }
         self.privacy(depth) + 21.0
     }
 
@@ -65,8 +82,17 @@ impl Frame {
 }
 
 pub fn view(state: &State, [width, height]: [f32; 2]) -> El {
+    #[cfg(target_os = "linux")]
+    if !crate::linux::portal::native(&state.control.sharing.displays()) {
+        return col().size(width, height).center()
+            .child(style::label(crate::linux::copy::SESSION_UNSUPPORTED, style::PROSE, style::PAPER).role("alert"));
+    }
     let footer = footer_note(state).map_or(0.0, |_| (state.footer + 12.0).max(54.0));
-    let frame = Frame { short: height + HEADER < 660.0, height, footer };
+    let frame = Frame {
+        short: height + HEADER < 660.0, height, footer,
+        #[cfg(target_os = "linux")]
+        alert: state.linux.error.is_some() || state.lost.is_some(),
+    };
     let (at, offset) = state.shelf.moves.place(move |depth| [SIDE - MARK_ROOM, depth + frame.tabs(depth)]);
     el().child(tabs(state).absolute(at[0], at[1]).w(width - 2.0 * (SIDE - MARK_ROOM)).live_offset(&offset))
         .child(panes(state, [width, height], frame))
@@ -90,19 +116,22 @@ fn tabs(state: &State) -> El {
             }
         })
         .children(Mode::ALL.map(|mode| tab(state, mode)));
+    #[cfg(not(target_os = "linux"))]
     let refresh = (state.mode != Mode::Region).then(|| {
         style::icon_button("refresh", "Refresh list", &style::REFRESH, 21.0)
             .help("Refresh")
             .on_press(|state: &mut State| state.refresh())
     });
-    row()
+    let bar = row()
         .key("bar")
         .h(44.0)
         .px(MARK_ROOM)
         .items_center()
         .child(list)
-        .child(spacer())
-        .children(refresh)
+        .child(spacer());
+    #[cfg(not(target_os = "linux"))]
+    let bar = bar.children(refresh);
+    bar
 }
 
 fn tab(state: &State, mode: Mode) -> El {
@@ -137,15 +166,30 @@ fn panes(state: &State, room: [f32; 2], frame: Frame) -> El {
     let travel = 26.0 * state.direction;
     let slide = |x: f32| Transition::offset(x, 0.0).combined(Transition::opacity());
     let (at, offset) = state.shelf.moves.place(move |depth| [SIDE, depth + frame.privacy(depth)]);
-    let privacy = style::label(state.mode.privacy(), style::PROSE, style::SECONDARY)
+    #[cfg(not(target_os = "linux"))]
+    let privacy = state.mode.privacy();
+    #[cfg(target_os = "linux")]
+    let privacy = state.linux_privacy();
+    let privacy = style::label(privacy, style::PROSE, style::SECONDARY)
         .absolute(at[0], at[1])
         .live_offset(&offset);
+    #[cfg(target_os = "linux")]
+    let contents = Some(centered(state, "portal", room[0], frame, [room[0] - 2.0 * SIDE, 132.0])
+        .child(state.linux_choice()));
+    #[cfg(not(target_os = "linux"))]
     let contents = match state.mode {
         Mode::Screen => screens(state, room, frame),
         Mode::Window => windows(state, room, frame),
         Mode::Region => region(state, room, frame),
     };
-    let pane = el()
+    let pane = el();
+    #[cfg(target_os = "linux")]
+    let pane = pane.children(state.linux.error.or(state.lost.as_deref()).map(|message| {
+        let (at, offset) = state.shelf.moves.place(move |depth| [SIDE, depth + frame.privacy(depth) + 25.0]);
+        style::label(message, style::SMALL, style::PAPER).role("alert")
+            .absolute(at[0], at[1]).w(room[0] - 2.0 * SIDE).wrap().live_offset(&offset)
+    }));
+    let pane = pane
         .key(state.mode.name())
         .role("tabpanel")
         .label(state.mode.name())
@@ -172,17 +216,20 @@ fn centered(state: &State, key: &str, width: f32, frame: Frame, [w, h]: [f32; 2]
     col().key(key.to_owned()).absolute(at[0], at[1]).size(w, h).center().live_offset(&offset)
 }
 
+#[cfg(not(target_os = "linux"))]
 fn loading(state: &State, width: f32, frame: Frame) -> El {
     centered(state, "loading", width, frame, [205.0, 115.0])
         .child(el().size(205.0, 115.0).radius(4.0).fill(style::paint(style::SURFACE)).label("Loading"))
 }
 
+#[cfg(not(target_os = "linux"))]
 fn empty(state: &State, width: f32, frame: Frame, content: &str) -> El {
     centered(state, "empty", width, frame, [width - 2.0 * SIDE, 21.0])
         .child(style::label(content, style::PROSE, style::PAPER))
 }
 
 /// A list that scrolls, from under the tabs to the bottom of the room.
+#[cfg(not(target_os = "linux"))]
 fn list(state: &State, width: f32, frame: Frame, rows: El) -> El {
     let start = if frame.short { 5.0 } else { 8.0 };
     let (at, offset) = state.shelf.moves.place(move |depth| [SIDE - MARK_ROOM, depth + frame.top(depth) + start]);
@@ -201,6 +248,7 @@ fn list(state: &State, width: f32, frame: Frame, rows: El) -> El {
         .child(rows.pt(12.0))
 }
 
+#[cfg(not(target_os = "linux"))]
 fn screens(state: &State, [width, height]: [f32; 2], frame: Frame) -> Option<El> {
     let Some(cards) = state.screens.as_deref() else { return Some(loading(state, width, frame)) };
     if cards.is_empty() {
@@ -250,6 +298,7 @@ fn screens(state: &State, [width, height]: [f32; 2], frame: Frame) -> Option<El>
     Some(el().key("sources").absolute(0.0, 0.0).size(width, height).children(cards.collect::<Vec<_>>()))
 }
 
+#[cfg(not(target_os = "linux"))]
 fn windows(state: &State, [width, _]: [f32; 2], frame: Frame) -> Option<El> {
     let Some(cards) = state.windows.as_deref() else { return Some(loading(state, width, frame)) };
     if cards.is_empty() {
@@ -270,6 +319,7 @@ fn windows(state: &State, [width, _]: [f32; 2], frame: Frame) -> Option<El> {
 }
 
 /// A source's picture, with the corners that mark it.
+#[cfg(not(target_os = "linux"))]
 fn picture_box(state: &State, card: &Card, [width, height]: [f32; 2]) -> El {
     let shared = state.is_shared(card.source);
     let id = picture_id(card.source);
@@ -287,11 +337,13 @@ fn picture_box(state: &State, card: &Card, [width, height]: [f32; 2]) -> El {
 }
 
 /// A window's title can be all there is to know about it.
+#[cfg(not(target_os = "linux"))]
 fn detail(card: &Card) -> Option<&str> {
     (card.detail != card.title).then_some(card.detail.as_str())
 }
 
 /// A source's title and what else is known about it.
+#[cfg(not(target_os = "linux"))]
 fn names(state: &State, card: &Card) -> El {
     let shared = state.is_shared(card.source);
     let detail = detail(card);
@@ -318,6 +370,7 @@ fn names(state: &State, card: &Card) -> El {
 }
 
 /// Makes `base` the button that shares a source.
+#[cfg(not(target_os = "linux"))]
 fn pressable(state: &State, card: &Card, base: El) -> El {
     let shared = state.is_shared(card.source);
     let name = [Some(card.title.as_str()), detail(card), shared.then_some("currently shared")];
@@ -333,12 +386,14 @@ fn pressable(state: &State, card: &Card, base: El) -> El {
     if shared { base.help("Currently shared") } else { base }
 }
 
+#[cfg(not(target_os = "linux"))]
 fn source_card(state: &State, card: &Card, size: [f32; 2], title_gap: f32) -> El {
     pressable(state, card, col().w(size[0]).radius(7.0).hover_group())
         .child(picture_box(state, card, size))
         .child(names(state, card).mt(title_gap))
 }
 
+#[cfg(not(target_os = "linux"))]
 fn region(state: &State, [width, height]: [f32; 2], frame: Frame) -> Option<El> {
     // The drawing gets smaller once the room is short of it and its button.
     let high = move |depth: f32| {
@@ -369,6 +424,7 @@ fn region(state: &State, [width, height]: [f32; 2], frame: Frame) -> Option<El> 
 }
 
 /// A selection with its handles, over the drawing of a screen.
+#[cfg(not(target_os = "linux"))]
 fn illustration() -> Shape {
     static SHAPE: OnceLock<Shape> = OnceLock::new();
     SHAPE
@@ -394,6 +450,9 @@ fn illustration() -> Shape {
 fn footer_note(state: &State) -> Option<String> {
     match &state.status {
         Status::Sharing(shared) => Some(format!("Sharing {}. Changing the source clears the ink.", shared.title)),
+        #[cfg(target_os = "linux")]
+        _ => None,
+        #[cfg(not(target_os = "linux"))]
         _ => state.lost.as_ref().map(|title| format!("{title} closed or minimized. Sharing stopped.")),
     }
 }

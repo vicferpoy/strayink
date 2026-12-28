@@ -1431,6 +1431,7 @@ dependencies = [
  "rune-wayland",
  "rune-win32",
  "rune-window",
+ "rune-x11",
  "wasm-bindgen",
  "web-sys",
 ]
@@ -1613,6 +1614,7 @@ dependencies = [
  "rune-wayland",
  "rune-win32",
  "rune-window",
+ "rune-x11",
  "web-sys",
 ]
 
@@ -1834,6 +1836,7 @@ dependencies = [
  "rune-wayland",
  "rune-win32",
  "rune-window",
+ "rune-x11",
  "wasm-bindgen",
  "web-sys",
 ]
@@ -1945,6 +1948,7 @@ dependencies = [
  "rune-objc",
  "rune-wayland",
  "rune-win32",
+ "rune-x11",
  "wasm-bindgen",
 ]
 
@@ -2013,11 +2017,21 @@ dependencies = [
  "rune-alloc",
  "rune-core",
  "rune-objc",
+ "rune-unix",
  "rune-wayland",
  "rune-win32",
+ "rune-x11",
  "rune-xkb",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "rune-x11"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=fe9b5cfd5409a32d66958d3ecad4645197ae2c75#fe9b5cfd5409a32d66958d3ecad4645197ae2c75"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -2198,20 +2212,27 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 name = "strayink"
 version = "0.2.0"
 dependencies = [
+ "ashpd",
+ "async-io",
  "axum",
  "chrono",
  "embed-resource",
+ "futures-lite",
  "getrandom 0.3.4",
  "jpeg-encoder",
+ "pipewire",
  "qrcode",
  "rune",
  "rune-svg",
+ "rustix",
  "serde",
  "serde_json",
  "strayink-capture",
+ "tempfile",
  "tokio",
  "tungstenite",
  "xcap",
+ "zbus",
 ]
 
 [[package]]

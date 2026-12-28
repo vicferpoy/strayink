@@ -42,6 +42,8 @@ pub struct Plane {
 /// What the viewer shows.
 #[derive(Clone)]
 pub struct Scene {
+    #[cfg(target_os = "linux")]
+    pub(super) save_in_control: Option<super::clothesline::Save>,
     /// The place of the current print.
     pub origin: Pose,
     pub current: usize,
@@ -131,10 +133,16 @@ impl Follow {
 
 /// The state of a view that has the viewer in it.
 pub trait Shows: 'static {
+    #[cfg(target_os = "linux")]
+    const OVERLAY: bool = false;
+
     fn viewer(&mut self) -> &mut Viewer;
 }
 
 impl Shows for Viewer {
+    #[cfg(target_os = "linux")]
+    const OVERLAY: bool = true;
+
     fn viewer(&mut self) -> &mut Viewer {
         self
     }
@@ -424,6 +432,10 @@ impl Viewer {
         else {
             return;
         };
+        #[cfg(target_os = "linux")]
+        if let Some(save) = self.scene.as_ref().and_then(|scene| scene.save_in_control.as_ref()) {
+            return save(shot);
+        }
         let id = shot.id;
         self.saving = true;
         (self.tell)(Event::Saving);
@@ -677,14 +689,23 @@ fn picture<S: Shows>(viewer: &Viewer, scene: &Scene, plane: &Plane, corners: boo
         true => picture
             .cursor(rune::Cursor::Grab)
             .on_drag(|state: &mut S, drag, _: &mut Tx| state.viewer().pan_by(drag)),
+        #[cfg(target_os = "linux")]
+        false if S::OVERLAY => crate::bar::snapshot_drag::<S>(picture, shot).drag_threshold(4.0),
         false => {
             let tell = viewer.tell.clone();
-            picture
-                .drag_out(move |_: &S| {
-                    tell(Event::Dragged);
-                    Some(drag_item(&shot))
-                })
-                .drag_threshold(4.0)
+            let picture = picture.drag_out(move |_: &S| {
+                #[cfg(not(target_os = "linux"))]
+                tell(Event::Dragged);
+                #[cfg(target_os = "linux")]
+                crate::linux::kwin::control_drag(true);
+                Some(drag_item(&shot))
+            });
+            #[cfg(target_os = "linux")]
+            let picture = picture.on_drag_end(move |_: &mut S, _, _| {
+                crate::linux::kwin::control_drag(false);
+                tell(Event::Dragged);
+            });
+            picture.drag_threshold(4.0)
         }
     };
     frame.into_iter().flatten().chain([picture])

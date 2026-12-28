@@ -12,6 +12,8 @@ mod failure;
 mod flows;
 mod icons;
 mod ink;
+#[cfg(target_os = "linux")]
+mod linux;
 mod outline;
 mod paint;
 mod screen;
@@ -48,6 +50,8 @@ pub const NAME: &str = "Strayink";
 pub const INSTANCE: &str = "app.strayink";
 
 fn overlay_view(layers: &Layers, _: &mut Cx<Layers>) -> El {
+    #[cfg(target_os = "linux")]
+    if linux::kwin::checking() { return linux::kwin::marker() }
     layers.view()
 }
 
@@ -58,6 +62,12 @@ fn new_token() -> Result<Arc<str>, getrandom::Error> {
 }
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    if let Err(error) = linux::temp::prepare() {
+        failure::startup(&error, linux::copy::RESTART_FAILED);
+        return ExitCode::FAILURE;
+    }
+
     // In release builds even a panic on a worker ends the process.
     #[cfg(panic = "abort")]
     {
@@ -78,6 +88,8 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    #[cfg(target_os = "linux")]
+    rune::set_app_id(INSTANCE);
     // A second launch brings the window of the first one back.
     if !rune::single_instance(INSTANCE) {
         return Ok(());
@@ -108,6 +120,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         let size = (1920.0, 1080.0);
         let snapshots = Snapshots::default();
 
+        #[cfg(target_os = "linux")]
+        let mut app = control::app(displays);
+        #[cfg(not(target_os = "linux"))]
         let mut app = control::app();
         let options = OverlayOptions {
             placement: Some(OverlayPlacement::FullScreen),
@@ -121,13 +136,18 @@ fn run() -> Result<(), Box<dyn Error>> {
         #[cfg(windows)]
         let spec = spec.on_created(|_| strayink_capture::ink_created(INK_TITLE));
         let overlay = app.overlay(spec, layers.clone());
+        #[cfg(not(target_os = "linux"))]
         layers.on_rebuild({
             let overlay = overlay.clone();
             move || overlay.update(|_, _| {})
         });
 
         let sharing = Sharing::new(runtime.clone(), canvas.clone(), overlay.clone(), displays.to_vec());
+        #[cfg(target_os = "linux")]
+        let screen = Screen::linux(&sharing);
+        #[cfg(not(target_os = "linux"))]
         let stalled = canvas.stalled().clone();
+        #[cfg(not(target_os = "linux"))]
         let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), sharing.status(), stalled);
         let window = app.handle();
         let actions = Actions { canvas: canvas.clone(), sharing: sharing.clone(), window, bar: bar::Handle::default() };
@@ -142,6 +162,8 @@ fn run() -> Result<(), Box<dyn Error>> {
             sharing,
             snapshots: snapshots.clone(),
             actions,
+            #[cfg(target_os = "linux")]
+            layers: layers.clone(),
         };
         let app = control::install(app, control);
         let window = app.handle();
@@ -176,6 +198,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     let failure = failed.get().cloned();
     // Tablets are told that the app was closed, or they would wait for it to come back.
     quitting.quit();
+    #[cfg(target_os = "linux")]
+    server.handle.block_on(linux::kwin::shutdown());
     server.handle.block_on(async {
         tokio::time::timeout(Duration::from_secs(1), connected.wait_for(|count| *count == 0)).await.is_ok()
     });

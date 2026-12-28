@@ -18,6 +18,8 @@ pub fn view(state: &State) -> El {
             state.control.actions.run(Action::ToggleOutline);
         });
 
+    #[cfg(target_os = "linux")]
+    let outline = if state.window_session() { state.presentation_button() } else { outline };
     let clear = style::button("clear", "Clear ink", "Clear ink", Some((&style::ERASE, 18.0)), Weight::Control);
     let clear = match state.inked {
         true => clear.on_press(|state: &mut State| state.control.actions.run(Action::ClearInk)),

@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Collect notices for both platforms
+      - name: Collect notices for all platforms
         run: |
           archive=cargo-about-0.9.3-x86_64-unknown-linux-musl
           curl -fsSL "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$archive.tar.gz" -o about.tar.gz
@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        os: [windows-2025, macos-15, ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -53,6 +53,18 @@ jobs:
         with:
           name: notices
           path: target
+      - name: Build and verify the Linux testing package
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpipewire-0.3-dev libclang-dev libxkbcommon-dev libwayland-dev libxcb1-dev dpkg-dev desktop-file-utils
+          cargo build --release --locked
+          scripts/release/linux.sh
+          sudo apt-get install -y ./target/packages/*.deb
+          libraries=$(ldd /usr/bin/strayink)
+          if grep -q 'not found' <<< "$libraries"; then exit 1; fi
+          sudo apt-get purge -y strayink
+          test ! -f /usr/bin/strayink
       - name: Build Windows x64 with the static C runtime
         if: runner.os == 'Windows'
         env:
@@ -75,6 +87,6 @@ jobs:
         run: scripts/release/mac.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Strayink-${{ runner.os }}
+          name: Strayink-${{ runner.os }}${{ runner.os == 'Linux' && runner.arch || '' }}
           path: target/packages/
           if-no-files-found: error

@@ -234,7 +234,6 @@ fn print<S: Embeds>(line: &Clothesline, shot: &Arc<Snapshot>) -> Option<El> {
 /// The framed picture, which is also the button that opens it.
 fn paper<S: Embeds>(line: &Clothesline, shot: &Arc<Snapshot>, width: f32, height: f32) -> El {
     let id = shot.id;
-    let dragged = shot.clone();
     let index = line.index(id).unwrap_or(0);
     let kind = match shot.kind {
         Kind::Screen => "screen",
@@ -264,9 +263,20 @@ fn paper<S: Embeds>(line: &Clothesline, shot: &Arc<Snapshot>, width: f32, height
         .role("button")
         .label(name)
         .on_press(move |state: &mut S, tx: &mut Tx| state.open(id, false, tx))
-        .drag_out(move |_: &S| Some(drag_item(&dragged)))
         .drag_threshold(4.0)
         .child(picture);
+    #[cfg(target_os = "linux")]
+    if S::OVERLAY {
+        return art::lifted(crate::bar::snapshot_drag::<S>(paper, shot.clone()), theme::PRINT_SHADOW);
+    }
+    let dragged = shot.clone();
+    let paper = paper.drag_out(move |_: &S| {
+        #[cfg(target_os = "linux")]
+        crate::linux::kwin::control_drag(true);
+        Some(drag_item(&dragged))
+    });
+    #[cfg(target_os = "linux")]
+    let paper = paper.on_drag_end(|_: &mut S, _, _| crate::linux::kwin::control_drag(false));
     art::lifted(paper, theme::PRINT_SHADOW)
 }
 

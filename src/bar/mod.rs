@@ -31,6 +31,22 @@ use crate::snapshots::{BAR, Change, Clothesline, Embeds, Host, Snapshots, Stamp}
 use crate::source::Source;
 use motion::Motion;
 
+// Rune destroys the Wayland data device on hide or OverlayInput::None. Keep
+// the source element mounted for on_drag_end, with an empty input region.
+#[cfg(target_os = "linux")]
+static DRAGGING: std::sync::LazyLock<watch::Sender<bool>> = std::sync::LazyLock::new(|| watch::Sender::new(false));
+
+#[cfg(target_os = "linux")]
+pub(crate) fn dragging() -> bool { *DRAGGING.borrow() }
+
+#[cfg(target_os = "linux")]
+pub(crate) fn snapshot_drag<S: 'static>(element: rune::El, shot: Arc<crate::snapshots::Snapshot>) -> rune::El {
+    element.drag_out(move |_: &S| {
+        DRAGGING.send_replace(true);
+        Some(crate::snapshots::drag_item(&shot))
+    }).on_drag_end(|_: &mut S, _, _| { DRAGGING.send_replace(false); })
+}
+
 /// How far the pointer goes before a press becomes a drag.
 const DRAG: f32 = 4.0;
 /// How far above its place it comes from.
@@ -71,6 +87,13 @@ pub enum Owner {
 }
 
 impl Handle {
+    #[cfg(target_os = "linux")]
+    pub fn redraw_surfaces(&self) {
+        self.update(|bar, _| {
+            if let Some(viewer) = &bar.viewer { viewer.update(|_, _| {}); }
+        });
+    }
+
     /// Lets the line of snapshots out of the bar, or takes it back if it is out there.
     pub fn toggle_snapshots(&self) {
         self.owner.send_modify(|owner| {
@@ -225,13 +248,24 @@ pub struct Bar {
 impl Bar {
     fn new(
         run: Arc<dyn Fn(Action) + Send + Sync>,
-        handle: Handle,
+        actions: &Actions,
         snapshots: Snapshots,
         viewer: Option<OverlayHandle<Viewer>>,
         runtime: runtime::Handle,
     ) -> Self {
+        let handle = actions.bar.clone();
         let (post, close) = (handle.clone(), handle.clone());
         let host = Host {
+            // Stopping capture hides both overlays. Rune cancels a dialog owned by
+            // either one on explicit hide, so hand the selected PNG to the main window.
+            #[cfg(target_os = "linux")]
+            save_in_control: Some({
+                let window = actions.window.clone();
+                Arc::new(move |shot| {
+                    crate::linux::kwin::before_external_window();
+                    window.update(move |state, tx| state.save_from_bar(shot, tx));
+                })
+            }),
             runtime,
             post: Arc::new(move |change: Change| {
                 post.update(move |bar, tx| {
@@ -344,6 +378,8 @@ impl Bar {
 
     /// Drops the line once it is all the way back.
     fn put_away(&mut self) {
+        #[cfg(target_os = "linux")]
+        if dragging() { return }
         if self.line.out() && !self.motion.line() && self.motion.drawer() == 0.0 {
             self.line.forget();
             self.line.put_away();
@@ -395,6 +431,8 @@ impl Bar {
     /// The control window took the line: what shows of it here goes at once, and keeps what Undo
     /// would bring back.
     fn retire(&mut self, tx: &mut Tx) {
+        #[cfg(target_os = "linux")]
+        if dragging() { return }
         if !self.line.out() {
             return;
         }
@@ -558,6 +596,9 @@ impl Bar {
 }
 
 impl Embeds for Bar {
+    #[cfg(target_os = "linux")]
+    const OVERLAY: bool = true;
+
     fn line(&self) -> &Clothesline {
         &self.line
     }
@@ -584,10 +625,11 @@ impl Embeds for Bar {
 }
 
 /// The window in front, which has the keyboard. Only Windows needs it given back.
+#[cfg(not(windows))]
+fn in_front() -> Option<NonZeroIsize> { None }
+
+#[cfg(windows)]
 fn in_front() -> Option<NonZeroIsize> {
-    if !cfg!(windows) {
-        return None;
-    }
     let windows = xcap::Window::all().ok()?;
     let front = windows.iter().find(|window| window.is_focused().unwrap_or(false))?;
     // Window handles are 32 bits, extended by their sign.
@@ -627,7 +669,7 @@ pub fn install<S>(
         Arc::new(move |action| actions.run(action))
     };
     let viewer = viewing::install(app, handle.clone(), runtime.clone());
-    let bar = Bar::new(run, handle.clone(), snapshots.clone(), Some(viewer.clone()), runtime.clone());
+    let bar = Bar::new(run, &actions, snapshots.clone(), Some(viewer.clone()), runtime.clone());
     let overlay = app.overlay(spec, bar);
     overlay.set_suspend_during_file_dialog(true);
     handle.overlay.set(overlay.clone()).ok();
@@ -653,9 +695,26 @@ pub fn install<S>(
         let mut before = None;
         loop {
             let now = status.borrow_and_update().clone();
+            #[cfg(target_os = "linux")]
+            if dragging() {
+                keys.release_keys();
+                viewer.release_keys();
+                overlay.update(|_, _| {});
+                viewer.update(|_, _| {});
+                let mut drag = DRAGGING.subscribe();
+                // A disconnected compositor can lose the source and its callback.
+                if tokio::time::timeout(crate::linux::kwin::DRAG_LIMIT, drag.wait_for(|active| !active)).await.is_err() {
+                    DRAGGING.send_replace(false);
+                }
+                // A returning viewer may already have landed while its hide was deferred.
+                viewing::put_away(&viewer);
+                continue;
+            }
             let screen = *on_screen.borrow_and_update();
             let connected = *tablets.borrow_and_update();
             let shared = match now {
+                #[cfg(target_os = "linux")]
+                Status::Sharing(ref shared) if matches!(shared.source, Source::Window(_)) => None,
                 Status::Sharing(shared) => Some(shared),
                 Status::Idle | Status::Lost(_) => None,
             };

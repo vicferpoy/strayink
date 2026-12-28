@@ -1,8 +1,8 @@
 # Strayink
 
 Draw with a tablet's stylus on top of a computer screen, mostly for notes and feedback on user
-interfaces. A Rust app for Windows and macOS shares the screen and shows the ink. The tablet opens a
-web page that the app serves.
+interfaces. A Rust app for Windows and macOS, with a Linux testing build, shares the screen and
+shows the ink. The tablet opens a web page that the app serves.
 
 ## Read before you change
 
@@ -12,8 +12,8 @@ Each file has rules that the code can't show in one place. Read the ones your ch
 |---|---|
 | Strokes, tools, text, undo or messages: `src/ink.rs`, `src/paint.rs`, `src/server.rs`, `web/ink.js`, `web/text.js` | [docs/drawing.md](docs/drawing.md) |
 | The tablet page: `web/`, `src/tablet.rs` | [docs/tablet.md](docs/tablet.md) |
-| What is shared, recording, captures, connections or quitting: `src/sharing.rs`, `src/source.rs`, `src/screen.rs`, `src/server.rs`, `src/main.rs` | [docs/sharing.md](docs/sharing.md) |
-| The window, the bar, the tray icon, the snapshots or their motion: `src/control/`, `src/bar/`, `src/snapshots/`, `src/tray.rs`, `src/actions.rs`, `src/spring.rs` | [docs/desktop.md](docs/desktop.md) |
+| What is shared, recording, captures, connections or quitting in `src/sharing.rs`, `src/source.rs`, `src/screen.rs`, `src/linux/`, `src/server.rs` or `src/main.rs` | [docs/sharing.md](docs/sharing.md) |
+| The window, the bar, the tray icon, the snapshots or their motion in `src/control/`, `src/linux/control.rs`, `src/bar/`, `src/snapshots/`, `src/tray.rs`, `src/actions.rs` or `src/spring.rs` | [docs/desktop.md](docs/desktop.md) |
 | How anything looks, reads or moves | [DESIGN.md](DESIGN.md): follow it, or update it. It also describes parts not built yet |
 | Icons, logo or font | The README in [assets/icons](assets/icons/README.md), [assets/logo](assets/logo/README.md) or [assets/fonts](assets/fonts/README.md) |
 | Building on Windows or from WSL | [docs/windows.md](docs/windows.md) |
@@ -27,7 +27,8 @@ does for its users.
 - **Rust with [Rune](https://github.com/anomalyco/rune)**, not Electron or Blood, which
   [can't capture the screen](https://github.com/anomalyco/blood/issues/798). Rune is a prerelease pinned to
   one commit in `Cargo.toml`: read the source of that commit, not memory or newer docs.
-- **Windows and macOS.** Linux may come later, with low priority.
+- **Windows and macOS,** plus a Linux Wayland testing build from source or a testing `.deb`
+  package where clean capture is verified.
 - **The tablet only needs a browser.** There is no Android app. The main one is a Galaxy Tab S11 with
   S Pen, in Chrome.
 - **The computer owns the drawing.** Tablets send changes, and it relays them.
@@ -37,7 +38,7 @@ does for its users.
 
 - `src/ink.rs` and `web/app.js`, and `src/paint.rs` and `web/ink.js`, are the same thing written twice.
   Change both sides together.
-- The ink must never be in the picture that goes back to the tablet.
+- Strayink's ink and controls must never be in the picture that goes back to the tablet.
 - A release build has no console. Show in the interface any failure the person has to know about.
 - Choose the simplest implementation that meets the current requirements, and prefer established
   libraries over custom code. Don't keep backward compatibility.
@@ -47,7 +48,7 @@ does for its users.
 ```sh
 scripts/test-changed.sh [base]              # only the tests your change affects, against origin/main
 cargo clippy --all-targets -- -D warnings   # CI doesn't run it
-cargo check --target aarch64-apple-darwin   # the Mac build, from any system. CI checks both
+cargo check --target aarch64-apple-darwin   # the Mac build, from any system. CI checks Windows, macOS and Linux
 ```
 
 - Don't run `cargo fmt`: the code doesn't follow its defaults, and it would rewrite most of it.

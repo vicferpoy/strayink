@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- On Linux Wayland (testing preview from source or a testing `.deb` package), share an application
+  window via the desktop portal and PipeWire and show live annotations in calls with **Strayink
+  presentation**. On unsandboxed KDE Plasma 6.6+ Wayland, an opt-in KWin script also enables
+  full-screen and region sharing while hiding Strayink's windows in monitor captures (use **Copy**
+  to paste frames into calls).
+
 ## 0.2.0
 
 ### Added

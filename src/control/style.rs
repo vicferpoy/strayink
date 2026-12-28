@@ -35,6 +35,7 @@ pub const FONT: &[u8] = include_bytes!("../../assets/fonts/museo-moderno.ttf");
 
 // Nothing goes below 13 points, where this font's "rn" reads as "m".
 pub const TAB: TextStyle = TextStyle::new(19.0, 550.0).lh(26.0).tracking(-0.4);
+#[cfg(not(target_os = "linux"))]
 pub const SOURCE_NAME: TextStyle = TextStyle::new(16.0, 580.0).lh(21.0);
 pub const SESSION_NAME: TextStyle = TextStyle::new(18.0, 575.0).lh(24.0).tracking(-0.3);
 pub const LEAD: TextStyle = TextStyle::new(17.0, 530.0).lh(26.0);
@@ -214,6 +215,7 @@ pub fn picture(pixels: Option<&Pixels>, symbol: &'static Icon, [width, height]: 
 
 /// The two opposite corners that mark a source around its picture, `reach` points outside a box
 /// of `[width, height]`. They take no room of their own.
+#[cfg(not(target_os = "linux"))]
 pub fn corners([width, height]: [f32; 2], reach: f32) -> El {
     let shape = canvas_with(|[width, height], _| {
         let (long, short, radius, line) = (25.0, 13.0, 6.0, 2.0);

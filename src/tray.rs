@@ -46,18 +46,20 @@ const ITEMS: [(Action, &str); 6] = [
 ];
 
 /// The menu, which has more to offer while something is shared: `bar` says how its bar is then.
-pub fn menu(bar: Option<BarMode>) -> Vec<TrayItem> {
+pub fn menu(bar: Option<BarMode>, controls: bool) -> Vec<TrayItem> {
     let item = |action: Action, label: String| {
         let (_, id) = ITEMS.iter().find(|(other, _)| *other == action).expect("every entry is listed");
         TrayItem::Action { id: (*id).to_owned(), label, enabled: true }
     };
     let mut menu = vec![item(Action::Open, format!("Open {NAME}"))];
     if let Some(bar) = bar {
-        menu.extend([
-            match bar {
+        if controls {
+            menu.push(match bar {
                 BarMode::Shown => item(Action::HideBar, "Hide bar".to_owned()),
                 BarMode::Waiting | BarMode::Hidden => item(Action::ShowBar, "Show bar".to_owned()),
-            },
+            });
+        }
+        menu.extend([
             item(Action::ChangeSource, "Change what you share".to_owned()),
             item(Action::StopSharing, "Stop sharing".to_owned()),
         ]);

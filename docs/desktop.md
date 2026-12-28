@@ -11,6 +11,22 @@ icon next to the clock in `src/tray.rs`. For what they show and how they move, s
   closing the window quits. Otherwise only Quit ends the app, and it always ends the process.
 - **An overlay that is changed from outside its window needs `Tx::animated`**, or Rune applies the change
   without motion.
+- **Linux sessions (`src/linux/control.rs`) use a `760 × 520` minimum control size and omit the
+  overlay and the bar in window mode.** Below `640` height, opening the snapshots line hides the
+  underlying page until the line closes, and the header's device button closes the line. In window
+  sessions the control window stays open when a device connects, the tray menu omits **Show bar**
+  and **Hide bar**, and **Show presentation window** opens a separate borderless
+  `Strayink presentation` window (`SharedWindowSpec`, dragged by its content, resized from its
+  edges and closed with `Escape`) that composites the permitted clean frame and `Layers` with no
+  controls, showing no background image while capture is paused with zero connected devices and
+  resuming when one reconnects. While `kwin::checking()` is active for a Plasma monitor or region
+  check, the movable, resizable control window, overlay, bar and bar photo viewer all draw
+  `kwin::marker()`. On Plasma monitor or region sessions, the tray icon's menu is drawn by the
+  desktop shell outside Strayink's PID and is not excluded from monitor capture.
+- **On Wayland, a second launch brings the control window forward when started from a desktop
+  launcher or the tray icon.** From a terminal without an activation token, the desktop may only
+  mark it in the taskbar. Linux release builds require `zenity` or `kdialog` on `PATH` for fatal
+  startup `MessageDialog` alerts in `src/failure.rs`.
 
 ## Motion
 

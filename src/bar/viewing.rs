@@ -34,8 +34,13 @@ pub fn install<S>(app: &mut App<S>, bar: Handle, runtime: tokio::runtime::Handle
 
 /// The viewer over all of its window, which is over once another window has the focus.
 fn view(viewer: &Viewer, cx: &mut Cx<Viewer>) -> El {
+    #[cfg(target_os = "linux")]
+    if crate::linux::kwin::checking() { return crate::linux::kwin::marker() }
     let (width, height) = cx.window_size();
-    viewer::view(viewer, [width, height], cx).on_window_focus(|viewer: &mut Viewer, focused, _: &mut Tx| {
+    let root = viewer::view(viewer, [width, height], cx);
+    #[cfg(target_os = "linux")]
+    if super::dragging() { return root.inert().opacity(0.0) }
+    root.on_window_focus(|viewer: &mut Viewer, focused, _: &mut Tx| {
         if !focused {
             viewer.left();
         }
@@ -144,6 +149,8 @@ impl Bar {
     /// The picture is back: the print shows its paper again, and once it is on screen the viewer
     /// goes.
     fn land(&mut self) {
+        #[cfg(target_os = "linux")]
+        if super::dragging() { return }
         self.line.landed();
         self.motion.wake();
         let Some(viewer) = self.viewer.clone() else { return };
@@ -151,6 +158,8 @@ impl Bar {
         let done = move |bar: &mut Bar| {
             // Unless it was opened again meanwhile.
             if number == bar.openings {
+                #[cfg(target_os = "linux")]
+                if super::dragging() { return }
                 put_away(&viewer);
                 bar.line.free_full();
             }
@@ -163,6 +172,8 @@ impl Bar {
 
     /// Takes the viewer away at once, with no way back to the print.
     pub(super) fn drop_viewer(&mut self) {
+        #[cfg(target_os = "linux")]
+        if super::dragging() { return }
         if self.line.viewing().is_none() {
             return;
         }
@@ -177,7 +188,7 @@ impl Bar {
 }
 
 /// Gives the keys back to what had them and takes the viewer off the screen.
-fn put_away(viewer: &OverlayHandle<Viewer>) {
+pub(super) fn put_away(viewer: &OverlayHandle<Viewer>) {
     viewer.update(|viewer, _| viewer.clear());
     viewer.set_input(OverlayInput::None);
     viewer.release_keys();
