@@ -1,0 +1,7 @@
+{"browser":"159.0.8154.113","lab":"k66","modes":["moving+12+3","relay"]}
+{"navToFirstJpegMs":799.93,"size":[775,548]}
+{"mode":"moving","trial":1,"seconds":12.02,"cpuOneCorePct":0.08,"rssMiB":[238.6,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9],"clients":[{"jpeg":0,"jpegWithHeaderBytes":0,"inkEvents":48,"gapsMsNMedianP95Max":null}],"simPenEvents":0}
+{"mode":"moving","trial":2,"seconds":12.035,"cpuOneCorePct":0.08,"rssMiB":[226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9],"clients":[{"jpeg":0,"jpegWithHeaderBytes":0,"inkEvents":48,"gapsMsNMedianP95Max":null}],"simPenEvents":0}
+{"mode":"moving","trial":3,"seconds":12.031,"cpuOneCorePct":0.08,"rssMiB":[226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9,226.9],"clients":[{"jpeg":0,"jpegWithHeaderBytes":0,"inkEvents":48,"gapsMsNMedianP95Max":null}],"simPenEvents":0}
+{"navToFirstJpegMs":68.92,"size":[775,548]}
+{"syntheticCdpPressToPeerBeginMsNMedianP95Max":[45,2.82,3.54,5.45],"noBegin":0,"multiBegin":0}
