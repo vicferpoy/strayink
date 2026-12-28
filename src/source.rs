@@ -1,12 +1,16 @@
 //! What can be shared (a display, an application window or a region of a display) and where
 //! each one is.
 
+#[cfg(not(target_os = "linux"))]
 use xcap::image::{RgbaImage, imageops};
+#[cfg(not(target_os = "linux"))]
 use xcap::{Monitor, Window};
 
 /// Windows smaller than this, in xcap's units, are toolbars and helpers nobody wants to share.
+#[cfg(not(target_os = "linux"))]
 const MIN_WINDOW: (u32, u32) = (160, 100);
 /// The largest size of a thumbnail in the list of sources.
+#[cfg(not(target_os = "linux"))]
 const THUMBNAIL: (u32, u32) = (640, 400);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -17,6 +21,7 @@ pub struct Rect {
     pub height: u32,
 }
 
+#[cfg(any(not(target_os = "linux"), test))]
 impl Rect {
     pub fn intersection(self, other: Rect) -> Option<Rect> {
         let left = self.x.max(other.x);
@@ -29,6 +34,7 @@ impl Rect {
 }
 
 /// A display where xcap places it on the desktop: in pixels on Windows, in points on macOS.
+#[cfg(any(not(target_os = "linux"), test))]
 #[derive(Clone, Copy, Debug)]
 pub struct Display {
     pub id: u32,
@@ -39,6 +45,7 @@ pub struct Display {
     pub scale: f32,
 }
 
+#[cfg(any(not(target_os = "linux"), test))]
 impl Display {
     /// The whole display in its own pixels.
     fn pixels(&self) -> Rect {
@@ -82,6 +89,7 @@ impl Area {
 }
 
 /// The part of a window on the display that shows most of it.
+#[cfg(any(not(target_os = "linux"), test))]
 fn locate_window(window: Rect, displays: &[Display]) -> Option<Area> {
     displays
         .iter()
@@ -109,12 +117,14 @@ pub enum Source {
 
 /// The recorder and the follower use the same display geometry until Rune reports a change.
 #[derive(Default)]
+#[cfg(not(target_os = "linux"))]
 pub struct Locator {
     displays: Vec<Display>,
     #[cfg(target_os = "macos")]
     window: Option<Window>,
 }
 
+#[cfg(not(target_os = "linux"))]
 impl Locator {
     /// Where the source is now, or `None` if it is gone or minimized.
     pub fn locate(&mut self, source: Source) -> Option<Area> {
@@ -163,11 +173,13 @@ impl Locator {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 fn find_window(id: u32) -> Option<Window> {
     Window::all().ok()?.into_iter().find(|window| window.id().ok() == Some(id))
 }
 
 /// A source to pick from, with what it looks like.
+#[cfg(not(target_os = "linux"))]
 pub struct Choice {
     pub source: Source,
     pub title: String,
@@ -175,6 +187,7 @@ pub struct Choice {
     pub thumbnail: Option<RgbaImage>,
 }
 
+#[cfg(not(target_os = "linux"))]
 fn monitors() -> Vec<(Monitor, Display)> {
     let describe = |monitor: &Monitor| -> xcap::XCapResult<Display> {
         let scale = monitor.scale_factor()?;
@@ -187,16 +200,19 @@ fn monitors() -> Vec<(Monitor, Display)> {
     monitors.into_iter().filter_map(|monitor| describe(&monitor).ok().map(|display| (monitor, display))).collect()
 }
 
+#[cfg(not(target_os = "linux"))]
 fn all_displays() -> Vec<Display> {
     monitors().into_iter().map(|(_, display)| display).collect()
 }
 
+#[cfg(not(target_os = "linux"))]
 fn bounds(window: &Window) -> Option<Rect> {
     let x = window.x().ok()?;
     let y = window.y().ok()?;
     Some(Rect { x, y, width: window.width().ok()?, height: window.height().ok()? })
 }
 
+#[cfg(not(target_os = "linux"))]
 fn thumbnail(image: &RgbaImage) -> RgbaImage {
     let (width, height) = image.dimensions();
     let shrink = (width as f32 / THUMBNAIL.0 as f32).max(height as f32 / THUMBNAIL.1 as f32).max(1.0);
@@ -205,11 +221,13 @@ fn thumbnail(image: &RgbaImage) -> RgbaImage {
 }
 
 /// The display that starts at `origin` on the desktop.
+#[cfg(not(target_os = "linux"))]
 pub fn display_at(origin: (i32, i32)) -> Option<u32> {
     all_displays().into_iter().find(|display| (display.bounds.x, display.bounds.y) == origin).map(|display| display.id)
 }
 
 /// What a part of a display looks like now.
+#[cfg(not(target_os = "linux"))]
 pub fn preview(source: Source) -> Option<RgbaImage> {
     let area = Locator::default().locate(source)?;
     let (monitor, _) = monitors().into_iter().find(|(_, display)| display.id == area.display)?;
@@ -220,6 +238,7 @@ pub fn preview(source: Source) -> Option<RgbaImage> {
 }
 
 /// Every display, the main one first and the rest from left to right.
+#[cfg(not(target_os = "linux"))]
 pub fn displays() -> Vec<Choice> {
     let mut monitors = monitors();
     monitors.sort_by_key(|(monitor, display)| {
@@ -246,6 +265,7 @@ pub fn displays() -> Vec<Choice> {
 
 /// The application windows on the screen, front to back. Leaves out this app's own, minimized
 /// ones and those without a title.
+#[cfg(not(target_os = "linux"))]
 pub fn windows() -> Vec<Choice> {
     let displays = all_displays();
     let describe = |window: &Window| {

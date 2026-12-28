@@ -35,9 +35,14 @@ pub enum Action {
 /// Something to do to the clothesline.
 pub type Change = Box<dyn FnOnce(&mut Clothesline) + Send>;
 
+#[cfg(target_os = "linux")]
+pub(super) type Save = Arc<dyn Fn(Arc<Snapshot>) + Send + Sync>;
+
 /// What the clothesline needs from the view that embeds it, from any thread.
 #[derive(Clone)]
 pub struct Host {
+    #[cfg(target_os = "linux")]
+    pub save_in_control: Option<Save>,
     pub runtime: tokio::runtime::Handle,
     /// Makes a change later on the UI thread, then draws it.
     pub post: Arc<dyn Fn(Change) + Send + Sync>,
@@ -53,6 +58,9 @@ impl Host {
 
 /// The state of a view that has the clothesline in it.
 pub trait Embeds: 'static {
+    #[cfg(target_os = "linux")]
+    const OVERLAY: bool = false;
+
     fn line(&self) -> &Clothesline;
     fn line_mut(&mut self) -> &mut Clothesline;
     /// Opens a snapshot in the viewer, asked with the keyboard or the pointer.
@@ -558,6 +566,8 @@ impl Clothesline {
             })
             .collect();
         Some(Scene {
+            #[cfg(target_os = "linux")]
+            save_in_control: self.host.save_in_control.clone(),
             origin: self.pose(id)?,
             current,
             total: self.shots.len(),
@@ -589,6 +599,13 @@ impl Clothesline {
         if let Some(saved) = saved {
             self.tell(id, Action::Save, saved);
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn saved_from_bar(&mut self, id: u64, saved: bool) {
+        self.selected = id;
+        self.bring(id);
+        self.tell(id, Action::Save, saved);
     }
 
     /// Moves the viewer `delta` snapshots along, without wrapping.
@@ -930,6 +947,8 @@ impl Clothesline {
     /// Writes a snapshot where the person says.
     pub fn save<S: Embeds>(&mut self, id: u64, tx: &mut Tx) {
         let Some(shot) = self.shots.iter().find(|shot| shot.id == id).cloned() else { return };
+        #[cfg(target_os = "linux")]
+        if let Some(save) = &self.host.save_in_control { return save(shot) }
         self.saving = true;
         let host = self.host.clone();
         save_dialog(
@@ -1006,8 +1025,12 @@ impl Clothesline {
 /// What dragging a snapshot carries: the picture, and a file of it for what takes only files, such
 /// as a folder. The file is written if it is dropped there.
 pub fn drag_item(shot: &Arc<Snapshot>) -> DragItem {
+    #[cfg(target_os = "linux")]
+    crate::linux::kwin::before_external_window();
     let shot = shot.clone();
     let item = DragItem::new().png(shot.png.to_vec());
+    #[cfg(target_os = "linux")]
+    if !crate::linux::temp::can_promise() { return item }
     item.promise_bytes(file_name(&shot), move || Ok(shot.png.to_vec()))
 }
 
@@ -1021,6 +1044,8 @@ pub fn save_dialog<S: 'static>(
     answered: impl FnOnce(&mut S) + 'static,
     done: impl FnOnce(Option<bool>) + Send + 'static,
 ) {
+    #[cfg(target_os = "linux")]
+    let dialog = crate::linux::kwin::dialog();
     let options = FileDialogOptions {
         title: "Save snapshot".into(),
         file_name: Some(file_name(&shot)),
@@ -1028,6 +1053,8 @@ pub fn save_dialog<S: 'static>(
     }
     .filter("PNG image", &["png"]);
     tx.save_file(options, move |state: &mut S, answer, _| {
+        #[cfg(target_os = "linux")]
+        drop(dialog);
         answered(state);
         match answer {
             Ok(Some(path)) => {

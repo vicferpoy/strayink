@@ -17,6 +17,8 @@ const HIDDEN_GROUND: u32 = 0x493929;
 const NOTICE: [f32; 2] = [240.0, 31.0];
 
 pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
+    #[cfg(target_os = "linux")]
+    if crate::linux::kwin::checking() { return crate::linux::kwin::marker() }
     cx.help_look(style::help_look());
     bar.reduced.set(cx.is_reduced_motion());
     let live = &bar.live;
@@ -46,7 +48,7 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
         .child(middle(bar).live_offset(&live.middle).live_opacity(&live.rest))
         .child(end(bar).live_offset(&live.end).live_opacity(&live.rest))
         .children(notice(bar));
-    el().w_full()
+    let root = el().w_full()
         .h_full()
         .on_window_focus(|bar: &mut Bar, focused, tx: &mut Tx| bar.focus(Window::Bar, focused, tx))
         .on_pointer_move_local(|bar: &mut Bar, pointer: PointerEvent, tx: &mut Tx| {
@@ -55,7 +57,10 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
                 bar.hand_back();
             }
         })
-        .child(content)
+        .child(content);
+    #[cfg(target_os = "linux")]
+    if super::dragging() { return root.inert().opacity(0.0) }
+    root
 }
 
 /// What the folded bar says by itself, under it, or over it at the bottom of the screen. It looks

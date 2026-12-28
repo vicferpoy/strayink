@@ -59,14 +59,21 @@ fn source(state: &State, shared: &Shared, left: f32, [width, height]: [f32; 2]) 
     let id = picture_id(shared.source);
     // The picture gets lower with the line out, and what is under it closes up.
     let big = (left * 9.0 / 16.0).round();
-    let low = big.min(height - drawer::OPEN - 121.0);
+    #[cfg(target_os = "linux")]
+    let big = big.min(height - 184.0);
+    // The Linux window privacy note can wrap onto a second line.
+    #[cfg(target_os = "linux")]
+    let extra = if matches!(shared.source, Source::Window(_)) { 19.0 } else { 0.0 };
+    #[cfg(not(target_os = "linux"))]
+    let extra = 0.0;
+    let low = big.min(height - drawer::OPEN - 121.0 - extra);
     let high = move |depth: f32| mix(big, low, drawer::portion(depth)) - drawer::past(depth);
     let wide = move |depth: f32| left * high(depth) / big;
     let over = move |depth: f32| mix(20.0, 14.0, drawer::portion(depth));
     let under = move |depth: f32| mix(17.0, 10.0, drawer::portion(depth));
     // The names are 46 high and the line about privacy 19.
     let top = move |depth: f32| {
-        center(height, depth) - (high(depth) + over(depth) + 46.0 + under(depth) + 19.0) / 2.0
+        center(height, depth) - (high(depth) + over(depth) + 46.0 + under(depth) + 19.0 + extra) / 2.0
     };
     let x = move |depth: f32| SIDE + (left - wide(depth)) / 2.0;
 
@@ -93,6 +100,9 @@ fn source(state: &State, shared: &Shared, left: f32, [width, height]: [f32; 2]) 
         true => ("Can’t capture the screen. Trying again…", style::HIDDEN_INK),
         false => (mode.privacy(), style::SECONDARY),
     };
+    let privacy = style::label(note, style::SMALL, color);
+    #[cfg(target_os = "linux")]
+    let privacy = privacy.w(size[0]).wrap();
     let names = col()
         .grow(1.0)
         .w(0.0)
@@ -111,7 +121,11 @@ fn source(state: &State, shared: &Shared, left: f32, [width, height]: [f32; 2]) 
     let change = style::button("change", "Change what is shared", "Change", None, Weight::Raised)
         .live_offset(&change_offset)
         .on_press(move |state: &mut State, tx: &mut Tx| state.choose(mode, tx));
-    let picture = style::picture(state.preview.as_ref(), mode.symbol(), size)
+    #[cfg(not(target_os = "linux"))]
+    let preview = state.preview.as_ref();
+    #[cfg(target_os = "linux")]
+    let preview = None;
+    let picture = style::picture(preview, mode.symbol(), size)
         .key(id.clone())
         .matched(id)
         .matched_motion(style::SOURCE_TRAVEL);
@@ -139,8 +153,7 @@ fn source(state: &State, shared: &Shared, left: f32, [width, height]: [f32; 2]) 
                 .child(change),
         )
         .child(
-            style::label(note, style::SMALL, color)
-                .absolute(privacy_at[0], privacy_at[1])
+            privacy.absolute(privacy_at[0], privacy_at[1])
                 .live_offset(&privacy_offset),
         )
 }

@@ -2,19 +2,28 @@
 //! follows it.
 
 use std::sync::{Arc, Mutex, MutexGuard};
+#[cfg(not(target_os = "linux"))]
 use std::time::{Duration, Instant};
 
-use rune::{DisplayTarget, OverlayHandle, OverlayPlacement};
+use rune::OverlayHandle;
+use rune::{DisplayTarget, OverlayPlacement};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::paint::Layers;
 use crate::server::Canvas;
-use crate::source::{Area, Locator, Source};
+use crate::source::{Area, Source};
+#[cfg(not(target_os = "linux"))]
+use crate::source::Locator;
+#[cfg(target_os = "linux")]
+#[path = "linux/desktop.rs"]
+mod desktop;
 
 /// How often a shared window is checked for having moved, changed size or gone away.
+#[cfg(not(target_os = "linux"))]
 const FOLLOW_INTERVAL: Duration = Duration::from_millis(150);
 
+#[cfg(not(target_os = "linux"))]
 #[derive(Default)]
 struct Tracking {
     locator: Locator,
@@ -29,9 +38,11 @@ pub struct Shared {
     pub title: String,
     pub detail: String,
     pub area: Area,
+    #[cfg(not(target_os = "linux"))]
     tracking: Arc<Mutex<Tracking>>,
 }
 
+#[cfg(not(target_os = "linux"))]
 impl Shared {
     fn tracking(&self) -> MutexGuard<'_, Tracking> {
         self.tracking.lock().expect("no code panics while locating a source")
@@ -56,6 +67,7 @@ impl Status {
     }
 
     /// Whether a shared window is still where it was last seen.
+    #[cfg(not(target_os = "linux"))]
     pub fn in_place(&self) -> bool {
         match self {
             Status::Sharing(shared) if matches!(shared.source, Source::Window(_)) => {
@@ -100,6 +112,8 @@ struct Screens {
     displays: Vec<rune::Display>,
     /// Counts the times sharing started, so that the outline makes its entrance each time.
     starts: u64,
+    #[cfg(target_os = "linux")]
+    feed: desktop::Feed,
 }
 
 #[derive(Clone)]
@@ -120,8 +134,12 @@ impl Sharing {
     ) -> Self {
         let status = watch::Sender::new(Status::Idle);
         let on_screen = watch::Sender::new(OnScreen { outline: true, bar: BarMode::Waiting });
-        let screens = Arc::new(Mutex::new(Screens { displays, starts: 0 }));
+        let screens = Arc::new(Mutex::new(Screens { displays, starts: 0, #[cfg(target_os = "linux")] feed: Default::default() }));
         let sharing = Self { status, on_screen, screens, canvas, overlay };
+        #[cfg(target_os = "linux")]
+        let _ = runtime;
+        #[cfg(not(target_os = "linux"))]
+        {
         let follower = sharing.clone();
         std::thread::spawn(move || {
             let mut status = follower.status.subscribe();
@@ -139,6 +157,7 @@ impl Sharing {
                 }
             }
         });
+        }
         sharing
     }
 
@@ -146,10 +165,10 @@ impl Sharing {
     #[cfg(test)]
     pub fn showing(canvas: Canvas, area: Area) -> Self {
         let source = Source::Display(area.display);
-        let shared = Shared { source, title: String::new(), detail: String::new(), area, tracking: Arc::default() };
+        let shared = Shared { source, title: String::new(), detail: String::new(), area, #[cfg(not(target_os = "linux"))] tracking: Arc::default() };
         let status = watch::Sender::new(Status::Sharing(shared));
         let on_screen = watch::Sender::new(OnScreen { outline: true, bar: BarMode::Waiting });
-        let screens = Arc::new(Mutex::new(Screens { displays: Vec::new(), starts: 1 }));
+        let screens = Arc::new(Mutex::new(Screens { displays: Vec::new(), starts: 1, #[cfg(target_os = "linux")] feed: Default::default() }));
         Self { status, on_screen, screens, canvas, overlay: OverlayHandle::disconnected() }
     }
 
@@ -159,6 +178,7 @@ impl Sharing {
 
     /// Starts sharing `source`, clearing the drawing if it is something else. Returns whether it
     /// is still there to be shared.
+    #[cfg(not(target_os = "linux"))]
     pub fn start(&self, source: Source, title: String, detail: String) -> bool {
         let mut screens = self.lock();
         let mut tracking = Tracking::default();
@@ -179,6 +199,7 @@ impl Sharing {
     }
 
     /// Catches up with the shared source and returns how long until the next check is due.
+    #[cfg(not(target_os = "linux"))]
     fn refresh(&self, displays_changed: bool) -> Duration {
         let screens = self.lock();
         let status = self.status.borrow();
@@ -214,7 +235,12 @@ impl Sharing {
 
     /// Stops sharing: the tablets are told that there is nothing to see.
     pub fn stop(&self) {
+        #[cfg(not(target_os = "linux"))]
         let screens = self.lock();
+        #[cfg(target_os = "linux")]
+        let mut screens = self.lock();
+        #[cfg(target_os = "linux")]
+        screens.feed.clear();
         if self.status.borrow().area().is_none() {
             return;
         }
@@ -232,11 +258,24 @@ impl Sharing {
     /// Follows displays being added, removed or changed.
     pub fn set_displays(&self, displays: Vec<rune::Display>) {
         let mut screens = self.lock();
+        #[cfg(target_os = "linux")]
+        if screens.displays != displays {
+            screens.feed.layout.send_replace(());
+            if matches!(&*self.status.borrow(), Status::Sharing(s) if !matches!(s.source, Source::Window(_))) {
+                screens.feed.clear();
+                self.overlay.hide();
+                self.canvas.unshare();
+                self.status.send_replace(Status::Lost(crate::linux::copy::GEOMETRY_MISSING.to_owned()));
+                self.rest_bar(&screens);
+            }
+        }
         screens.displays = displays;
+        #[cfg(not(target_os = "linux"))]
         if let Some(area) = self.status.borrow().area() {
             self.place(&screens, area);
         }
         drop(screens);
+        #[cfg(not(target_os = "linux"))]
         self.refresh(true);
         // The usable part of a display can change while what is shared stays where it was.
         self.status.send_modify(|_| {});

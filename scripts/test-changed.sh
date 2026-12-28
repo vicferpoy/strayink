@@ -10,6 +10,8 @@ changed=$(git diff --name-only --no-renames "$base"; git ls-files --others --exc
 filters=()
 while read -r file; do
   case $file in
+    src/linux/* | src/control/picker.rs)
+      if [[ $(uname -s) == Linux ]]; then filters+=(linux:: control::picker:: screen:: flows::live_screen flows::stop_sharing); fi ;;
     src/ink.rs) filters+=(flows::shared_drawing) ;;
     src/source.rs) filters+=(source::) ;;
     src/screen.rs | crates/strayink-capture/*) filters+=(screen:: flows::live_screen) ;;

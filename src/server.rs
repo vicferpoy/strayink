@@ -274,6 +274,8 @@ impl Drop for Tablet<'_> {
         let lost = self.lost && canvas.lock().screen().is_some();
         self.session.tablets.send_modify(|count| {
             *count -= 1;
+            #[cfg(target_os = "linux")]
+            if *count == 0 { self.session.screen.discard_frames() }
             // While another one is connected, only the count changes.
             canvas.set_lost(lost && *count == 0);
         });
@@ -487,6 +489,9 @@ async fn receive_drawing(
     }
     let frozen = data[0] & FROZEN != 0;
     let sharing = session.canvas.lock().screen().is_some();
+    // Frozen exports arrive fully composed and bypass the live picture's permit.
+    #[cfg(target_os = "linux")]
+    let sharing = sharing && !crate::linux::failed();
     let (screen, snapshots) = (session.screen.clone(), session.snapshots.clone());
     let keep = move || -> Result<Option<ClipboardImage>, Box<dyn std::error::Error>> {
         if !sharing {
@@ -529,7 +534,7 @@ async fn receive_drawing(
 async fn serve_screen(mut socket: WebSocket, session: Session) {
     let mut pictures = session.screen.pictures();
     pictures.mark_changed();
-    let mut shown = None;
+    let mut shown: Option<Arc<Picture>> = None;
     let mut scratch = EncodeScratch::default();
     loop {
         // A tablet can leave while the screen is still. Release its picture and buffers then.
@@ -550,6 +555,12 @@ async fn serve_screen(mut socket: WebSocket, session: Session) {
             scratch = EncodeScratch::default();
             continue;
         };
+        #[cfg(target_os = "linux")]
+        let current = {
+            if !picture.allowed() { continue }
+            if shown.as_ref().is_some_and(|last| !last.allowed()) { shown = None }
+            picture.clone()
+        };
         let previous: Option<Arc<Picture>> = shown.replace(picture.clone());
         let compare = move || {
             let changes = picture.changes_since(previous.as_deref(), &mut scratch);
@@ -558,6 +569,11 @@ async fn serve_screen(mut socket: WebSocket, session: Session) {
         let Ok((buffers, changes)) = tokio::task::spawn_blocking(compare).await else { return };
         scratch = buffers;
         let Some(changes) = changes else { continue };
+        #[cfg(target_os = "linux")]
+        if !current.allowed() {
+            shown = None;
+            continue;
+        }
         if socket.send(Message::Binary(changes)).await.is_err() {
             return;
         }

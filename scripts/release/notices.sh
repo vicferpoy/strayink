@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Collect the notices for both packages from the same locked dependency graph.
+# Collect the notices for all packages from the same locked dependency graph.
 set -euo pipefail
 mkdir -p target
 cargo metadata --locked --format-version 1 > target/release-metadata.json

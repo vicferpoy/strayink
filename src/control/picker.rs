@@ -10,9 +10,13 @@ use rune::{
 };
 
 use super::style::{self, Weight};
-use super::{Page, State, pixels};
+use super::State;
+#[cfg(not(target_os = "linux"))]
+use super::{Page, pixels};
 use crate::screen;
-use crate::source::{self, Area, Rect, Source};
+use crate::source::{Area, Rect};
+#[cfg(not(target_os = "linux"))]
+use crate::source::{self, Source};
 
 /// Regions can't be smaller than this, in points.
 const MIN_SIDE: f32 = 40.0;
@@ -43,15 +47,28 @@ pub struct Pickers {
     app: AppHandle<State>,
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) struct RegionRequest {
+    pub logical: (i32, i32),
+    pub shown: tokio::sync::oneshot::Sender<bool>,
+    pub reply: tokio::sync::oneshot::Sender<Rect>,
+}
+
 pub struct Picker {
+    #[cfg(target_os = "linux")]
+    logical: [f32; 2],
     runtime: tokio::runtime::Handle,
     index: usize,
+    #[cfg(not(target_os = "linux"))]
     origin: (i32, i32),
+    #[cfg(target_os = "linux")]
+    reply: Mutex<Option<tokio::sync::oneshot::Sender<Rect>>>,
     scale: f32,
     /// The size of the display in points.
     size: [f32; 2],
     selection: Option<Selection>,
     drag: Option<(Grab, Selection)>,
+    #[cfg(not(target_os = "linux"))]
     app: AppHandle<State>,
     open: Layers,
 }
@@ -66,13 +83,20 @@ fn close(layers: &Layers) {
 }
 
 impl Pickers {
+    #[cfg(target_os = "linux")]
+    pub fn dismiss(&self) { close(&self.open) }
+
     pub fn new(app: AppHandle<State>) -> Self {
         Self { open: Layers::default(), app }
     }
 
     /// Puts a layer over each of `displays`, with `current` selected on its own. That one gets the
     /// keys, so that they act on the selection; a press on another layer moves them there.
-    pub fn open(&self, displays: &[rune::Display], current: Option<Area>, runtime: &tokio::runtime::Handle) {
+    pub fn open(&self, displays: &[rune::Display], current: Option<Area>, runtime: &tokio::runtime::Handle,
+        #[cfg(target_os = "linux")] request: RegionRequest,
+    ) {
+        #[cfg(target_os = "linux")]
+        let (mut reply, mut shown) = (Some(request.reply), Some(request.shown));
         close(&self.open);
         let selected = current.and_then(|area| displays.iter().position(|display| origin(display) == area.origin));
         for (index, display) in displays.iter().enumerate() {
@@ -80,11 +104,17 @@ impl Pickers {
             let picker = Picker {
                 runtime: runtime.clone(),
                 index,
+                #[cfg(not(target_os = "linux"))]
                 origin: origin(display),
+                #[cfg(target_os = "linux")]
+                reply: Mutex::new(reply.take()),
+                #[cfg(target_os = "linux")]
+                logical: [request.logical.0 as f32, request.logical.1 as f32],
                 scale,
                 size,
                 selection: current.filter(|_| selected == Some(index)).map(|area| area.points()),
                 drag: None,
+                #[cfg(not(target_os = "linux"))]
                 app: self.app.clone(),
                 open: self.open.clone(),
             };
@@ -102,6 +132,10 @@ impl Pickers {
                 (spec.options(options).on_key(key), picker)
             });
             layer.show();
+            #[cfg(target_os = "linux")]
+            if let Some(shown) = shown.take() {
+                layer.after_presented(move |_, outcome, _| { let _ = shown.send(outcome.is_presented()); });
+            }
             if index == selected.unwrap_or(0) {
                 layer.request_keys();
             }
@@ -122,38 +156,82 @@ fn measure(display: &rune::Display) -> (f32, [f32; 2]) {
     (scale, [display.size.0, display.size.1].map(|side| side as f32 / scale))
 }
 
+#[cfg(target_os = "linux")]
+fn region_pixels([x, y, w, h]: Selection, [width, height]: [f32; 2], scale: f32) -> Selection {
+    // Round the endpoints, not the length independently of the origin.
+    let [left, top, right, bottom] = [x, y, (x + w).min(width), (y + h).min(height)].map(|p| (p * scale).round());
+    [left, top, right - left, bottom - top]
+}
+
+// Wayland can clamp the pointer to the last logical point. Only snap an edge
+// dragged out to that point. Keyboard adjustments still move one physical pixel.
+#[cfg(target_os = "linux")]
+fn edge_delta(grab: Grab, held: Selection, start: [f32; 2], at: [f32; 2], logical: [f32; 2], size: [f32; 2]) -> [f32; 2] {
+    let sides = match grab {
+        Grab::New => [1, 1],
+        Grab::Resize(x, y) => [x, y],
+        Grab::Move => [0, 0],
+    };
+    std::array::from_fn(|i| {
+        let delta = at[i] - start[i];
+        let last = logical[i] - 1.0;
+        if sides[i] == 1 && delta > 0.0 && at[i] >= last && held[i] + held[i + 2] + delta >= last {
+            size[i] - held[i] - held[i + 2]
+        } else {
+            delta
+        }
+    })
+}
+
 impl Picker {
     fn cancel(&self) {
+        #[cfg(target_os = "linux")]
+        self.reply.lock().unwrap().take();
         close(&self.open);
+        #[cfg(not(target_os = "linux"))]
         self.app.focus();
     }
 
     /// Shares the selection, if there is one.
     fn confirm(&self, by_keys: bool) {
         let Some(selection) = self.selection else { return };
+        #[cfg(not(target_os = "linux"))]
         let [x, y, width, height] = selection.map(|points| (points * self.scale).round());
+        #[cfg(target_os = "linux")]
+        let [x, y, width, height] = region_pixels(selection, self.size, self.scale);
         let rect = Rect { x: x as i32, y: y as i32, width: width as u32, height: height as u32 };
+        #[cfg(not(target_os = "linux"))]
         let (app, origin) = (self.app.clone(), self.origin);
+        #[cfg(target_os = "linux")]
+        let reply = self.reply.lock().unwrap().take();
         close(&self.open);
         self.runtime.spawn(async move {
             tokio::time::sleep(HIDE_DELAY).await;
-            let capture = tokio::task::spawn_blocking(move || {
-                let source = Source::Region(source::display_at(origin)?, rect);
-                Some((source, source::preview(source)))
-            });
-            let Ok(Some((source, preview))) = capture.await else { return app.focus() };
-            app.update(move |state, tx| {
-                let detail = format!("{} × {}", rect.width, rect.height);
-                // From another window, so no input of this one asks for the motion.
-                tx.animated();
-                state.share(source, "Region".to_owned(), detail, preview.map(pixels), tx);
-                // This window is still minimized, so the focus has to wait until it draws. It also
-                // doesn't know whether a key confirmed over there.
-                if state.page == Page::Session {
-                    tx.focus_when_shown("change", by_keys);
-                }
-            });
-            app.focus();
+            #[cfg(target_os = "linux")]
+            {
+                let _ = by_keys;
+                if let Some(done) = reply { let _ = done.send(rect); }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let capture = tokio::task::spawn_blocking(move || {
+                    let source = Source::Region(source::display_at(origin)?, rect);
+                    Some((source, source::preview(source)))
+                });
+                let Ok(Some((source, preview))) = capture.await else { return app.focus() };
+                app.update(move |state, tx| {
+                    let detail = format!("{} × {}", rect.width, rect.height);
+                    // From another window, so no input of this one asks for the motion.
+                    tx.animated();
+                    state.share(source, "Region".to_owned(), detail, preview.map(pixels), tx);
+                    // This window is still minimized, so the focus has to wait until it draws. It also
+                    // doesn't know whether a key confirmed over there.
+                    if state.page == Page::Session {
+                        tx.focus_when_shown("change", by_keys);
+                    }
+                });
+                app.focus();
+            }
         });
     }
 
@@ -167,7 +245,10 @@ impl Picker {
             self.drag = Some((grab, held));
         }
         let Some((grab, held)) = self.drag else { return };
+        #[cfg(not(target_os = "linux"))]
         let delta = [at[0] - start[0], at[1] - start[1]];
+        #[cfg(target_os = "linux")]
+        let delta = edge_delta(grab, held, start, at, self.logical, self.size);
         // A press that hasn't moved yet keeps the selection as it is.
         if delta != [0.0, 0.0] {
             self.selection = Some(dragged(grab, held, delta, self.size));
@@ -342,8 +423,10 @@ fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
 
 /// The size of the selection in pixels, inside its top left corner.
 fn readout(picker: &Picker, [x, y, width, height]: Selection) -> El {
-    let pixels = |points: f32| (points * picker.scale).round() as u32;
-    let (width, height) = (pixels(width), pixels(height));
+    #[cfg(not(target_os = "linux"))]
+    let [width, height] = [width, height].map(|points| (points * picker.scale).round() as u32);
+    #[cfg(target_os = "linux")]
+    let [_, _, width, height] = region_pixels([x, y, width, height], picker.size, picker.scale).map(|p| p as u32);
     row()
         .key("size")
         .pin(Some(x + 4.0), Some(y + 4.0), None, None)
@@ -383,4 +466,29 @@ fn toolbar(top: f32, width: f32, contents: [Option<El>; 3]) -> El {
         .label("Region actions")
         .children(contents.into_iter().flatten());
     col().key("place").pin(Some(0.0), Some(top), None, None).w(width).items_center().child(bar)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn fractional_region_stays_inside_the_granted_display() {
+    assert_eq!(region_pixels([101., 101., 1179., 619.], [1280., 720.], 1.5), [152., 152., 1768., 928.]);
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn fractional_drag_reaches_the_last_pixel_without_snapping_keyboard_steps() {
+    let scale = 1366.0 / 1093.0;
+    let size = [1366.0 / scale, 768.0 / scale];
+    let logical = [1093.0, 614.0];
+    let start = [584., 256.];
+    let held = [584., 256., 0., 0.];
+    let drag = |at| dragged(Grab::New, held, edge_delta(Grab::New, held, start, at, logical, size), size);
+    let edge = drag([1092., 613.]);
+    assert_eq!(region_pixels(edge, size, scale), [730., 320., 636., 448.]);
+    assert_eq!(region_pixels(drag([1091., 612.]), size, scale), [730., 320., 634., 445.]);
+    // Grabbing a resize handle off center must not pull the edge across the gap.
+    let offset = edge_delta(Grab::Resize(1, 1), [584., 256., 500., 350.], [1090., 612.], [1092., 613.], logical, size);
+    assert_eq!(offset, [2., 1.]);
+    let smaller = dragged(Grab::Resize(1, 1), edge, [-1.0 / scale; 2], size);
+    assert_eq!(region_pixels(smaller, size, scale), [730., 320., 635., 447.]);
 }

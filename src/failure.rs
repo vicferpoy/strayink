@@ -40,19 +40,25 @@ pub fn panic(info: &std::panic::PanicHookInfo<'_>) {
 
 /// Prints the error and, in release builds, shows it in a message of the system.
 pub fn report(error: &(dyn Error + 'static)) {
+    if error.is::<PortTaken>() {
+        startup(error, "Another program is using the connection it needs. Restart the computer, then open Strayink again.");
+    } else {
+        show(error, "Strayink had to close", "Open Strayink again. If it keeps happening, restart the computer.");
+    }
+}
+
+pub fn startup(error: &dyn Error, advice: &str) {
+    show(error, "Strayink couldn’t start", advice);
+}
+
+fn show(error: &dyn Error, message: &str, advice: &str) {
+    #[cfg(target_os = "linux")]
+    crate::linux::stop_for_failure();
     eprintln!("{error}");
     // Debug builds have the console, and some run unattended, where a message would wait forever.
     if cfg!(debug_assertions) {
         return;
     }
-    let (message, advice) = if error.is::<PortTaken>() {
-        (
-            "Strayink couldn’t start",
-            "Another program is using the connection it needs. Restart the computer, then open Strayink again.",
-        )
-    } else {
-        ("Strayink had to close", "Open Strayink again. If it keeps happening, restart the computer.")
-    };
     let detail = format!("{advice}\n\nDetails: {error}");
     MessageDialog::error(message).title("Strayink").detail(detail).show();
 }

@@ -49,6 +49,8 @@ impl Shelf {
     pub fn new(handle: AppHandle<State>, snapshots: Snapshots, runtime: &tokio::runtime::Handle) -> Self {
         let (post, close, tell) = (handle.clone(), handle.clone(), handle);
         let host = Host {
+            #[cfg(target_os = "linux")]
+            save_in_control: None,
             runtime: runtime.clone(),
             post: Arc::new(move |change: Change| {
                 post.update(move |state, tx| {
@@ -205,6 +207,20 @@ impl State {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn save_from_bar(&mut self, shot: Arc<crate::snapshots::Snapshot>, tx: &mut Tx) {
+        let id = shot.id;
+        let handle = self.handle.clone();
+        self.handle.show();
+        crate::snapshots::save_dialog(self.control.runtime.clone(), shot, tx, |_: &mut State| {}, move |saved| {
+            let Some(saved) = saved else { return };
+            handle.update(move |state, tx| {
+                state.open_line(tx);
+                state.shelf.line.saved_from_bar(id, saved);
+            });
+        });
+    }
+
     fn open_line(&mut self, tx: &mut Tx) {
         self.control.actions.bar.give_to_window();
         let keys = tx.by_keys();
@@ -225,6 +241,8 @@ impl State {
 
     /// Takes the line back, on its way out of sight.
     pub(super) fn close_line(&mut self, tx: &mut Tx) {
+        #[cfg(target_os = "linux")]
+        if crate::linux::kwin::drag_wait().is_some() { return }
         if !self.shelf.open() {
             return;
         }
@@ -241,6 +259,8 @@ impl State {
 
     /// Takes the line and a photo away at once, as when the window goes or the bar takes them.
     pub(super) fn retire_line(&mut self) {
+        #[cfg(target_os = "linux")]
+        if crate::linux::kwin::drag_wait().is_some() { return }
         self.drop_photo();
         let shelf = &mut self.shelf;
         if !shelf.line.out() {
@@ -310,6 +330,12 @@ impl State {
 
     /// One frame, `now` seconds after the app started. Says whether the view has to be built again.
     pub(super) fn tick(&mut self, now: f64, tx: &mut Tx) -> bool {
+        // Rune dispatches drag completion to the original element path.
+        #[cfg(target_os = "linux")]
+        if let Some(wait) = crate::linux::kwin::drag_wait() {
+            tx.wake_after(wait);
+            return false;
+        }
         let mut rebuild = self.shelf.stale.replace(false);
         if self.shelf.depth.moving() {
             let shelf = &mut self.shelf;

@@ -3,40 +3,50 @@
 use std::error::Error;
 use std::io::Cursor;
 use std::sync::Arc;
+#[cfg(not(target_os = "linux"))]
 use std::sync::mpsc::RecvTimeoutError;
+#[cfg(not(target_os = "linux"))]
 use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
+#[cfg(not(target_os = "linux"))]
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use xcap::image::{ImageFormat, ImageReader, RgbaImage, imageops};
-use xcap::{CaptureRegion, FrameBufferPool, Monitor, VideoRecorderOptions};
+#[cfg(not(target_os = "linux"))]
+use xcap::{CaptureRegion, Monitor, VideoRecorderOptions};
+use xcap::FrameBufferPool;
 
 use crate::sharing::Status;
 use crate::snapshots::Kind;
-use crate::source::{Rect, Source};
+use crate::source::Source;
+use crate::source::Rect;
 
-const MAX_FPS: u32 = 15;
+pub(crate) const MAX_FPS: u32 = 15;
 const JPEG_QUALITY: u8 = 80;
 /// JPEG compresses blocks of this many pixels per side.
 const JPEG_BLOCK: usize = 8;
 /// Keep small buffers between updates even when only a few pixels change.
 const SMALL_BUFFER: usize = 256 * 1024;
+#[cfg(not(target_os = "linux"))]
 const RETRY_DELAY: Duration = Duration::from_secs(1);
 /// How long recording has to keep failing before anyone is told.
+#[cfg(not(target_os = "linux"))]
 const STALLED_AFTER: Duration = Duration::from_secs(3);
 /// How often recording checks, while the screen is still, that a tablet is still there and what
 /// is shared hasn't changed.
+#[cfg(not(target_os = "linux"))]
 const IDLE_CHECK: Duration = Duration::from_millis(100);
 /// How long what is shared has to stay in a place before its picture goes out. A moved window is
 /// reported in its new place before the screen shows it there, and a picture takes a moment to
 /// arrive.
+#[cfg(not(target_os = "linux"))]
 const SETTLE: Duration = Duration::from_millis(200);
 
 /// Windows starts with all our windows excluded. Only the ink may become visible in
 /// other captures, once our own recorder has excluded it. macOS filters its own recording.
-pub const HIDE_OVERLAY: bool = cfg!(windows);
+pub const HIDE_OVERLAY: bool = cfg!(any(windows, target_os = "linux"));
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -48,6 +58,8 @@ pub struct Picture {
     bgra: bool,
     pixels: Vec<u8>,
     pool: Option<FrameBufferPool>,
+    #[cfg(target_os = "linux")]
+    permit: Option<(crate::linux::Permit, u64)>,
 }
 
 impl Drop for Picture {
@@ -96,6 +108,49 @@ impl EncodeScratch {
 }
 
 impl Picture {
+    #[cfg(target_os = "linux")]
+    pub fn captured(frame: crate::linux::Frame, permit: crate::linux::Permit) -> Self {
+        let crate::linux::Frame { width, height, bgra, pixels } = frame;
+        // An authorization granted later must never retroactively release an old frame.
+        let permit = if permit.allowed() { permit } else { crate::linux::Permit::default() };
+        Self { width, height, bgra, pixels, permit: Some((permit.clone(), permit.epoch())), pool: None }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn allowed(&self) -> bool {
+        self.permit.as_ref().map_or(cfg!(test), |(permit, epoch)| permit.allowed() && permit.epoch() == *epoch)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn size(&self) -> [u32; 2] {
+        [self.width as u32, self.height as u32]
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn authorized_by(&self, permit: &crate::linux::Permit) -> bool {
+        self.permit.as_ref().is_some_and(|(p, _)| p.same(permit))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn region(self: &Arc<Self>, rect: Rect, pool: &FrameBufferPool) -> Option<Arc<Self>> {
+        let area = self.crop_area(rect);
+        if rect.x < 0 || rect.y < 0 || area.left != rect.x as usize || area.top != rect.y as usize
+            || area.right - area.left != rect.width as usize || area.bottom - area.top != rect.height as usize {
+            return None;
+        }
+        Some(self.cropped(area, pool))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn rgba(&self) -> RgbaImage {
+        let mut pixels = self.pixels.clone();
+        for p in pixels.as_chunks_mut::<4>().0 {
+            if self.bgra { p.swap(0, 2) }
+            p[3] = 255;
+        }
+        RgbaImage::from_raw(self.width as u32, self.height as u32, pixels).expect("validated frame")
+    }
+
     fn whole(&self) -> Area {
         Area { left: 0, top: 0, right: self.width, bottom: self.height }
     }
@@ -115,6 +170,7 @@ impl Picture {
             .map(move |row| &row[area.left * 4..area.right * 4])
     }
 
+    #[cfg(any(not(target_os = "linux"), test))]
     fn matches(&self, area: Area, previous: &Picture) -> bool {
         if self.bgra != previous.bgra
             || (previous.width, previous.height) != (area.right - area.left, area.bottom - area.top) {
@@ -141,7 +197,7 @@ impl Picture {
         let (width, height) = (area.right - area.left, area.bottom - area.top);
         let mut pixels = pool.take(area.bytes());
         self.copy_rows(area, &mut pixels);
-        Arc::new(Picture { width, height, bgra: self.bgra, pixels, pool: Some(pool.clone()) })
+        Arc::new(Picture { width, height, bgra: self.bgra, pixels, pool: Some(pool.clone()), #[cfg(target_os = "linux")] permit: self.permit.clone() })
     }
 
     /// What a tablet showing `previous` needs to show this picture, if they differ: the width and
@@ -253,14 +309,17 @@ impl Picture {
 impl From<RgbaImage> for Picture {
     fn from(image: RgbaImage) -> Self {
         let (width, height) = (image.width() as usize, image.height() as usize);
-        Self { width, height, bgra: false, pixels: image.into_raw(), pool: None }
+        Self { width, height, bgra: false, pixels: image.into_raw(), pool: None, #[cfg(target_os = "linux")] permit: None }
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 type Publisher = watch::Sender<Option<Arc<Picture>>>;
+#[cfg(not(target_os = "linux"))]
 type Target = (Source, Rect);
 
 /// Publishes the shared part of the pictures of one display.
+#[cfg(not(target_os = "linux"))]
 struct Cropper<'a> {
     publisher: &'a Publisher,
     stalled: &'a watch::Sender<bool>,
@@ -279,6 +338,7 @@ struct Cropper<'a> {
     place: Option<(Target, Instant)>,
 }
 
+#[cfg(not(target_os = "linux"))]
 impl Cropper<'_> {
     /// What this recording can show, until the display or the recorder's crop changes.
     fn target(&self, status: &Status) -> Option<Target> {
@@ -354,19 +414,33 @@ impl Cropper<'_> {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 fn recovered(stalled: &watch::Sender<bool>) {
     stalled.send_if_modified(|stalled| std::mem::replace(stalled, false));
 }
 
 #[derive(Clone)]
 pub struct Screen {
+    #[cfg(target_os = "linux")]
+    sharing: Option<crate::sharing::Sharing>,
     pictures: watch::Receiver<Option<Arc<Picture>>>,
     status: watch::Receiver<Status>,
 }
 
 impl Screen {
+    #[cfg(target_os = "linux")]
+    pub fn linux(sharing: &crate::sharing::Sharing) -> Self {
+        Self { sharing: Some(sharing.clone()), pictures: sharing.pictures(), status: sharing.status() }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn discard_frames(&self) {
+        if let Some(sharing) = &self.sharing { sharing.discard_frames() }
+    }
+
     /// Records on its own thread while something is shared and `tablets` is above zero, and sets
     /// `stalled` while that keeps failing.
+    #[cfg(not(target_os = "linux"))]
     pub fn spawn(
         runtime: Handle,
         tablets: watch::Receiver<usize>,
@@ -410,7 +484,7 @@ impl Screen {
     /// A screen that shows `pictures` instead of recording.
     #[cfg(test)]
     pub fn showing(pictures: watch::Receiver<Option<Arc<Picture>>>) -> Self {
-        Self { pictures, status: watch::channel(Status::Idle).1 }
+        Self { #[cfg(target_os = "linux")] sharing: None, pictures, status: watch::channel(Status::Idle).1 }
     }
 
     /// The latest picture of the screen.
@@ -433,7 +507,12 @@ impl Screen {
     /// The latest picture with `drawing`, a PNG painted by a tablet, on top.
     pub fn annotated(&self, drawing: &[u8]) -> Result<RgbaImage> {
         let picture = self.pictures.borrow().clone().ok_or("there is no picture of the screen yet")?;
-        picture.with_drawing(drawing)
+        #[cfg(target_os = "linux")]
+        if !picture.allowed() { return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into()) }
+        let result = picture.with_drawing(drawing);
+        #[cfg(target_os = "linux")]
+        if !picture.allowed() { return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into()) }
+        result
     }
 }
 
@@ -457,6 +536,7 @@ pub fn png(image: &RgbaImage) -> Result<Arc<[u8]>> {
 
 /// Publishes what is shared every time it changes, until the last tablet leaves or sharing moves
 /// to another display.
+#[cfg(not(target_os = "linux"))]
 fn record(
     publisher: &Publisher,
     stalled: &watch::Sender<bool>,
@@ -575,6 +655,7 @@ fn record(
     Ok(())
 }
 
+#[cfg(not(target_os = "linux"))]
 fn monitor(id: u32) -> Result<Monitor> {
     Monitor::all()?
         .into_iter()
@@ -591,7 +672,7 @@ mod tests {
         for (x, y) in white {
             pixels[(y * width + x) * 4..][..4].fill(255);
         }
-        Picture { width, height, bgra: false, pixels, pool: None }
+        Picture { width, height, bgra: false, pixels, pool: None, #[cfg(target_os = "linux")] permit: None }
     }
 
     #[test]
