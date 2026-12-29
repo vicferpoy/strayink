@@ -383,7 +383,9 @@ impl Bar {
         #[cfg(target_os = "linux")]
         if dragging() { return }
         if self.line.out() && !self.motion.line() && self.motion.drawer() == 0.0 {
-            self.line.forget();
+            if *self.handle.owner.borrow() == Owner::Neither {
+                self.line.forget();
+            }
             self.line.put_away();
             self.stale = true;
         }

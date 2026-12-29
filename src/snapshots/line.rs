@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rune::{Anim, Cursor, El, Icon, SurfaceFit, Tx, col, el, row, spacer, text};
 
 use super::art;
-use super::clothesline::{Action, Clothesline, Embeds, drag_item, peg_tilt, print_size, resting_tilt};
+use super::clothesline::{Action, Clothesline, Embeds, drag_item, peg_tilt, print_size};
 use super::theme::{self, color};
 use super::{Kind, Snapshot};
 use crate::control::style::{self, paint};
@@ -166,8 +166,6 @@ fn print<S: Embeds>(line: &Clothesline, shot: &Arc<Snapshot>) -> Option<El> {
     let at = line.prints.get(&id)?;
     let hot = line.is_hot(id);
     let pivot = -theme::PIVOT / height;
-    let straight = if hot { -resting_tilt(id) } else { 0.0 };
-    let scale = if hot { theme::LIFT } else { 1.0 };
 
     let ring = (line.cursor == Some(id)).then(|| {
         el().absolute(-5.0, -5.0).size(width + 10.0, height + 10.0).radius(11.0).border(2.0, paint(style::PAPER))
@@ -177,10 +175,8 @@ fn print<S: Embeds>(line: &Clothesline, shot: &Arc<Snapshot>) -> Option<El> {
         .size(width, height)
         .live_offset(&at.fall)
         .origin(0.5, pivot)
-        .rotate(straight)
-        .rotate_motion(theme::SETTLE)
-        .scale(scale)
-        .scale_motion(theme::SETTLE)
+        .live_rotation(&at.straighten)
+        .live_scale(&at.scale)
         .child(paper::<S>(line, shot, width, height))
         .children(ring)
         // Its paper is in the viewer. It goes and comes back between two frames, never fading.

@@ -79,8 +79,10 @@ pub enum Event {
     Saved(u64, Option<bool>),
     Delete,
     Undo,
-    /// Back to the line, `keys` if the keyboard was used.
-    Close { keys: bool },
+    /// Back to the line, where Shift+Delete asks before clearing everything.
+    Close { keys: bool, confirm_clear: bool },
+    /// Cancel any question on the line when the return is reversed.
+    Reopened,
     /// It is over its print again.
     Landed,
     /// Its picture is being dragged somewhere else.
@@ -251,6 +253,10 @@ impl Viewer {
         }
     }
 
+    pub fn set_reduced(&self, reduced: bool) {
+        self.reduced.set(reduced);
+    }
+
     /// Draws the picture over its print, for whoever opened it with or without the keyboard.
     pub fn show(&mut self, scene: Scene, keys: bool) {
         self.state = State::Held;
@@ -283,6 +289,9 @@ impl Viewer {
         } else if old.id() == scene.id() {
             // Others came or went before it.
             self.slide.at += current - old.current as f32;
+        } else if (current - self.slide.at).abs() > 1.0 {
+            // Home, End or quick steps can leave the old picture outside the new scene.
+            self.slide.set(current);
         }
         let origin = old.origin;
         self.scene = Some(Scene { origin, ..scene });
@@ -316,7 +325,8 @@ impl Viewer {
 
     /// The person went elsewhere, unless it is to say where to save.
     pub fn left(&mut self) {
-        if !self.saving && self.state != State::Landed {
+        // Even after landing, someone can switch windows before the bar presents the paper.
+        if !self.saving && self.shown() {
             (self.tell)(Event::Left);
         }
     }
@@ -326,8 +336,10 @@ impl Viewer {
         let Some(scene) = &mut self.scene else { return };
         scene.origin = origin;
         let current = scene.current;
-        self.left_from = self.actual.then(|| self.rect_of(current)).flatten();
-        self.actual = false;
+        if self.actual {
+            self.left_from = self.rect_of(current);
+            self.actual = false;
+        }
         self.slide.set(current as f32);
         self.state = State::Closing;
         tx.wake_after(Duration::ZERO);
@@ -335,6 +347,7 @@ impl Viewer {
 
     /// Fades away, with nothing left to go back to.
     pub fn dismiss(&mut self, tx: &mut Tx) {
+        self.flight.set(self.flight.at);
         self.state = State::Gone;
         tx.wake_after(Duration::ZERO);
     }
@@ -356,9 +369,11 @@ impl Viewer {
         let seconds = self.clock.map_or(1.0 / 120.0, |then| (now - then).min(0.05) as f32);
         self.clock = Some(now);
         let closing = self.state == State::Closing;
-        // The menu comes once it is nearly dark, and leaves before anything else.
-        let menu = if self.state == State::Open && self.flight.at > 0.76 { 1.0 } else { 0.0 };
-        let goal = if closing { 0.0 } else { 1.0 };
+        let goal = match self.state {
+            State::Closing => 0.0,
+            State::Gone => self.flight.at,
+            _ => 1.0,
+        };
         let present = if self.state == State::Gone { 0.0 } else { 1.0 };
         if self.reduced.get() {
             self.flight.set(goal);
@@ -366,6 +381,8 @@ impl Viewer {
             self.slide.set(current);
             self.presence.set(present);
         }
+        // The menu comes once it is nearly dark, and leaves before anything else.
+        let menu = if self.state == State::Open && self.flight.at > 0.76 { 1.0 } else { 0.0 };
         let mut moving = self.flight.step(goal, if closing { 27.0 } else { 24.0 }, seconds);
         moving |= self.menu.step(menu, if menu > 0.0 { 32.0 } else { 46.0 }, seconds);
         moving |= self.slide.step(current, 29.0, seconds);
@@ -385,7 +402,7 @@ impl Viewer {
 
     /// Escape, the close button or a press beside the picture.
     fn leave(&mut self) {
-        (self.tell)(Event::Close { keys: self.keys });
+        (self.tell)(Event::Close { keys: self.keys, confirm_clear: false });
     }
 
     /// A press on the picture or beside it: it reverses the way back, and otherwise closes, unless
@@ -401,7 +418,9 @@ impl Viewer {
     }
 
     fn reopen(&mut self, tx: &mut Tx) {
+        self.actual = self.left_from.take().is_some();
         self.state = State::Open;
+        (self.tell)(Event::Reopened);
         tx.wake_after(Duration::ZERO);
     }
 
@@ -422,9 +441,8 @@ impl Viewer {
     }
 
     fn undo(&mut self) {
-        if self.scene.as_ref().is_some_and(|scene| scene.removed > 0) {
-            (self.tell)(Event::Undo);
-        }
+        // While the last photo fades, only the line knows what can be restored.
+        (self.tell)(Event::Undo);
     }
 
     fn save<S: Shows>(&mut self, tx: &mut Tx) {
@@ -466,6 +484,11 @@ impl Viewer {
             Key::Right => self.step(1),
             Key::Home => self.step(isize::MIN),
             Key::End => self.step(isize::MAX),
+            Key::Delete if event.mods.shift => {
+                if matches!(self.state, State::Open | State::Closing | State::Landed) {
+                    (self.tell)(Event::Close { keys: true, confirm_clear: true });
+                }
+            }
             Key::Delete => self.delete(),
             _ if event.is_command('z') => self.undo(),
             _ if event.is_command('c') => self.copy(),
@@ -583,7 +606,7 @@ impl Viewer {
 /// The viewer over a room of `[width, height]` points, which starts at the corner of its parent.
 pub fn view<S: Shows>(viewer: &Viewer, [width, height]: [f32; 2], cx: &mut Cx<S>) -> El {
     cx.help_look(style::help_look());
-    viewer.reduced.set(cx.is_reduced_motion());
+    viewer.set_reduced(cx.is_reduced_motion());
     viewer.room.set([width, height]);
     viewer.scale.set(cx.env().scale);
     // Everything moves by the values here, so that whatever comes or goes does so at once.
@@ -617,14 +640,15 @@ pub fn view<S: Shows>(viewer: &Viewer, [width, height]: [f32; 2], cx: &mut Cx<S>
     });
 
     let menu = parts.menu.then(|| {
-        row()
+        let menu = row()
             .key("menu-place")
             .absolute(0.0, height - theme::MENU_FROM_BOTTOM)
             .w(width)
             .justify_center()
             .live_offset(&viewer.live.menu)
             .live_opacity(&viewer.live.come)
-            .child(menu_bar::<S>(viewer, scene))
+            .child(menu_bar::<S>(viewer, scene));
+        if viewer.state == State::Open { menu } else { menu.inert() }
     });
     root.role("dialog")
         .label("Snapshot viewer")
