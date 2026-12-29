@@ -146,7 +146,7 @@ impl Format {
         // The verification band can be anywhere on the monitor, even outside the
         // selected region. Check the original rows in place, never their padding.
         let rows = bytes.chunks(stride).take(height).map(|line| &line[..row]);
-        let marked = check.then(|| rows.clone().any(|line| super::kwin::marked(line, width, self.bgra)));
+        let marked = check.then(|| rows.clone().any(|line| super::kwin::marked(line, self.bgra)));
         let bounds = Rect { x: 0, y: 0, ..crop };
         let region = region.unwrap_or(bounds);
         if bounds.intersection(region) != Some(region) { return None }
@@ -359,6 +359,13 @@ mod tests {
         assert_eq!(unpack(region, false).unwrap().marked, None);
         for rect in [Rect { x: 9, ..region }, Rect { y: -1, ..region }, Rect { height: 0, ..region }] {
             assert!(unpack(rect, true).is_none());
+        }
+
+        // The eighth band is on the next row or in the padding. Neither completes the marker.
+        let narrow = Format { width: 7, height: 2, ..format };
+        for stride in [28, 32] {
+            let frame = narrow.unpack(&bytes[56..], stride, None, None, &pool, true).unwrap();
+            assert_eq!(frame.marked, Some(false));
         }
     }
 }

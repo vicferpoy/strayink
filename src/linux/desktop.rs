@@ -6,18 +6,13 @@ use crate::linux::Permit;
 use crate::screen::Picture;
 use crate::source::Rect;
 
+#[derive(Default)]
 pub(super) struct Feed {
     pub(super) layout: watch::Sender<()>,
     permit: Option<Permit>,
     preview: Option<rune::Pixels>,
     stalled: Option<watch::Sender<bool>>,
     pictures: watch::Sender<Option<Arc<Picture>>>,
-}
-
-impl Default for Feed {
-    fn default() -> Self {
-        Self { layout: watch::Sender::new(()), permit: None, preview: None, stalled: None, pictures: watch::Sender::new(None) }
-    }
 }
 
 impl Feed {
@@ -153,9 +148,6 @@ impl Sharing {
         let mut screens = self.lock();
         if !screens.feed.owns(permit) { return }
         screens.feed.clear();
-        self.overlay.hide();
-        self.canvas.unshare();
-        self.status.send_replace(Status::Lost(reason.to_owned()));
-        self.rest_bar(&screens);
+        self.finish(&screens, Status::Lost(reason.to_owned()));
     }
 }

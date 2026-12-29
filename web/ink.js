@@ -7,7 +7,6 @@ const BRUSHES = ["pen", "fineliner", "marker", "highlighter", "brush", "calligra
 /** Brushes that can be painted piece by piece while they are drawn, as long as they are opaque. */
 const APPENDABLE = ["pen", "fineliner", "marker"];
 const DIRECTIONAL = ["line", "arrow", "doublearrow", "elbow"];
-const CLOSED = ["rectangle", "rounded", "ellipse", "triangle", "diamond", "star", "bubble"];
 
 const ELLIPSE_SIDES = 96;
 const QUADRATIC_STEPS = 12;
@@ -84,9 +83,7 @@ function distinct(points) {
 
 const distance = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 const between = (a, b, t) =>
-  a.length === 2
-    ? [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-    : [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 const disc = (center, radius) => ({ center, radius });
 const line = (points, closed = false) => ({ points, closed });
@@ -517,7 +514,7 @@ function geometry(stroke, screen, box, start) {
     default: {
       const lines = outline(tool, first, last, width);
       const stroked = layer(color, 1, { lines, width });
-      if (!CLOSED.includes(tool) || fill === "outline") return [stroked];
+      if (!lines[0]?.closed || fill === "outline") return [stroked];
       const inside = layer(color, fill === "tint" ? TINT_ALPHA : 1, { areas: [{ polygon: lines[0].points }] });
       return [inside, stroked];
     }
@@ -544,9 +541,8 @@ function boxAround(points, reach, width = 1, height = 1, start = 0) {
   return [left - reach, top - reach, right + reach, bottom + reach];
 }
 
-/** Whether two boxes come closer than `gap`. */
-const meet = ([a, b, c, d], [left, top, right, bottom], gap = 0) =>
-  a - gap <= right && left <= c + gap && b - gap <= bottom && top <= d + gap;
+const meet = ([a, b, c, d], [left, top, right, bottom]) =>
+  a <= right && left <= c && b <= bottom && top <= d;
 
 /**
  * The most areas filled as one path. Chrome takes most of a second to fill the thousands of
@@ -764,13 +760,11 @@ let cachedScreen = null;
 export function forget() {
   erasable = new WeakMap();
   boxes = new WeakMap();
-  cachedScreen = null;
 }
 
 function ensureScreen(screen) {
   if (!cachedScreen || cachedScreen[0] !== screen[0] || cachedScreen[1] !== screen[1]) {
-    erasable = new WeakMap();
-    boxes = new WeakMap();
+    forget();
     cachedScreen = [screen[0], screen[1]];
   }
 }

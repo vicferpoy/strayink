@@ -3,7 +3,7 @@
 use rune::{El, ScrollSpec, Transition, Tx, col, el, row};
 
 use super::style::{self, Weight};
-use super::{Mode, SIDE, State, connected, drawer, pair, picture_id};
+use super::{SIDE, State, connected, drawer, pair};
 use crate::sharing::{Shared, Status};
 use crate::source::Source;
 use crate::spring::mix;
@@ -161,7 +161,6 @@ fn source(state: &State, shared: &Shared, left: f32, [width, height]: [f32; 2]) 
 }
 
 fn details(state: &State, shared: &Shared, size: [f32; 2]) -> (El, El, El, El) {
-    let id = picture_id(shared.source);
     // What the line under the name shows, and how it is read out.
     let detail = match shared.source {
         Source::Window(_) => (shared.detail != shared.title).then(|| [shared.detail.clone(), shared.detail.clone()]),
@@ -170,7 +169,7 @@ fn details(state: &State, shared: &Shared, size: [f32; 2]) -> (El, El, El, El) {
             Some([format!("{} × {}", rect.width, rect.height), format!("{} by {} pixels", rect.width, rect.height)])
         }
     };
-    let mode = Mode::of(shared.source);
+    let mode = shared.source.kind();
     let (note, color) = match state.stalled {
         true => ("Can’t capture the screen. Trying again…", style::HIDDEN_INK),
         false => (mode.privacy(), style::SECONDARY),
@@ -197,9 +196,6 @@ fn details(state: &State, shared: &Shared, size: [f32; 2]) -> (El, El, El, El) {
     let preview = state.control.sharing.preview();
     #[cfg(not(target_os = "linux"))]
     let preview = &state.preview;
-    let picture = style::picture(preview.as_ref(), mode.symbol(), size)
-        .key(id.clone())
-        .matched(id)
-        .matched_motion(style::SOURCE_TRAVEL);
+    let picture = style::picture(shared.source, preview.as_ref(), size);
     (picture, names, change, privacy)
 }

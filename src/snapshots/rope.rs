@@ -377,7 +377,6 @@ impl Rope {
         let loads = self.loads();
         let last = KNOTS - 1;
         (self.heights[0], self.heights[last]) = (self.ends.at, self.ends.at);
-        (self.speeds[0], self.speeds[last]) = (0.0, 0.0);
         for (i, load) in loads.iter().enumerate().take(last).skip(1) {
             let pull = TENSION * (self.heights[i - 1] + self.heights[i + 1] - 2.0 * self.heights[i]);
             self.speeds[i] += STEP * (pull + load - DRAG * self.speeds[i]) - 0.2 * across;

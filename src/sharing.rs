@@ -230,12 +230,7 @@ impl Sharing {
                 self.place(&screens, area);
                 self.status.send_replace(Status::Sharing(Shared { area, ..shared }));
             }
-            None => {
-                self.overlay.hide();
-                self.canvas.unshare();
-                self.status.send_replace(Status::Lost(shared.title));
-                self.rest_bar(&screens);
-            }
+            None => self.finish(&screens, Status::Lost(shared.title)),
         }
         FOLLOW_INTERVAL
     }
@@ -258,10 +253,7 @@ impl Sharing {
         if self.status.borrow().area().is_none() {
             return;
         }
-        self.overlay.hide();
-        self.canvas.unshare();
-        self.status.send_replace(Status::Idle);
-        self.rest_bar(&screens);
+        self.finish(&screens, Status::Idle);
     }
 
     /// The displays connected now.
@@ -277,10 +269,7 @@ impl Sharing {
             screens.feed.layout.send_replace(());
             if matches!(&*self.status.borrow(), Status::Sharing(s) if !matches!(s.source, Source::Window(_))) {
                 screens.feed.clear();
-                self.overlay.hide();
-                self.canvas.unshare();
-                self.status.send_replace(Status::Lost(crate::linux::copy::GEOMETRY_MISSING.to_owned()));
-                self.rest_bar(&screens);
+                self.finish(&screens, Status::Lost(crate::linux::copy::GEOMETRY_MISSING.to_owned()));
             }
         }
         screens.displays = displays;
@@ -315,8 +304,11 @@ impl Sharing {
         self.show_outline(&screens);
     }
 
-    /// What is shared next gets its bar when a device connects to it.
-    fn rest_bar(&self, _screens: &Screens) {
+    /// End the share under the screens lock. The next one gets its bar when a device connects.
+    fn finish(&self, _screens: &Screens, status: Status) {
+        self.overlay.hide();
+        self.canvas.unshare();
+        self.status.send_replace(status);
         self.on_screen.send_if_modified(|on_screen| {
             std::mem::replace(&mut on_screen.bar, BarMode::Waiting) != BarMode::Waiting
         });

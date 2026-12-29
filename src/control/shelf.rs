@@ -234,7 +234,6 @@ impl State {
         let fresh = !shelf.line.out();
         shelf.line.show(shelf.width.get());
         shelf.depth.set_open(true);
-        shelf.depth.set_scrolls(shelf.line.scrolls());
         shelf.depth.wake();
         if keys {
             if fresh {
@@ -419,11 +418,8 @@ impl State {
                 }
             }
             Event::Landed => {
-                shelf.viewer.clear();
-                shelf.line.landed();
-                shelf.line.free_full();
-                shelf.depth.wake();
-                if let Some((key, ring)) = shelf.focus_after.take() {
+                self.drop_photo();
+                if let Some((key, ring)) = self.shelf.focus_after.take() {
                     tx.focus(key, ring);
                 }
             }

@@ -26,8 +26,7 @@ pub(super) struct Desktop {
     kwin_available: Option<bool>,
     previews_open: bool,
     pub error: Option<&'static str>,
-    pub(super) compact: std::cell::Cell<bool>,
-    pub(super) native: watch::Receiver<Option<WindowHandle>>,
+    native: watch::Receiver<Option<WindowHandle>>,
     presentation: Option<WindowHandle>,
     audience: Option<Permit>,
     reopen: Option<Permit>,
@@ -42,9 +41,10 @@ struct Background {
 }
 
 impl Desktop {
-    pub fn install(app: App<State>, control: &Control) -> (App<State>, Self) {
-        let (created, native) = watch::channel(None);
-        let app = app.window_options(WindowOptions::default().borderless(true)).on_window(move |handle| { created.send_replace(Some(handle.clone())); });
+    pub fn install(
+        app: App<State>, control: &Control, native: watch::Receiver<Option<WindowHandle>>,
+    ) -> (App<State>, Self) {
+        let app = app.window_options(WindowOptions::default().borderless(true));
         let handle = app.handle();
         let overlay = control.sharing.overlay_handle();
         control.layers.on_rebuild(move || {
@@ -66,7 +66,7 @@ impl Desktop {
                 if received.await.is_err() { break }
             }
         });
-        (app, Self { native, pending: None, kwin_available: Some(false), previews_open: false, error: None, compact: Default::default(),
+        (app, Self { native, pending: None, kwin_available: Some(false), previews_open: false, error: None,
             presentation: None, audience: None, reopen: None, shown: None, background: None })
     }
 

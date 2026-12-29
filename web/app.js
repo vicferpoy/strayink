@@ -771,7 +771,6 @@ async function takeSnapshot() {
   }
 }
 
-/** The computer kept the snapshot that was awaited, or it did not. */
 function snapshotTaken(saved) {
   if (!taking) return;
   taking = false;
@@ -1289,7 +1288,6 @@ canvas.addEventListener(moveEvent, (event) => {
   if (!pen.finger) hover(event);
 });
 
-/** Forgets what the pen is doing. */
 function dropPen() {
   clearTimeout(pen?.timer);
   if (pen?.selection?.request) cancelAnimationFrame(pen.selection.request);
@@ -1613,7 +1611,6 @@ function connect() {
   function resize(size) {
     screen = size;
     clearHover();
-    forget();
     fit();
   }
 

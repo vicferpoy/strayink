@@ -7,18 +7,13 @@ use std::cell::{Cell, RefCell};
 
 use rune::Live;
 
-use crate::spring::{Spring, Steps};
+use crate::spring::{DRAWER_IN, DRAWER_OUT, QUIET_STEPS, Spring, Steps};
 pub use crate::spring::smooth;
 
 /// How far down the line reaches, without and with a scrollbar.
 const DEPTH: [f32; 2] = crate::snapshots::WINDOW.depth;
 /// The depth of the line while nothing scrolls, which the page makes room for.
 pub const OPEN: f32 = DEPTH[0];
-/// The `(stiffness, damping)` of coming out, and of going back.
-const OUT: (f32, f32) = (390.0, 32.0);
-const IN: (f32, f32) = (530.0, 43.0);
-/// Let a fresh push or knock reach the cord before testing for rest.
-const QUIET: u32 = 5;
 
 #[derive(Default)]
 pub struct Depth {
@@ -68,9 +63,6 @@ impl Depth {
 
     /// Something was done to what moves with it: it goes on until that is still too.
     pub fn wake(&mut self) {
-        if !self.moving {
-            self.steps = Steps::default();
-        }
         (self.quiet, self.moving) = (0, true);
     }
 
@@ -82,13 +74,13 @@ impl Depth {
         let goal = self.goal();
         let mut steps = self.steps;
         steps.advance(seconds, || {
-            self.spring.step(goal, if self.open { OUT } else { IN });
+            self.spring.step(goal, if self.open { DRAWER_OUT } else { DRAWER_IN });
             step();
             self.quiet = self.quiet.saturating_add(1);
         });
         self.steps = steps;
         let near = (self.spring.at - goal).abs() < 0.125 && self.spring.velocity.abs() < 1.0;
-        if self.quiet >= QUIET && near && !rope_moving {
+        if self.quiet >= QUIET_STEPS && near && !rope_moving {
             self.settle();
         } else {
             self.show();

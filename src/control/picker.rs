@@ -16,7 +16,7 @@ use super::{Page, pixels};
 use crate::screen;
 use crate::source::{Area, Rect};
 #[cfg(not(target_os = "linux"))]
-use crate::source::{self, Source};
+use crate::source;
 
 /// Regions can't be smaller than this, in points.
 const MIN_SIDE: f32 = 40.0;
@@ -224,16 +224,12 @@ impl Picker {
             }
             #[cfg(not(target_os = "linux"))]
             {
-                let capture = tokio::task::spawn_blocking(move || {
-                    let source = Source::Region(source::display_at(origin)?, rect);
-                    Some((source, source::preview(source)))
-                });
+                let capture = tokio::task::spawn_blocking(move || source::region(origin, rect));
                 let Ok(Some((source, preview))) = capture.await else { return app.focus() };
                 app.update(move |state, tx| {
-                    let detail = format!("{} × {}", rect.width, rect.height);
                     // From another window, so no input of this one asks for the motion.
                     tx.animated();
-                    state.share(source, "Region".to_owned(), detail, preview.map(pixels), tx);
+                    state.share(source, "Region".to_owned(), String::new(), preview.map(pixels), tx);
                     // This window is still minimized, so the focus has to wait until it draws. It also
                     // doesn't know whether a key confirmed over there.
                     if state.page == Page::Session {

@@ -19,7 +19,8 @@ use xcap::{CaptureRegion, Monitor, VideoRecorderOptions};
 use xcap::FrameBufferPool;
 
 use crate::sharing::Status;
-use crate::snapshots::Kind;
+use crate::source::Kind;
+#[cfg(not(target_os = "linux"))]
 use crate::source::Source;
 #[cfg(any(not(target_os = "linux"), test))]
 use crate::source::Rect;
@@ -497,7 +498,7 @@ impl Screen {
     #[cfg(not(target_os = "linux"))]
     pub fn spawn(
         runtime: Handle,
-        tablets: watch::Receiver<usize>,
+        mut tablets: watch::Receiver<usize>,
         sharing: crate::sharing::Sharing,
         stalled: watch::Sender<bool>,
     ) -> Self {
@@ -505,7 +506,6 @@ impl Screen {
         let (publisher, pictures) = watch::channel(None);
         let screen = Self { pictures, status: status.clone(), #[cfg(test)] simulated: false };
         std::thread::spawn(move || {
-            let mut waiting = tablets.clone();
             // Since when every attempt has failed without a picture.
             let mut failing = None;
             loop {
@@ -513,7 +513,7 @@ impl Screen {
                     failing = None;
                     recovered(&stalled);
                 }
-                if runtime.block_on(waiting.wait_for(|count| *count > 0)).is_err()
+                if runtime.block_on(tablets.wait_for(|count| *count > 0)).is_err()
                     || runtime.block_on(status.wait_for(|status| status.area().is_some())).is_err()
                 {
                     break;
@@ -553,11 +553,7 @@ impl Screen {
         if self.simulated { return Some(Kind::Screen) }
         let status = self.status.borrow();
         let Status::Sharing(shared) = &*status else { return None };
-        (shared.share == share).then_some(match shared.source {
-            Source::Display(_) => Kind::Screen,
-            Source::Window(_) => Kind::Window,
-            Source::Region(..) => Kind::Region,
-        })
+        (shared.share == share).then_some(shared.source.kind())
     }
 
     /// A frame can outlive its share in the watch channel or while being encoded.

@@ -12,10 +12,10 @@ use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rune::{Cx, El, Icon, Key, KeyEvent, Live, Phase, Pixels, Shadow, SurfaceFit, Tx, WheelEvent, el, row};
+use rune::{Cx, El, Icon, Key, KeyEvent, Live, Phase, Pixels, SurfaceFit, Tx, WheelEvent, el, row};
 
 use super::clothesline::{Action, drag_item, save_dialog};
-use super::theme::{self, color};
+use super::theme;
 use super::{Snapshot, art};
 use crate::control::style::{self, paint};
 
@@ -32,15 +32,12 @@ pub struct Pose {
 }
 
 /// A snapshot and where it is in the row.
-#[derive(Clone)]
 pub struct Plane {
     pub index: usize,
     pub shot: Arc<Snapshot>,
-    pub preview: Pixels,
 }
 
 /// What the viewer shows.
-#[derive(Clone)]
 pub struct Scene {
     #[cfg(target_os = "linux")]
     pub(super) save_in_control: Option<super::clothesline::Save>,
@@ -396,8 +393,8 @@ impl Viewer {
                 (self.tell)(Event::Landed);
             }
         }
-        self.publish();
-        self.parts() != self.built.get()
+        self.publish(scene);
+        self.parts(scene) != self.built.get()
     }
 
     /// Escape, the close button or a press beside the picture.
@@ -549,8 +546,7 @@ impl Viewer {
 }
 
 impl Viewer {
-    fn parts(&self) -> Parts {
-        let Some(scene) = &self.scene else { return Parts::default() };
+    fn parts(&self, scene: &Scene) -> Parts {
         let mut pictures = [false; 3];
         for plane in &scene.planes {
             pictures[plane.index % 3] |= (plane.index as f32 - self.slide.at).abs() < 1.0;
@@ -566,8 +562,7 @@ impl Viewer {
     }
 
     /// Moves the elements to where things are now.
-    fn publish(&self) {
-        let Some(scene) = &self.scene else { return };
+    fn publish(&self, scene: &Scene) {
         let (flight, presence) = (self.flight.at.max(0.0), self.presence.at.clamp(0.0, 1.0));
         self.live.dark.set(flight.min(1.0) * presence);
         let [width, _] = self.room.get();
@@ -612,14 +607,14 @@ pub fn view<S: Shows>(viewer: &Viewer, [width, height]: [f32; 2], cx: &mut Cx<S>
     // Everything moves by the values here, so that whatever comes or goes does so at once.
     let root = el().size(width, height).instant_changes();
     let Some(scene) = &viewer.scene else { return root };
-    viewer.publish();
-    let parts = viewer.parts();
+    viewer.publish(scene);
+    let parts = viewer.parts(scene);
     viewer.built.set(parts);
     let dark = el()
         .key("dark")
         .absolute(0.0, 0.0)
         .size(width, height)
-        .fill(color(theme::BACKDROP))
+        .fill(paint(theme::BACKDROP))
         .live_opacity(&viewer.live.dark)
         .hit()
         .on_press(|state: &mut S, tx: &mut Tx| state.viewer().press(tx));
@@ -672,26 +667,23 @@ fn picture<S: Shows>(viewer: &Viewer, scene: &Scene, plane: &Plane, corners: boo
             .key(format!("paper-{id}"))
             .absolute(0.0, 0.0)
             .radius(7.0 * round)
-            .fill(color(theme::WHITE))
+            .fill(paint(theme::WHITE))
             .live_rect(&moving.paper)
             .live_rotation(&moving.turn)
             .live_opacity(&moving.rim);
-        let paper = theme::PRINT_SHADOW.into_iter().fold(paper, |paper, (y, blur, alpha)| {
-            let shade = rune::Color::BLACK.alpha(alpha);
-            paper.box_shadow(Shadow { x: 0.0, y, blur, spread: 0.0, color: shade, inset: false })
-        });
+        let paper = art::lifted(paper, theme::PRINT_SHADOW);
         let matte = el()
             .key(format!("matte-{id}"))
             .absolute(0.0, 0.0)
             .radius(4.0 * round)
-            .fill(color(theme::MATTE))
+            .fill(paint(theme::MATTE))
             .live_rect(&moving.inside)
             .live_rotation(&moving.turn)
             .live_opacity(&moving.rim);
         [paper, matte]
     });
 
-    let pixels = scene.full.as_ref().filter(|(full, _)| *full == id).map_or(&plane.preview, |(_, full)| full);
+    let pixels = scene.full.as_ref().filter(|(full, _)| *full == id).map_or(&plane.shot.preview, |(_, full)| full);
     let shot = plane.shot.clone();
     let picture = el()
         .key(format!("picture-{id}"))
@@ -791,7 +783,7 @@ fn menu_bar<S: Shows>(viewer: &Viewer, scene: &Scene) -> El {
         .items_center()
         .radius(11.0)
         .fill(paint(style::SURFACE))
-        .border(1.0, color(theme::EDGE))
+        .border(1.0, paint(theme::EDGE))
         .hit()
         // Its blank parts are not the backdrop.
         .on_press(|_: &mut S| {})

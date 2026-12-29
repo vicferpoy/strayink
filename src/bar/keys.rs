@@ -2,24 +2,16 @@
 //! never takes it, so that a click on the bar leaves the keys with the app below. Losing them here,
 //! and not to the bar, means the person went elsewhere, which takes the line back.
 
-use rune::{App, El, KeyEvent, KeyPolicy, OverlayHandle, OverlayInput, OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, Tx, el};
+use rune::{App, El, KeyEvent, KeyPolicy, OverlayHandle, OverlayPlacement, OverlaySpec, Tx, el};
 
 use super::{Handle, Window};
-use crate::screen;
 
 pub struct Keys {
     bar: Handle,
 }
 
 pub fn install<S>(app: &mut App<S>, bar: Handle) -> OverlayHandle<Keys> {
-    let options = OverlayOptions {
-        placement: Some(at([0.0, 0.0])),
-        level: OverlayLevel::AboveOverlays,
-        input: OverlayInput::None,
-        keys: KeyPolicy::OnDemand,
-        exclude_from_capture: screen::HIDE_OVERLAY,
-        ..Default::default()
-    };
+    let options = super::overlay_options(at([0.0, 0.0]), KeyPolicy::OnDemand);
     let spec = OverlaySpec::new("Strayink snapshots", (1.0, 1.0), view)
         .options(options)
         .on_key(|keys: &mut Keys, event: &KeyEvent, tx: &mut Tx| {

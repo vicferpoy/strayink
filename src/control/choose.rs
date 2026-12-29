@@ -11,11 +11,9 @@ use rune::{
 use rune::{Shape, canvas};
 use super::style::{self, Weight};
 #[cfg(not(target_os = "linux"))]
-use super::{Card, picture_id};
+use super::Card;
 use super::{HEADER, Mode, Page, SIDE, State, drawer};
 use crate::sharing::Status;
-#[cfg(not(target_os = "linux"))]
-use crate::source::Source;
 use crate::spring::mix;
 
 /// The room around the scrolling list, inside the window's margins. The corners that mark a card
@@ -396,17 +394,13 @@ fn windows(state: &State, [width, _]: [f32; 2], frame: Frame) -> Option<El> {
 #[cfg(not(target_os = "linux"))]
 fn picture_box(state: &State, card: &Card, [width, height]: [f32; 2]) -> El {
     let shared = state.is_shared(card.source);
-    let id = picture_id(card.source);
     let corners = style::corners([width, height], CORNER_REACH)
         .key("corners")
         .group_opacity(if shared { 1.0 } else { 0.0 }, 1.0)
         .scale(if shared { 1.0 } else { 0.965 })
         .group_scale(if shared { 1.0 } else { 1.0 / 0.965 })
         .group_motion(style::fade(0.16), style::fade(0.16));
-    let picture = style::picture(card.thumbnail.as_ref(), Mode::of(card.source).symbol(), [width, height])
-        .key(id.clone())
-        .matched(id)
-        .matched_motion(style::SOURCE_TRAVEL);
+    let picture = style::picture(card.source, card.thumbnail.as_ref(), [width, height]);
     el().size(width, height).child(picture).child(corners)
 }
 
@@ -449,7 +443,7 @@ fn pressable(state: &State, card: &Card, base: El) -> El {
     let shared = state.is_shared(card.source);
     let name = [Some(card.title.as_str()), detail(card), shared.then_some("currently shared")];
     let name = name.into_iter().flatten().collect::<Vec<_>>().join(", ");
-    let (source, title, full_detail): (Source, _, _) = (card.source, card.title.clone(), card.detail.clone());
+    let (source, title, full_detail) = (card.source, card.title.clone(), card.detail.clone());
     let preview = card.thumbnail.clone();
     let base = style::pressable(base, format!("{:?}", card.source), name)
         // A card is large: it doesn't shrink under the press.

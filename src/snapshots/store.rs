@@ -8,18 +8,11 @@ use tokio::sync::watch;
 use xcap::image::{RgbaImage, imageops};
 
 use crate::screen;
+use crate::source::Kind;
 
 /// The largest preview, in pixels: a hanging print at its largest on a screen with two pixels per
 /// point.
 const PREVIEW: (u32, u32) = (440, 270);
-
-/// What was shared when a snapshot was taken.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Kind {
-    Screen,
-    Window,
-    Region,
-}
 
 pub struct Snapshot {
     /// Grows with every snapshot, so the oldest has the smallest one. The first is 0.
@@ -51,9 +44,9 @@ pub struct Snapshots {
 }
 
 impl Snapshots {
-    /// Keeps a picture with its drawing and returns how many were taken so far. Encoding takes a
-    /// while, so don't call it on a thread that has to stay responsive.
-    pub fn add(&self, image: RgbaImage, kind: Kind, current: impl FnOnce() -> bool) -> Result<u64, Box<dyn Error>> {
+    /// Keeps a picture with its drawing if the share is still current. Encoding takes a while,
+    /// so don't call it on a thread that has to stay responsive.
+    pub fn add(&self, image: RgbaImage, kind: Kind, current: impl FnOnce() -> bool) -> Result<(), Box<dyn Error>> {
         // To the second: several are often taken in one minute, one after another.
         let time = chrono::Local::now().format("%H:%M:%S").to_string();
         let png = screen::png(&image)?;
@@ -69,10 +62,9 @@ impl Snapshots {
         let id = inner.taken;
         inner.taken += 1;
         inner.kept.push(Arc::new(Snapshot { id, width, height, kind, time, png, preview }));
-        let taken = inner.taken;
         drop(inner);
         self.changed.send_replace(());
-        Ok(taken)
+        Ok(())
     }
 
     /// The snapshots there are now, oldest first.

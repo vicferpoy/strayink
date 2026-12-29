@@ -53,12 +53,7 @@ pub fn stop() -> El {
 /// A setting that is on or off. The whole row switches it; add its handler with `on_press`.
 fn setting(key: &str, name: &str, on: bool, color: u32, height: f32) -> El {
     let base = row().h(height).px(3.0).items_center().radius(7.0).hover_fill(style::paint(style::HOVER));
-    style::pressable(base, key, name)
-        .role("switch")
-        .checked(on)
-        // Only the thumb answers the press.
-        .press_scale(1.0)
-        .press_group()
+    style::switch(base, key, name, on)
         .child(style::label(name, style::SETTING, color).grow(1.0).w(0.0).a11y_hidden())
         .child(style::switch_track(on))
 }

@@ -19,6 +19,9 @@ use crate::snapshots::Snapshots;
 use crate::source::{Area, Rect};
 
 const TOKEN: &str = "current";
+const DISPLAY: Area = Area {
+    display: 0, origin: (0, 0), rect: Rect { x: 0, y: 0, width: 100, height: 100 }, scale: 1.0, whole: true,
+};
 const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long to wait before concluding that the server sends nothing.
 const SILENCE: Duration = Duration::from_millis(100);
@@ -101,6 +104,11 @@ impl Tablet {
         self.0.send(Message::text(message.to_string())).unwrap();
     }
 
+    fn relay(&mut self, to: &mut Tablet, message: Value) {
+        self.send(message.clone());
+        assert_eq!(to.receive(), message);
+    }
+
     fn shown(&mut self) {
         self.0.send(Message::text("shown")).unwrap();
     }
@@ -178,14 +186,8 @@ fn shared_drawing() {
     };
     let draw = |author: &mut Tablet, viewer: &mut Tablet, id, tool: &str, points: &Value| {
         for message in [begin(id, tool), json!({ "type": "points", "points": points }), json!({ "type": "end" })] {
-            author.send(message.clone());
-            assert_eq!(viewer.receive(), message);
+            author.relay(viewer, message);
         }
-    };
-    // Sends a change and waits until the computer has it.
-    let change = |from: &mut Tablet, to: &mut Tablet, message: Value| {
-        from.send(message.clone());
-        assert_eq!(to.receive(), message);
     };
 
     // Hovering stays on the computer, so the viewer's next message is the stroke.
@@ -200,32 +202,32 @@ fn shared_drawing() {
     let both = json!([pen, rectangle]);
     assert_eq!(computer.join().1, both);
 
-    change(&mut author, &mut viewer, json!({ "type": "undo" }));
+    author.relay(&mut viewer, json!({ "type": "undo" }));
     // A tablet that joins can redo and undo what happened before it did.
     let mut late = computer.connect("ink", TOKEN);
     let ready = late.receive();
     assert_eq!(ready["strokes"], json!([pen]));
     assert_eq!(ready["undo"], json!([{ "remove": [0] }]));
     assert_eq!(ready["redo"], json!([{ "insert": [[1, rectangle]] }]));
-    change(&mut late, &mut viewer, json!({ "type": "redo" }));
+    late.relay(&mut viewer, json!({ "type": "redo" }));
     assert_eq!(computer.join().1, both);
 
     // Erasing is one step, and undoing it puts the stroke back where it was.
-    change(&mut author, &mut viewer, json!({ "type": "erase", "ids": [1, 99] }));
+    author.relay(&mut viewer, json!({ "type": "erase", "ids": [1, 99] }));
     assert_eq!(computer.join().1, json!([rectangle]));
-    change(&mut author, &mut viewer, json!({ "type": "undo" }));
+    author.relay(&mut viewer, json!({ "type": "undo" }));
     assert_eq!(computer.join().1, both);
 
     // Clearing also drops the stroke in progress, even if more of it arrives later.
     let points = json!({ "type": "points", "points": [[0.5, 0.5, 0.5]] });
-    change(&mut author, &mut viewer, begin(3, "pen"));
-    change(&mut author, &mut viewer, points.clone());
+    author.relay(&mut viewer, begin(3, "pen"));
+    author.relay(&mut viewer, points.clone());
     computer.canvas.clear();
     assert_eq!(viewer.receive(), json!({ "type": "clear" }));
-    change(&mut author, &mut viewer, points);
+    author.relay(&mut viewer, points);
     assert_eq!(computer.join().1, json!([]));
     let (mut late, _) = computer.join();
-    change(&mut late, &mut viewer, json!({ "type": "undo" }));
+    late.relay(&mut viewer, json!({ "type": "undo" }));
     assert_eq!(computer.join().1, both);
 
     // Number markers count up as each one is finished.
@@ -240,14 +242,14 @@ fn shared_drawing() {
         json!({ "type": "text", "id": 6, "color": 255, "size": 28.0, "at": [0.5, 0.5], "text": words })
     };
     author.send(written(&"x".repeat(501)));
-    change(&mut author, &mut viewer, written("¿Más espacio\naquí?"));
+    author.relay(&mut viewer, written("¿Más espacio\naquí?"));
     let text = json!({ "id": 6, "tool": "text", "color": 255, "width": 28.0, "opacity": 1.0, "fill": "outline",
         "points": [[0.5, 0.5, 0.5]], "text": "¿Más espacio\naquí?" });
     let strokes = computer.join().1;
     assert_eq!((strokes.as_array().unwrap().len(), &strokes[4]), (5, &text));
 
     // Hiding the drawing on the computer is shared too, with tablets that join later as well.
-    change(&mut author, &mut viewer, json!({ "type": "visibility", "visible": false }));
+    author.relay(&mut viewer, json!({ "type": "visibility", "visible": false }));
     assert_eq!(computer.connect("ink", TOKEN).receive()["visible"], false);
 }
 
@@ -342,19 +344,15 @@ fn shared_drawing_edits() {
     let computer = Computer::start();
     let (mut author, _) = computer.join();
     let (mut viewer, _) = computer.join();
-    let change = |from: &mut Tablet, to: &mut Tablet, message: Value| {
-        from.send(message.clone());
-        assert_eq!(to.receive(), message);
-    };
     let add = |id| json!({ "type": "text", "id": id, "text": "Price?", "at": [0.25, 0.5], "size": 20.0, "color": 255 });
-    change(&mut author, &mut viewer, add(1));
+    author.relay(&mut viewer, add(1));
     author.ack(true);
-    change(&mut author, &mut viewer, add(2));
+    author.relay(&mut viewer, add(2));
     author.ack(true);
     let original = computer.join().1;
 
     let group = json!({ "type": "edit", "ticket": 1, "changes": [[1, {"group": 7}], [2, {"group": 7}]] });
-    change(&mut author, &mut viewer, group.clone());
+    author.relay(&mut viewer, group.clone());
     assert_eq!(author.receive(), group);
     let pose = json!({ "offset": [0.25, -0.25], "scale": 1.0, "angle": 0.5 });
     let note = json!({ "text": "From €90", "width": 32.0, "bold": true, "background": true, "transform": pose });
@@ -363,7 +361,7 @@ fn shared_drawing_edits() {
     invalid["changes"][0][1]["note"]["width"] = json!(0);
     author.send(invalid);
     author.ack(false);
-    change(&mut author, &mut viewer, edit.clone());
+    author.relay(&mut viewer, edit.clone());
     assert_eq!(author.receive(), edit);
 
     // Every member moves in one step. The new tablet can undo it without losing the group.
@@ -376,15 +374,15 @@ fn shared_drawing_edits() {
         assert_eq!(edited[index]["group"], 7);
         assert_eq!(edited[index]["transform"], pose);
     }
-    change(&mut late, &mut viewer, json!({ "type": "undo" }));
+    late.relay(&mut viewer, json!({ "type": "undo" }));
     let grouped = computer.join().1;
     assert_eq!(grouped[0]["text"], "Price?");
     assert_eq!(grouped[0]["group"], 7);
     assert!(grouped[1].get("transform").is_none());
-    change(&mut late, &mut viewer, json!({ "type": "undo" }));
+    late.relay(&mut viewer, json!({ "type": "undo" }));
     assert_eq!(computer.join().1, original);
     for _ in 0..2 {
-        change(&mut late, &mut viewer, json!({ "type": "redo" }));
+        late.relay(&mut viewer, json!({ "type": "redo" }));
     }
     assert_eq!(computer.join().1, edited);
 }
@@ -392,9 +390,7 @@ fn shared_drawing_edits() {
 #[test]
 fn stop_sharing() {
     let computer = Computer::start();
-    let rect = Rect { x: 0, y: 0, width: 100, height: 100 };
-    let area = Area { display: 0, origin: (0, 0), rect, scale: 1.0, whole: true };
-    let sharing = Sharing::showing(computer.canvas.clone(), area);
+    let sharing = Sharing::showing(computer.canvas.clone(), DISPLAY);
     let (mut tablet, _) = computer.join();
 
     tablet.send(json!({ "type": "text", "id": 1, "text": "old", "color": 0, "size": 20.0, "at": [0.5, 0.5] }));
@@ -560,13 +556,11 @@ fn shared_drawing_outlives_a_tablet_that_leaves() {
     computer.await_tablets(3);
 
     let begin = json!({ "type": "begin", "id": 1, "tool": "pen", "color": 0, "width": 4.0, "opacity": 1.0, "fill": "tint" });
-    new.send(begin.clone());
-    assert_eq!(viewer.receive(), begin);
+    new.relay(&mut viewer, begin);
     drop(old);
     computer.await_tablets(2);
     let points = json!({ "type": "points", "points": [[0.5, 0.5, 0.5]] });
-    new.send(points.clone());
-    assert_eq!(viewer.receive(), points);
+    new.relay(&mut viewer, points.clone());
 
     // The tablet that was drawing ends its stroke by leaving.
     drop(new);
@@ -582,8 +576,7 @@ fn shared_drawing_follows_what_is_shared() {
 
     // Only the computer says what is shared: a tablet can't.
     author.send(json!({ "type": "screen", "screen": [1.0, 1.0] }));
-    author.send(json!({ "type": "undo" }));
-    assert_eq!(viewer.receive(), json!({ "type": "undo" }));
+    author.relay(&mut viewer, json!({ "type": "undo" }));
 
     // Resizing what is shared keeps the drawing, and choosing something else clears it.
     for message in [
@@ -591,8 +584,7 @@ fn shared_drawing_follows_what_is_shared() {
         json!({ "type": "points", "points": [[0.5, 0.5, 0.5]] }),
         json!({ "type": "end" }),
     ] {
-        author.send(message.clone());
-        assert_eq!(viewer.receive(), message);
+        author.relay(&mut viewer, message);
     }
     computer.canvas.resize([200.0, 100.0]);
     assert_eq!(viewer.receive(), json!({ "type": "screen", "screen": [200.0, 100.0] }));
@@ -604,8 +596,7 @@ fn shared_drawing_follows_what_is_shared() {
     let mut fresh = computer.connect("ink", TOKEN);
     assert_eq!(fresh.receive()["screen"], json!([300.0, 100.0]));
     // Nothing of the old drawing comes back with undo.
-    fresh.send(json!({ "type": "undo" }));
-    assert_eq!(viewer.receive(), json!({ "type": "undo" }));
+    fresh.relay(&mut viewer, json!({ "type": "undo" }));
     let ready = computer.connect("ink", TOKEN).receive();
     assert_eq!([&ready["strokes"], &ready["undo"], &ready["redo"]], [&json!([]); 3]);
 
@@ -620,9 +611,7 @@ fn shared_drawing_follows_what_is_shared() {
 #[test]
 fn live_screen_rejects_a_restored_layout_during_monitor_selection() {
     let computer = Computer::start();
-    let rect = Rect { x: 0, y: 0, width: 100, height: 100 };
-    let area = Area { display: 0, origin: (0, 0), rect, scale: 1.0, whole: true };
-    let sharing = Sharing::showing(computer.canvas.clone(), area);
+    let sharing = Sharing::showing(computer.canvas.clone(), DISPLAY);
     let (mut tablet, _) = computer.join();
     let display = rune::Display {
         id: None, name: None, position: (0, 0), size: (100, 100), scale: 1.0, primary: true,
@@ -677,8 +666,8 @@ fn live_screen_rejects_unverified_and_revoked_frames() {
     assert!(!replacement.clean_window());
     let frame = Frame::sample(64, 32, 1, None).unwrap();
     let picture = Arc::new(Picture::captured(frame, replacement.clone(), replacement.epoch()));
-    let rect = crate::source::Rect { x: 8, y: 4, width: 48, height: 24 };
-    assert!(Frame::sample(64, 32, 1, Some(crate::source::Rect { x: 17, ..rect })).is_none());
+    let rect = Rect { x: 8, y: 4, width: 48, height: 24 };
+    assert!(Frame::sample(64, 32, 1, Some(Rect { x: 17, ..rect })).is_none());
     let region = Frame::sample(64, 32, 1, Some(rect)).unwrap();
     let crop = Picture::captured(region, replacement.clone(), replacement.epoch());
     assert_eq!(crop.size(), [48, 24]);
@@ -699,9 +688,7 @@ fn live_screen_pauses_without_forgetting_the_drawing() {
     let permit = Permit::default();
     assert!(permit.clean_window());
     let computer = Computer::with_screen(|canvas, _| {
-        let rect = Rect { x: 0, y: 0, width: 100, height: 100 };
-        let area = Area { display: 0, origin: (0, 0), rect, scale: 1.0, whole: true };
-        let sharing = Sharing::showing(canvas.clone(), area);
+        let sharing = Sharing::showing(canvas.clone(), DISPLAY);
         sharing.window(&permit, String::new(), &Frame::sample(100, 100, 0, None).unwrap());
         source = Some(sharing.clone());
         Screen::linux(&sharing)

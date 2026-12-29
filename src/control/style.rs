@@ -10,6 +10,7 @@ use rune::{
 };
 
 pub use crate::icons::*;
+use crate::source::{Kind, Source};
 
 pub const GROUND: u32 = 0x17181a;
 pub const SURFACE: u32 = 0x222427;
@@ -165,7 +166,6 @@ pub fn pressable(element: El, key: impl Into<String>, name: impl Into<String>) -
 }
 
 /// The looks of a button with a label.
-#[derive(Clone, Copy, PartialEq)]
 pub enum Weight {
     /// The one thing to do: paper.
     Light,
@@ -198,19 +198,31 @@ pub fn button(key: &str, name: &str, content: &str, symbol: Option<(&'static Ico
         .child(label(content, style, ink))
 }
 
-/// A button that is only an icon, with its name as its hint.
 pub fn icon_button(key: &str, name: &str, symbol: &'static Icon, size: f32) -> El {
     let base = row().size(36.0, 36.0).center().radius(7.0).hover_fill(paint(HOVER));
     pressable(base, key, name).child(glyph(symbol, size, PAPER))
 }
 
-/// A picture of a source in a box of `[width, height]`, fitted whole, or `symbol` when there is none.
-pub fn picture(pixels: Option<&Pixels>, symbol: &'static Icon, [width, height]: [f32; 2]) -> El {
+pub fn source_icon(kind: Kind) -> &'static Icon {
+    match kind {
+        Kind::Screen => &DISPLAY,
+        Kind::Window => &WINDOW,
+        Kind::Region => &REGION,
+    }
+}
+
+/// Match the same source in the chooser and the session so its picture travels between them.
+pub fn picture(source: Source, pixels: Option<&Pixels>, [width, height]: [f32; 2]) -> El {
+    let id = format!("picture-{source:?}");
     let ground = el().size(width, height).radius(5.0).fill(paint(PICTURE_GROUND)).center();
-    ground.child(match pixels {
-        Some(pixels) => el().w_full().h_full().radius(5.0).pixels_fit(pixels, SurfaceFit::Fit),
-        None => glyph(symbol, 28.0, SECONDARY),
-    })
+    ground
+        .child(match pixels {
+            Some(pixels) => el().w_full().h_full().radius(5.0).pixels_fit(pixels, SurfaceFit::Fit),
+            None => glyph(source_icon(source.kind()), 28.0, SECONDARY),
+        })
+        .key(id.clone())
+        .matched(id)
+        .matched_motion(SOURCE_TRAVEL)
 }
 
 /// The two opposite corners that mark a source around its picture, `reach` points outside a box
@@ -236,7 +248,15 @@ pub fn corners([width, height]: [f32; 2], reach: f32) -> El {
     shape.pin(Some(-reach), Some(-reach), None, None).size(width + 2.0 * reach, height + 2.0 * reach)
 }
 
-/// The track and thumb of a switch. The row around it takes the press, as a `press_group`.
+/// The whole row takes the press, but only the thumb moves.
+pub fn switch(base: El, key: &str, name: &str, on: bool) -> El {
+    pressable(base, key, name)
+        .role("switch")
+        .checked(on)
+        .press_scale(1.0)
+        .press_group()
+}
+
 pub fn switch_track(on: bool) -> El {
     // While held, the thumb widens towards the middle of the track.
     let widen = if on { -2.5 } else { 2.5 };

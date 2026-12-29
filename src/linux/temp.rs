@@ -60,7 +60,6 @@ fn sweep(root: &Path) -> bool {
     }
 }
 
-#[cfg(test)]
 #[test]
 fn only_private_absolute_directories_can_hold_snapshots() {
     use std::os::unix::fs::{PermissionsExt, symlink};
@@ -83,7 +82,6 @@ fn only_private_absolute_directories_can_hold_snapshots() {
     assert!(!private(file.path()));
 }
 
-#[cfg(test)]
 #[test]
 fn sweep_removes_only_stale_staging_directories() {
     use std::os::unix::fs::{PermissionsExt, symlink};

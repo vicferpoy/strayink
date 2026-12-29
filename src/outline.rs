@@ -26,8 +26,15 @@ pub fn outline(start: u64) -> El {
 fn frame([width, height]: [f32; 2]) -> Shape {
     let light = Color::srgb(COLOR);
     let shadow = Color::BLACK.alpha(0.35);
+    let corners = |inset: f32| [
+        ([inset, inset], [1.0, 1.0], PI),
+        ([width - inset, inset], [-1.0, 1.0], -FRAC_PI_2),
+        ([width - inset, height - inset], [-1.0, -1.0], 0.0),
+        ([inset, height - inset], [1.0, -1.0], FRAC_PI_2),
+    ];
     let ring = |shape: Shape, inset: f32, line: f32, color: Color| {
-        let points = rounded([inset, inset, width - inset, height - inset], (RADIUS - inset).max(0.0));
+        let radius = (RADIUS - inset).max(0.0);
+        let points: Vec<_> = corners(inset).into_iter().flat_map(|corner| arc(corner, radius)).collect();
         shape.stroke_with(points, true, line, LineCap::Round, color)
     };
     let shape = ring(Shape::new(), 0.5, 1.0, shadow);
@@ -36,43 +43,27 @@ fn frame([width, height]: [f32; 2]) -> Shape {
 
     let reach = BRACKET.min(width / 4.0).min(height / 4.0);
     let inset = BRACKET_WIDTH / 2.0 + 0.5;
-    let corners = [
-        ([inset, inset], [1.0, 1.0], PI),
-        ([width - inset, inset], [-1.0, 1.0], -FRAC_PI_2),
-        ([width - inset, height - inset], [-1.0, -1.0], 0.0),
-        ([inset, height - inset], [1.0, -1.0], FRAC_PI_2),
-    ];
-    corners.into_iter().fold(shape, |shape, ([x, y], [dx, dy], from)| {
-        let radius = (RADIUS - inset).min(reach);
-        let center = [x + dx * radius, y + dy * radius];
-        let arc = (0..=8).map(|step| {
-            let angle = from + FRAC_PI_2 * step as f32 / 8.0;
-            [center[0] + radius * angle.cos(), center[1] + radius * angle.sin()]
-        });
-        // Each quarter turns clockwise, so it starts on the vertical side in two of the corners.
-        let (first, last) = if dx == dy { ([x, y + dy * reach], [x + dx * reach, y]) } else { ([x + dx * reach, y], [x, y + dy * reach]) };
-        let points: Vec<[f32; 2]> = std::iter::once(first).chain(arc).chain([last]).collect();
+    let radius = (RADIUS - inset).min(reach);
+    corners(inset).into_iter().fold(shape, |shape, corner| {
+        let ([x, y], [dx, dy], _) = corner;
+        let vertical = [x, y + dy * reach];
+        let horizontal = [x + dx * reach, y];
+        // The clockwise arc starts on the vertical side at the top left and bottom right.
+        let (first, last) = if dx == dy { (vertical, horizontal) } else { (horizontal, vertical) };
+        let points: Vec<_> = std::iter::once(first).chain(arc(corner, radius)).chain([last]).collect();
         shape
             .stroke_with(points.clone(), false, BRACKET_WIDTH + 2.0, LineCap::Round, shadow)
             .stroke_with(points, false, BRACKET_WIDTH, LineCap::Round, light)
     })
 }
 
-/// The points around a rectangle with rounded corners, from `[left, top, right, bottom]`.
-fn rounded([left, top, right, bottom]: [f32; 4], radius: f32) -> Vec<[f32; 2]> {
-    let corners = [
-        ([left + radius, top + radius], PI),
-        ([right - radius, top + radius], -FRAC_PI_2),
-        ([right - radius, bottom - radius], 0.0),
-        ([left + radius, bottom - radius], FRAC_PI_2),
-    ];
-    corners
-        .into_iter()
-        .flat_map(|([x, y], from)| {
-            (0..=8).map(move |step| {
-                let angle = from + FRAC_PI_2 * step as f32 / 8.0;
-                [x + radius * angle.cos(), y + radius * angle.sin()]
-            })
-        })
-        .collect()
+/// Position, inward directions and starting angle of a clockwise quarter turn.
+type Corner = ([f32; 2], [f32; 2], f32);
+
+fn arc(([x, y], [dx, dy], from): Corner, radius: f32) -> impl Iterator<Item = [f32; 2]> {
+    let center = [x + dx * radius, y + dy * radius];
+    (0..=8).map(move |step| {
+        let angle = from + FRAC_PI_2 * step as f32 / 8.0;
+        [center[0] + radius * angle.cos(), center[1] + radius * angle.sin()]
+    })
 }

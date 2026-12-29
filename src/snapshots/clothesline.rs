@@ -75,7 +75,6 @@ pub struct Print {
     shot: Arc<Snapshot>,
     /// Marked when published this frame, including while leaving.
     keep: bool,
-    pub picture: Pixels,
     pub fall: Live<[f32; 2]>,
     pub opacity: Live<f32>,
     /// The left of its slot on the line.
@@ -96,7 +95,6 @@ impl Print {
         Self {
             shot: shot.clone(),
             keep: false,
-            picture: shot.preview.clone(),
             slot: Live::new([0.0; 2]),
             drop: Live::new([0.0; 2]),
             angle: Live::new(0.0),
@@ -370,13 +368,11 @@ impl Clothesline {
     /// Hangs it again at a width, without stopping what moves. A row that was at its newest end
     /// stays there.
     pub fn rehang(&mut self, width: f32) {
-        if self.out && self.width != width {
-            let newest = self.at_newest();
-            self.width = width;
-            self.hang();
-            if newest {
-                self.rope.jump(self.rope.max());
-            }
+        let newest = self.at_newest();
+        self.width = width;
+        self.hang();
+        if newest {
+            self.rope.jump(self.rope.max());
         }
     }
 
@@ -620,11 +616,7 @@ impl Clothesline {
         let id = self.viewing?;
         let current = self.index(id)?;
         let planes = (current.saturating_sub(1)..(current + 2).min(self.shots.len()))
-            .map(|index| {
-                let shot = self.shots[index].clone();
-                let preview = shot.preview.clone();
-                Plane { index, shot, preview }
-            })
+            .map(|index| Plane { index, shot: self.shots[index].clone() })
             .collect();
         Some(Scene {
             #[cfg(target_os = "linux")]
@@ -686,12 +678,11 @@ impl Clothesline {
         let id = self.viewing?;
         let index = self.index(id)?;
         self.remove(id);
-        match self.shots.get(index).or(self.shots.last()).map(|shot| shot.id) {
-            Some(next) => {
-                self.view_picture(next);
-                self.stage(next);
-            }
-            None => (self.viewing, self.full_id) = (None, None),
+        if self.shots.is_empty() {
+            (self.viewing, self.full_id) = (None, None);
+        } else {
+            self.view_picture(self.selected);
+            self.stage(self.selected);
         }
         Some(index)
     }
@@ -1062,7 +1053,7 @@ impl Clothesline {
     /// What a key does to the line. Gives the snapshot it asks to open, if it does.
     pub fn key<S: Embeds>(&mut self, event: &KeyEvent, repeat: bool, tx: &mut Tx) -> Option<u64> {
         // The snapshot the keys act on.
-        let acted = self.cursor.or(Some(self.selected)).filter(|id| self.index(*id).is_some());
+        let acted = self.cursor.unwrap_or(self.selected);
         match event.key {
             Key::Escape if self.confirming => self.confirming = false,
             Key::Escape => self.close(),
@@ -1082,16 +1073,8 @@ impl Clothesline {
                 }
             }
             _ if event.is_command('z') => self.undo(),
-            _ if event.is_command('c') => {
-                if let Some(id) = acted {
-                    self.copy(id, tx);
-                }
-            }
-            _ if event.is_command('s') => {
-                if let Some(id) = acted {
-                    self.save::<S>(id, tx);
-                }
-            }
+            _ if event.is_command('c') => self.copy(acted, tx),
+            _ if event.is_command('s') => self.save::<S>(acted, tx),
             _ => {}
         }
         None

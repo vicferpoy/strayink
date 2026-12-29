@@ -3,25 +3,14 @@
 //! between a print and its picture is two windows drawing the same thing in the same place: the
 //! viewer draws over the print, the bar takes its paper away, and only then does the picture move.
 
-use rune::{
-    App, Cx, El, KeyEvent, KeyPolicy, OverlayHandle, OverlayInput, OverlayLevel, OverlayOptions, OverlayPlacement,
-    OverlaySpec, Tx,
-};
+use rune::{App, Cx, El, KeyEvent, KeyPolicy, OverlayHandle, OverlayInput, OverlayPlacement, OverlaySpec, Tx};
 
 use super::{Bar, Handle, Owner};
-use crate::screen;
 use crate::snapshots::Embeds;
 use crate::snapshots::viewer::{self, Event, Scene, Viewer};
 
 pub fn install<S>(app: &mut App<S>, bar: Handle, runtime: tokio::runtime::Handle) -> OverlayHandle<Viewer> {
-    let options = OverlayOptions {
-        placement: Some(over([1280.0, 720.0])),
-        level: OverlayLevel::AboveOverlays,
-        input: OverlayInput::None,
-        keys: KeyPolicy::OnDemand,
-        exclude_from_capture: screen::HIDE_OVERLAY,
-        ..Default::default()
-    };
+    let options = super::overlay_options(over([1280.0, 720.0]), KeyPolicy::OnDemand);
     let mut spec = OverlaySpec::new("Strayink viewer", (1280.0, 720.0), view)
         .options(options)
         .on_key(|viewer: &mut Viewer, event: &KeyEvent, tx: &mut Tx| viewer.key::<Viewer>(event, tx));
@@ -67,7 +56,6 @@ impl Bar {
 
     /// Opens a snapshot, over its print.
     pub(super) fn open_viewer(&mut self, id: u64, keys: bool, tx: &mut Tx) {
-        let Some(overlay) = self.viewer.clone() else { return };
         if !self.motion.line() || self.line.viewing().is_some() {
             return;
         }
@@ -76,12 +64,12 @@ impl Bar {
         self.sent = self.line.stamp();
         self.openings += 1;
         let number = self.openings;
-        overlay.update(move |viewer, _| viewer.show(scene, keys));
-        overlay.set_input(OverlayInput::Regions);
-        overlay.show();
-        overlay.request_keys();
-        let bar = self.handle.clone();
-        overlay.after_presented(move |_, outcome, _| {
+        self.viewer.update(move |viewer, _| viewer.show(scene, keys));
+        self.viewer.set_input(OverlayInput::Regions);
+        self.viewer.show();
+        self.viewer.request_keys();
+        let bar = self.actions.bar.clone();
+        self.viewer.after_presented(move |_, outcome, _| {
             let shown = outcome.is_presented();
             bar.update(move |bar, tx| match shown {
                 true => bar.hand_over(number, tx),
@@ -99,25 +87,25 @@ impl Bar {
         self.line.take_paper();
         self.stale = true;
         self.animate(tx);
-        let (Some(bar), Some(viewer)) = (self.handle.overlay.get(), self.viewer.clone()) else { return };
+        let Some(bar) = self.actions.bar.overlay.get() else { return };
+        let viewer = self.viewer.clone();
         bar.after_presented(move |_, _, _| viewer.update(|viewer, tx| viewer.start(tx)));
     }
 
     /// What was done in the viewer.
     fn heard(&mut self, event: Event, tx: &mut Tx) {
-        let Some(overlay) = self.viewer.clone() else { return };
         // Between landing and the bar's next frame, the viewer can still receive the line's keys.
         let returning = self.line.viewing().is_some();
         if !returning && matches!(event, Event::Close { .. } | Event::Undo)
-            && (!self.motion.line() || *self.handle.owner().borrow() != Owner::Bar) { return }
+            && (!self.motion.line() || *self.actions.bar.owner().borrow() != Owner::Bar) { return }
         let mut deleted = None;
         match event {
             Event::Close { keys, confirm_clear } => {
                 self.line.close_viewer(keys, confirm_clear);
                 if let Some(scene) = self.scene() {
-                    overlay.update(move |viewer, tx| viewer.close(scene.origin, tx));
+                    self.viewer.update(move |viewer, tx| viewer.close(scene.origin, tx));
                 } else if confirm_clear && returning {
-                    overlay.update(|viewer, tx| viewer.dismiss(tx));
+                    self.viewer.update(|viewer, tx| viewer.dismiss(tx));
                 }
             }
             Event::Landed => self.land(),
@@ -125,12 +113,12 @@ impl Bar {
             Event::Dragged => self.drop_viewer(),
             Event::Left => {
                 self.drop_viewer();
-                self.handle.take_back();
+                self.actions.bar.take_back();
             }
             event => {
                 deleted = self.line.heard(&event, tx);
                 if matches!(event, Event::Delete) && self.line.viewing().is_none() {
-                    overlay.update(|viewer, tx| viewer.dismiss(tx));
+                    self.viewer.update(|viewer, tx| viewer.dismiss(tx));
                 }
             }
         }
@@ -147,8 +135,8 @@ impl Bar {
             return;
         }
         self.sent = stamp;
-        if let (Some(overlay), Some(scene)) = (&self.viewer, self.scene()) {
-            overlay.update(move |viewer, tx| viewer.update(scene, deleted, tx));
+        if let Some(scene) = self.scene() {
+            self.viewer.update(move |viewer, tx| viewer.update(scene, deleted, tx));
         }
     }
 
@@ -159,9 +147,9 @@ impl Bar {
         if super::dragging() { return }
         self.line.landed();
         self.motion.wake();
-        let Some(viewer) = self.viewer.clone() else { return };
+        let viewer = self.viewer.clone();
         let number = self.openings;
-        let owner = self.handle.owner();
+        let owner = self.actions.bar.owner();
         let done = move |bar: &mut Bar, presented: bool| {
             // Unless it was opened again meanwhile.
             if number == bar.openings {
@@ -171,7 +159,7 @@ impl Bar {
                 bar.line.free_full();
                 // Hiding the viewer need not return focus to the window holding the line's keys.
                 if !presented { return }
-                let handle = bar.handle.clone();
+                let handle = bar.actions.bar.clone();
                 viewer.after_hidden(move |_, _| {
                     handle.update(move |bar, tx| {
                         tx.live_only();
@@ -179,7 +167,7 @@ impl Bar {
                         if super::dragging() { return }
                         if number == bar.openings && bar.motion.line() && !bar.line.saving
                             && matches!(owner.has_changed(), Ok(false)) && *owner.borrow() == Owner::Bar
-                            && let Some(keys) = bar.handle.keys.get()
+                            && let Some(keys) = bar.actions.bar.keys.get()
                         {
                             keys.request_keys();
                         }
@@ -187,7 +175,7 @@ impl Bar {
                 });
             }
         };
-        match self.handle.overlay.get() {
+        match self.actions.bar.overlay.get() {
             Some(bar) => bar.after_presented(move |bar, outcome, _| done(bar, outcome.is_presented())),
             None => done(self, false),
         }
@@ -203,9 +191,7 @@ impl Bar {
         self.line.landed();
         self.openings += 1;
         self.stale = true;
-        if let Some(viewer) = &self.viewer {
-            put_away(viewer);
-        }
+        put_away(&self.viewer);
         self.line.free_full();
     }
 }

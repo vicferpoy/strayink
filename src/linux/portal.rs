@@ -228,8 +228,7 @@ impl Choice {
         monitor.control.update(move |state, _| state.region_control(permit, false));
         timeout(Duration::from_secs(8), async {
             while !self.unmapped() { tokio::time::sleep(Duration::from_millis(10)).await }
-        }).await.map_err(|_| Failure::Exclusion)?;
-        Ok(())
+        }).await.map_err(|_| Failure::Exclusion)
     }
 
     async fn show_control(&self, monitor: &Monitor) -> Result<(), Failure> {
@@ -550,8 +549,7 @@ impl Choice {
                     }
                     changed = async {
                         tokio::time::sleep_until(due.into()).await;
-                        frames.changed().await?;
-                        Ok::<_, watch::error::RecvError>(())
+                        frames.changed().await
                     } => {
                         changed.map_err(|_| if first { Failure::Stream } else { Failure::Ended })?;
                         let (token, frame) = frames.borrow_and_update().lock().map_err(|_| Failure::Stream)?

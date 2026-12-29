@@ -2,16 +2,11 @@
 //! in fixed slices of time. Time goes in, positions come out, and it sleeps. What hangs in the line
 //! takes the same steps.
 
-use crate::spring::{Spring, Steps};
+use crate::spring::{DRAWER_IN, DRAWER_OUT, QUIET_STEPS, Spring, Steps};
 
-/// Let a fresh push or knock reach the cord before testing for rest.
-const QUIET: u32 = 5;
 /// The `(stiffness, damping)` of the fold, and of arriving: a critical spring of 24 rad/s.
 const FOLD: (f32, f32) = (550.0, 43.0);
 const PRESENCE: (f32, f32) = (576.0, 48.0);
-/// The line coming out, and going back.
-const OUT: (f32, f32) = (390.0, 32.0);
-const IN: (f32, f32) = (530.0, 43.0);
 
 /// Whether a spring is within `distance` of `to`, and all but still.
 fn near(spring: &Spring, to: f32, distance: f32) -> bool {
@@ -95,9 +90,6 @@ impl Motion {
 
     /// Something was done to what moves with it: it goes on until that is still too.
     pub fn wake(&mut self) {
-        if !self.moving {
-            self.steps = Steps::default();
-        }
         (self.quiet, self.moving) = (0, true);
     }
 
@@ -119,7 +111,7 @@ impl Motion {
             let (fold, presence, drawer) = self.goals();
             self.fold.step(fold, FOLD);
             self.presence.step(presence, PRESENCE);
-            self.drawer.step(drawer, if self.line { OUT } else { IN });
+            self.drawer.step(drawer, if self.line { DRAWER_OUT } else { DRAWER_IN });
             step();
             self.quiet = self.quiet.saturating_add(1);
         });
@@ -128,7 +120,7 @@ impl Motion {
         let near = near(&self.fold, fold, 0.125 / travel.max(1.0))
             && near(&self.presence, presence, 0.004)
             && near(&self.drawer, drawer, 0.000_4);
-        if self.quiet >= QUIET && near && !rope_moving {
+        if self.quiet >= QUIET_STEPS && near && !rope_moving {
             self.settle();
         }
         self.moving

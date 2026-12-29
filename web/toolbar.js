@@ -195,12 +195,8 @@ function load() {
   };
 }
 
-/**
- * Builds the toolbar. `actions` are what it asks of the page: `undo`, `redo`, `clear`,
- * `setVisible(visible)`, `freeze`, `setFingerDraws(draws)`, `copy`, `snapshot`, `resetZoom` and
- * `sample(callback)`, which calls back with the color of the next point of the screen the pen
- * touches, or is cancelled with `null`.
- */
+/** `app.js` supplies `actions` and sets `freeze` on each connection.
+ * `sample(callback)` passes the next sampled color to the callback. `sample(null)` cancels sampling. */
 export function createToolbar(actions) {
   const settings = load();
   const save = () => {
@@ -224,7 +220,7 @@ export function createToolbar(actions) {
   /** The colors of the grid as it is shown, row by row, and how many there are in a row. */
   let tones = TONES;
   let across = COLUMNS.length;
-  /** The cell of the grid the cursor was last put on. Some colors are in it twice. */
+  /** Arrow keys resume from this cell when a custom color hides the grid cursor. */
   let cell = 0;
   /** The drag going on in the color panel, and what to go back to if it is cancelled. */
   let held = null;
@@ -233,6 +229,8 @@ export function createToolbar(actions) {
   const dock = byId("dock");
   const panels = [...document.querySelectorAll(".panel")];
   const colorPanel = byId("color-panel");
+  const grid = byId("palette");
+  const area = byId("area");
   const openPanel = () => panels.find((panel) => panel.matches(":popover-open"));
   const closePanel = () => openPanel()?.hidePopover();
   const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -384,7 +382,6 @@ export function createToolbar(actions) {
     input.nextElementSibling.textContent = text;
   }
 
-  /** Shows the current choice. */
   function renderStyle() {
     document.documentElement.style.setProperty("--ink", hex(color));
     document.documentElement.classList.toggle("dim-ink", isDim(color));
@@ -427,7 +424,6 @@ export function createToolbar(actions) {
     for (const item of byId("recents").children) press(item, Number(item.value) === color);
     renderCursor();
     const [hue, saturation, value] = hsv;
-    const area = byId("area");
     area.style.setProperty("--hue", hue);
     area.style.setProperty("--x", saturation);
     area.style.setProperty("--y", 1 - value);
@@ -441,7 +437,6 @@ export function createToolbar(actions) {
 
   /** Marks the color in the grid, if it is one of its own. */
   function renderCursor() {
-    const grid = byId("palette");
     const index = tones[cell] === color ? cell : tones.indexOf(color);
     const found = byId(`tone-${index}`);
     grid.querySelector("[aria-selected]")?.removeAttribute("aria-selected");
@@ -581,7 +576,6 @@ export function createToolbar(actions) {
 
   function buildGrid() {
     const { columns, rows } = phone.matches ? PHONE_GRID : WHOLE_GRID;
-    const grid = byId("palette");
     across = columns.length;
     tones = rows.flatMap((row) => columns.map((column) => TONES[row * COLUMNS.length + column]));
     cell = Math.max(tones.indexOf(color), 0);
@@ -886,7 +880,6 @@ export function createToolbar(actions) {
     }
   }
 
-  const area = byId("area");
   draggable(area, (event) => {
     const [x, y] = within(area, event);
     pick(hsv[0], x, 1 - y);
@@ -899,7 +892,6 @@ export function createToolbar(actions) {
   });
   byId("hue").addEventListener("input", ({ target }) => pick(Number(target.value), hsv[1], hsv[2]));
 
-  const grid = byId("palette");
   draggable(grid, (event) => {
     const [x, y, box] = within(grid, event);
     const down = tones.length / across;

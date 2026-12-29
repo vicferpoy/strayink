@@ -8,6 +8,12 @@ pub const STEP: f64 = 1.0 / 120.0;
 /// The most time one frame can add: after a stall things go on from where they were.
 const LONGEST: f64 = 0.05;
 
+/// The snapshots drawer uses the same stiffness and damping in the window and the bar.
+pub const DRAWER_OUT: (f32, f32) = (390.0, 32.0);
+pub const DRAWER_IN: (f32, f32) = (530.0, 43.0);
+/// Let a fresh push or knock reach the cord before testing for rest.
+pub const QUIET_STEPS: u32 = 5;
+
 /// How far the steps taken are ahead of the screen.
 #[derive(Clone, Copy, Default)]
 pub struct Steps {

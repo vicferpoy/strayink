@@ -23,12 +23,12 @@ use tokio::runtime;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use crate::actions::{Action, Actions};
+use crate::actions::Actions;
 use crate::screen;
 use crate::sharing::{self, BarMode, Status};
 use crate::snapshots::viewer::Viewer;
 use crate::snapshots::{BAR, Change, Clothesline, Embeds, Host, Snapshots, Stamp};
-use crate::source::Source;
+use crate::source::Kind;
 use motion::Motion;
 
 // Rune destroys the Wayland data device on hide or OverlayInput::None. Keep
@@ -58,15 +58,6 @@ const AWAY: Duration = Duration::from_millis(100);
 /// How long the folded bar says by itself that the connection was lost.
 const SAID: Duration = Duration::from_secs(4);
 
-/// What kind of thing is shared, for its icon.
-#[derive(Clone, Copy, Default)]
-enum Kind {
-    #[default]
-    Screen,
-    Window,
-    Region,
-}
-
 /// Reaches the bar from any thread.
 #[derive(Clone, Default)]
 pub struct Handle {
@@ -89,9 +80,7 @@ pub enum Owner {
 impl Handle {
     #[cfg(target_os = "linux")]
     pub fn redraw_surfaces(&self) {
-        self.update(|bar, _| {
-            if let Some(viewer) = &bar.viewer { viewer.update(|_, _| {}); }
-        });
+        self.update(|bar, _| bar.viewer.update(|_, _| {}));
     }
 
     /// Lets the line of snapshots out of the bar, or takes it back if it is out there.
@@ -130,7 +119,6 @@ impl Handle {
         });
     }
 
-    /// Changes what is shown.
     fn update(&self, change: impl FnOnce(&mut Bar, &mut Tx) + Send + 'static) {
         if let Some(overlay) = self.overlay.get() {
             overlay.update(change);
@@ -139,13 +127,14 @@ impl Handle {
 }
 
 /// What the bar shows of the app.
+#[derive(Default)]
 struct Model {
-    /// Whether the line of snapshots is wanted out.
-    out: bool,
     title: String,
     kind: Kind,
     tablets: usize,
+    /// Whether the last device dropped without leaving, and none is back.
     lost: bool,
+    /// Whether recording the screen keeps failing.
     stalled: bool,
     hidden_ink: bool,
     inked: bool,
@@ -195,30 +184,18 @@ enum Window {
 
 /// The state of the bar's overlay.
 pub struct Bar {
-    run: Arc<dyn Fn(Action) + Send + Sync>,
-    handle: Handle,
+    actions: Actions,
     line: Clothesline,
     /// Where a snapshot is looked at, and what it was last told.
-    viewer: Option<OverlayHandle<Viewer>>,
+    viewer: OverlayHandle<Viewer>,
     sent: Stamp,
     /// How many times the viewer was opened or taken away, to tell apart what was asked before.
     openings: u64,
-    /// Where the overlay starts on its display, and its pixels per point.
+    /// Where the overlay starts on its display, in points.
     inset: [f32; 2],
-    scale: f32,
-    title: String,
-    kind: Kind,
-    tablets: usize,
-    /// Whether the last device dropped without leaving, and none is back.
-    lost: bool,
-    /// Whether recording the screen keeps failing.
-    stalled: bool,
+    model: Model,
     /// Until when the folded bar says by itself that the connection was lost.
     said_until: Option<Instant>,
-    hidden_ink: bool,
-    inked: bool,
-    outline: bool,
-    snapshots: usize,
     /// The part of the display it moves in, in points.
     room: [f32; 2],
     /// Where the person put its middle, or the screen's middle, and its top. It can be shown
@@ -248,14 +225,12 @@ pub struct Bar {
 
 impl Bar {
     fn new(
-        run: Arc<dyn Fn(Action) + Send + Sync>,
         actions: &Actions,
         snapshots: Snapshots,
-        viewer: Option<OverlayHandle<Viewer>>,
+        viewer: OverlayHandle<Viewer>,
         runtime: runtime::Handle,
     ) -> Self {
-        let handle = actions.bar.clone();
-        let (post, close) = (handle.clone(), handle.clone());
+        let (post, close) = (actions.bar.clone(), actions.bar.clone());
         let host = Host {
             // Stopping capture hides both overlays. Rune cancels a dialog owned by
             // either one on explicit hide, so hand the selected PNG to the main window.
@@ -279,24 +254,14 @@ impl Bar {
         };
         let line = Clothesline::new(snapshots, host, BAR);
         Self {
-            run,
-            handle,
+            actions: actions.clone(),
             line,
             viewer,
             sent: Stamp::default(),
             openings: 0,
             inset: [0.0; 2],
-            scale: 1.0,
-            title: String::new(),
-            kind: Kind::default(),
-            tablets: 0,
-            lost: false,
-            stalled: false,
+            model: Model { outline: true, ..Default::default() },
             said_until: None,
-            hidden_ink: false,
-            inked: false,
-            outline: true,
-            snapshots: 0,
             room: [1280.0, 720.0],
             middle: None,
             top: 0.0,
@@ -315,13 +280,9 @@ impl Bar {
         }
     }
 
-    fn run(&self, action: Action) {
-        (self.run)(action);
-    }
-
     /// How wide the ink switch, or what takes its place, is once unfolded.
     fn eye_width(&self) -> f32 {
-        match (self.tablets > 0, self.lost) {
+        match (self.model.tablets > 0, self.model.lost) {
             (true, _) => layout::EYE,
             (false, true) => layout::LOST,
             (false, false) => layout::NARROW,
@@ -383,7 +344,7 @@ impl Bar {
         #[cfg(target_os = "linux")]
         if dragging() { return }
         if self.line.out() && !self.motion.line() && self.motion.drawer() == 0.0 {
-            if *self.handle.owner.borrow() == Owner::Neither {
+            if *self.actions.bar.owner.borrow() == Owner::Neither {
                 self.line.forget();
             }
             self.line.put_away();
@@ -427,7 +388,7 @@ impl Bar {
         // Folding takes the line back.
         if !self.motion.open() {
             self.line.retract();
-            self.handle.take_back();
+            self.actions.bar.take_back();
         }
         self.animate(tx);
     }
@@ -458,7 +419,6 @@ impl Bar {
             }
         }
         self.motion.set_line(out);
-        // What it has to draw changes with it.
         self.stale = true;
         self.animate(tx);
     }
@@ -491,7 +451,7 @@ impl Bar {
             && self.motion.line()
             && self.line.viewing().is_none()
             && !self.line.saving
-            && let Some(keys) = self.handle.keys.get()
+            && let Some(keys) = self.actions.bar.keys.get()
         {
             keys.request_keys();
         }
@@ -515,7 +475,7 @@ impl Bar {
         }
         self.leaving = None;
         if self.focused == [false; 2] && !self.line.saving && self.line.viewing().is_none() {
-            self.handle.take_back();
+            self.actions.bar.take_back();
         }
     }
 
@@ -567,15 +527,12 @@ impl Bar {
     }
 
     /// Shows what the app is doing now, on a screen of `room`, coming in if it was away.
-    fn follow(&mut self, model: Model, room: [f32; 2], tx: &mut Tx) {
-        (self.title, self.kind, self.tablets) = (model.title, model.kind, model.tablets);
-        if model.lost && !self.lost {
+    fn follow(&mut self, model: Model, out: bool, room: [f32; 2], tx: &mut Tx) {
+        if model.lost && !self.model.lost {
             self.said_until = Some(Instant::now() + SAID);
             tx.wake_after(SAID);
         }
-        (self.lost, self.stalled) = (model.lost, model.stalled);
-        (self.hidden_ink, self.inked, self.outline, self.snapshots) =
-            (model.hidden_ink, model.inked, model.outline, model.snapshots);
+        self.model = model;
         self.room = room;
         self.motion.set_shown(true);
         // Something elsewhere changed it, and what changed still has to move.
@@ -584,8 +541,8 @@ impl Bar {
         if self.line.changed() {
             self.motion.wake();
         }
-        if self.motion.line() != model.out {
-            self.set_line(model.out, tx);
+        if self.motion.line() != out {
+            self.set_line(out, tx);
         } else {
             self.animate(tx);
         }
@@ -649,31 +606,34 @@ fn usable(display: &Display) -> [f32; 4] {
         .map(|pixels| pixels / scale)
 }
 
+fn overlay_options(placement: OverlayPlacement, keys: KeyPolicy) -> OverlayOptions {
+    OverlayOptions {
+        placement: Some(placement),
+        level: OverlayLevel::AboveOverlays,
+        input: OverlayInput::None,
+        keys,
+        exclude_from_capture: screen::HIDE_OVERLAY,
+        ..Default::default()
+    }
+}
+
 /// Adds the overlay of the bar, which shows up over what is shared once a device has connected.
 pub fn install<S>(
     app: &mut App<S>,
     runtime: &runtime::Handle,
-    actions: Actions,
+    actions: &Actions,
     mut tablets: watch::Receiver<usize>,
     snapshots: Snapshots,
 ) {
-    let options = OverlayOptions {
-        placement: Some(OverlayPlacement::Rect { x: 0.0, y: 0.0, width: 1280.0, height: 720.0 }),
-        level: OverlayLevel::AboveOverlays,
-        input: OverlayInput::None,
-        keys: KeyPolicy::None,
-        exclude_from_capture: screen::HIDE_OVERLAY,
-        ..Default::default()
-    };
+    let placement = OverlayPlacement::Rect { x: 0.0, y: 0.0, width: 1280.0, height: 720.0 };
+    let options = overlay_options(placement, KeyPolicy::None);
     let mut spec = OverlaySpec::new("Strayink bar", (1280.0, 720.0), view::view).options(options);
     spec.poll = Some(Bar::tick);
     let handle = actions.bar.clone();
-    let run = {
-        let actions = actions.clone();
-        Arc::new(move |action| actions.run(action))
-    };
     let viewer = viewing::install(app, handle.clone(), runtime.clone());
-    let bar = Bar::new(run, &actions, snapshots.clone(), Some(viewer.clone()), runtime.clone());
+    #[cfg(target_os = "linux")]
+    let drag_viewer = viewer.clone();
+    let bar = Bar::new(actions, snapshots.clone(), viewer, runtime.clone());
     let overlay = app.overlay(spec, bar);
     overlay.set_suspend_during_file_dialog(true);
     handle.overlay.set(overlay.clone()).ok();
@@ -681,7 +641,7 @@ pub fn install<S>(
     handle.keys.set(keys.clone()).ok();
 
     let sharing = actions.sharing.clone();
-    let canvas = actions.canvas;
+    let canvas = &actions.canvas;
     let mut status = sharing.status();
     let mut on_screen = sharing.on_screen();
     let mut visibility = canvas.visibility();
@@ -702,23 +662,23 @@ pub fn install<S>(
             #[cfg(target_os = "linux")]
             if dragging() {
                 keys.release_keys();
-                viewer.release_keys();
+                drag_viewer.release_keys();
                 overlay.update(|_, _| {});
-                viewer.update(|_, _| {});
+                drag_viewer.update(|_, _| {});
                 let mut drag = DRAGGING.subscribe();
                 // A disconnected compositor can lose the source and its callback.
                 if tokio::time::timeout(crate::linux::kwin::DRAG_LIMIT, drag.wait_for(|active| !active)).await.is_err() {
                     DRAGGING.send_replace(false);
                 }
                 // A returning viewer may already have landed while its hide was deferred.
-                viewing::put_away(&viewer);
+                viewing::put_away(&drag_viewer);
                 continue;
             }
             let screen = *on_screen.borrow_and_update();
             let connected = *tablets.borrow_and_update();
             let shared = match now {
                 #[cfg(target_os = "linux")]
-                Status::Sharing(ref shared) if matches!(shared.source, Source::Window(_)) => None,
+                Status::Sharing(ref shared) if shared.source.kind() == Kind::Window => None,
                 Status::Sharing(shared) => Some(shared),
                 Status::Idle | Status::Lost(_) => None,
             };
@@ -738,15 +698,9 @@ pub fn install<S>(
             let wanted = shared.filter(|_| screen.bar == BarMode::Shown || line).and_then(|shared| {
                 let displays = sharing.displays();
                 let display = sharing::display_of(&displays, shared.area)?;
-                let kind = match shared.source {
-                    Source::Display(_) => Kind::Screen,
-                    Source::Window(_) => Kind::Window,
-                    Source::Region(..) => Kind::Region,
-                };
                 let model = Model {
-                    out: line,
                     title: shared.title,
-                    kind,
+                    kind: shared.source.kind(),
                     tablets: connected,
                     lost: *lost.borrow_and_update() && connected == 0,
                     stalled: *stalled.borrow_and_update(),
@@ -759,7 +713,7 @@ pub fn install<S>(
             });
             match wanted {
                 Some((display, model)) => {
-                    follow(&overlay, &keys, &viewer, display, model);
+                    follow(&overlay, &keys, display, model, line);
                     if !shown {
                         overlay.set_input(OverlayInput::Regions);
                         overlay.show();
@@ -819,11 +773,11 @@ pub fn install<S>(
 fn follow(
     overlay: &OverlayHandle<Bar>,
     keys: &OverlayHandle<keys::Keys>,
-    viewer: &OverlayHandle<Viewer>,
     display: Display,
     model: Model,
+    out: bool,
 ) {
-    let (handle, keys, viewer) = (overlay.clone(), keys.clone(), viewer.clone());
+    let (handle, keys) = (overlay.clone(), keys.clone());
     overlay.update(move |bar, tx| {
         let [x, y, width, height] = usable(&display);
         let placed = (display.id.clone(), [x, y, width, height]);
@@ -837,11 +791,11 @@ fn follow(
             bar.drop_viewer();
             let scale = display.scale as f32;
             let (across, down) = display.size;
-            viewer.set_display(target);
-            viewer.set_placement(Some(viewing::over([across as f32 / scale, down as f32 / scale])));
-            (bar.inset, bar.scale) = ([x, y], scale);
+            bar.viewer.set_display(target);
+            bar.viewer.set_placement(Some(viewing::over([across as f32 / scale, down as f32 / scale])));
+            bar.inset = [x, y];
             bar.placed = Some(placed);
         }
-        bar.follow(model, [width, height], tx);
+        bar.follow(model, out, [width, height], tx);
     });
 }
