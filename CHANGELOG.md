@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0
+
 ### Added
 
 - On Linux Wayland (experimental, from source or a `.deb` build, with unverified GPU capture),
