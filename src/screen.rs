@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::io::Cursor;
 use std::sync::Arc;
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 use std::sync::mpsc::RecvTimeoutError;
 #[cfg(not(target_os = "linux"))]
 use std::time::{Duration, Instant};
@@ -14,7 +14,7 @@ use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use xcap::image::{ImageFormat, ImageReader, RgbaImage, imageops};
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 use xcap::{CaptureRegion, Monitor, VideoRecorderOptions};
 use xcap::FrameBufferPool;
 
@@ -53,6 +53,9 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// What the screen showed at one moment.
 pub struct Picture {
+    /// Linux binds each frame to a single-use permit instead.
+    #[cfg(any(not(target_os = "linux"), test))]
+    share: u32,
     width: usize,
     height: usize,
     /// Keep the recorder's channel order through cropping, diffing and JPEG encoding.
@@ -109,12 +112,24 @@ impl EncodeScratch {
 }
 
 impl Picture {
+    #[cfg(any(windows, test))]
+    fn initial(image: RgbaImage, share: u32) -> Self {
+        let (width, height) = (image.width() as usize, image.height() as usize);
+        Self { share, width, height, bgra: false, pixels: image.into_raw(), pool: None, #[cfg(target_os = "linux")] permit: None }
+    }
+
+    #[cfg(test)]
+    pub fn for_share(mut self, share: u32) -> Self {
+        self.share = share;
+        self
+    }
+
     #[cfg(target_os = "linux")]
     pub fn captured(mut frame: crate::linux::Frame, permit: crate::linux::Permit, epoch: u64) -> Self {
         // An authorization granted later must never retroactively release an old frame.
         let permit = if permit.allowed() { permit } else { crate::linux::Permit::default() };
         Self { width: frame.width, height: frame.height, bgra: frame.bgra, pixels: std::mem::take(&mut frame.pixels),
-            permit: Some((permit, epoch)), pool: Some(frame.pool.clone()) }
+            permit: Some((permit, epoch)), pool: Some(frame.pool.clone()), #[cfg(test)] share: 1 }
     }
 
     #[cfg(target_os = "linux")]
@@ -210,7 +225,8 @@ impl Picture {
         let (width, height) = (area.right - area.left, area.bottom - area.top);
         let mut pixels = pool.take(area.bytes());
         self.copy_rows(area, &mut pixels);
-        Arc::new(Picture { width, height, bgra: self.bgra, pixels, pool: Some(pool.clone()), #[cfg(target_os = "linux")] permit: self.permit.clone() })
+        Arc::new(Picture { share: self.share, width, height, bgra: self.bgra, pixels, pool: Some(pool.clone()),
+            #[cfg(target_os = "linux")] permit: self.permit.clone() })
     }
 
     /// What a tablet showing `previous` needs to show this picture, if they differ: the width and
@@ -319,10 +335,10 @@ impl Picture {
     }
 }
 
+#[cfg(test)]
 impl From<RgbaImage> for Picture {
     fn from(image: RgbaImage) -> Self {
-        let (width, height) = (image.width() as usize, image.height() as usize);
-        Self { width, height, bgra: false, pixels: image.into_raw(), pool: None, #[cfg(target_os = "linux")] permit: None }
+        Self::initial(image, 1)
     }
 }
 
@@ -337,7 +353,9 @@ struct Cropper<'a> {
     publisher: &'a Publisher,
     stalled: &'a watch::Sender<bool>,
     status: &'a watch::Receiver<Status>,
+    share: u32,
     display: u32,
+    scale: f32,
     /// The region the recorder already crops to, if any.
     fixed_region: Option<Target>,
     crop_pool: FrameBufferPool,
@@ -353,12 +371,18 @@ struct Cropper<'a> {
 
 #[cfg(not(target_os = "linux"))]
 impl Cropper<'_> {
-    /// What this recording can show, until the display or the recorder's crop changes.
+    /// A new share needs its own first frame, even on the same display with the same crop.
     fn target(&self, status: &Status) -> Option<Target> {
         let Status::Sharing(shared) = status else { return None };
+        if shared.share != self.share || shared.area.display != self.display || shared.area.scale != self.scale {
+            return None;
+        }
         let target = (shared.source, shared.area.rect);
-        (shared.area.display == self.display && self.fixed_region.is_none_or(|fixed| fixed == target))
-            .then_some(target)
+        self.fixed_region.is_none_or(|fixed| fixed == target).then_some(target)
+    }
+
+    fn needed(&self, tablets: &watch::Receiver<usize>) -> bool {
+        *tablets.borrow() > 0 && self.target(&self.status.borrow()).is_some()
     }
 
     fn show(&mut self, picture: Picture) {
@@ -367,21 +391,25 @@ impl Cropper<'_> {
         } else {
             self.full = Some(Arc::new(picture));
         }
-        self.publish();
+        self.publish(&self.status.borrow());
     }
 
-    /// Shows what is still missing or has changed place, even if the screen is still.
-    fn follow(&mut self) {
-        if self.target(&self.status.borrow()) != self.checked {
-            self.publish();
+    /// Let a still first frame settle. If the window moved and capture has gone quiet,
+    /// reopen the recorder. Cropping a previous frame at the new bounds could show another app.
+    fn follow(&mut self) -> bool {
+        let status = self.status.borrow();
+        let Some(target) = self.target(&status) else { return false };
+        if self.place.is_some_and(|(place, _)| place != target) || (self.place.is_none() && self.checked.is_some()) {
+            return false;
         }
+        if self.checked != Some(target) { self.publish(&status) }
+        true
     }
 
     /// Waits while what is shared has just got to its place, or a shared window has left it, as
     /// that part of the screen may show what is behind.
-    fn publish(&mut self) {
-        let status = self.status.borrow();
-        let (Some(target), Some(full)) = (self.target(&status), &self.full) else { return };
+    fn publish(&mut self, status: &Status) {
+        let (Some(target), Some(full)) = (self.target(status), &self.full) else { return };
         let since = match self.place {
             Some((place, since)) if place == target => since,
             _ => {
@@ -436,6 +464,8 @@ fn recovered(stalled: &watch::Sender<bool>) {
 pub struct Screen {
     #[cfg(target_os = "linux")]
     sharing: Option<crate::sharing::Sharing>,
+    #[cfg(test)]
+    simulated: bool,
     pictures: watch::Receiver<Option<Arc<Picture>>>,
     status: watch::Receiver<Status>,
 }
@@ -443,12 +473,23 @@ pub struct Screen {
 impl Screen {
     #[cfg(target_os = "linux")]
     pub fn linux(sharing: &crate::sharing::Sharing) -> Self {
-        Self { sharing: Some(sharing.clone()), pictures: sharing.pictures(), status: sharing.status() }
+        Self { sharing: Some(sharing.clone()), pictures: sharing.pictures(), status: sharing.status(), #[cfg(test)] simulated: false }
     }
 
     #[cfg(target_os = "linux")]
     pub fn discard_frames(&self) {
         if let Some(sharing) = &self.sharing { sharing.discard_frames() }
+    }
+
+    /// Keep the grant through encoding, including for a tablet's frozen picture.
+    #[cfg(target_os = "linux")]
+    pub fn export_permit(&self) -> Result<Option<(crate::linux::Permit, u64)>> {
+        if let Some(sharing) = &self.sharing {
+            let permit = sharing.presentation_permit().ok_or("capture permission ended")?;
+            let epoch = permit.epoch();
+            return Ok(Some((permit, epoch)));
+        }
+        Ok(self.pictures.borrow().as_ref().and_then(|picture| picture.permit.clone()))
     }
 
     /// Records on its own thread while something is shared and `tablets` is above zero, and sets
@@ -457,11 +498,12 @@ impl Screen {
     pub fn spawn(
         runtime: Handle,
         tablets: watch::Receiver<usize>,
-        mut status: watch::Receiver<Status>,
+        sharing: crate::sharing::Sharing,
         stalled: watch::Sender<bool>,
     ) -> Self {
+        let mut status = sharing.status();
         let (publisher, pictures) = watch::channel(None);
-        let screen = Self { pictures, status: status.clone() };
+        let screen = Self { pictures, status: status.clone(), #[cfg(test)] simulated: false };
         std::thread::spawn(move || {
             let mut waiting = tablets.clone();
             // Since when every attempt has failed without a picture.
@@ -476,7 +518,7 @@ impl Screen {
                 {
                     break;
                 }
-                let recorded = record(&publisher, &stalled, &tablets, &status);
+                let recorded = record(&publisher, &stalled, &tablets, &sharing);
                 // An old picture must not outlast the recording.
                 let showed = publisher.send_replace(None).is_some();
                 if showed || recorded.is_ok() {
@@ -497,7 +539,7 @@ impl Screen {
     /// A screen that shows `pictures` instead of recording.
     #[cfg(test)]
     pub fn showing(pictures: watch::Receiver<Option<Arc<Picture>>>) -> Self {
-        Self { #[cfg(target_os = "linux")] sharing: None, pictures, status: watch::channel(Status::Idle).1 }
+        Self { #[cfg(target_os = "linux")] sharing: None, simulated: true, pictures, status: watch::channel(Status::Idle).1 }
     }
 
     /// The latest picture of the screen.
@@ -505,26 +547,38 @@ impl Screen {
         self.pictures.clone()
     }
 
-    /// What the pictures are of.
-    pub fn kind(&self) -> Kind {
-        match &*self.status.borrow() {
-            Status::Sharing(shared) => match shared.source {
-                Source::Display(_) => Kind::Screen,
-                Source::Window(_) => Kind::Window,
-                Source::Region(..) => Kind::Region,
-            },
-            Status::Idle | Status::Lost(_) => Kind::Screen,
+    /// What the tablet's picture is of, only while that same share is active.
+    pub fn kind(&self, share: u32) -> Option<Kind> {
+        #[cfg(test)]
+        if self.simulated { return Some(Kind::Screen) }
+        let status = self.status.borrow();
+        let Status::Sharing(shared) = &*status else { return None };
+        (shared.share == share).then_some(match shared.source {
+            Source::Display(_) => Kind::Screen,
+            Source::Window(_) => Kind::Window,
+            Source::Region(..) => Kind::Region,
+        })
+    }
+
+    /// A frame can outlive its share in the watch channel or while being encoded.
+    pub fn allows(&self, picture: &Picture, share: u32) -> bool {
+        if self.kind(share).is_none() { return false }
+        #[cfg(target_os = "linux")]
+        {
+            #[cfg(test)]
+            if self.simulated && picture.share != share { return false }
+            picture.allowed()
         }
+        #[cfg(not(target_os = "linux"))]
+        { picture.share == share }
     }
 
     /// The latest picture with `drawing`, a PNG painted by a tablet, on top.
-    pub fn annotated(&self, drawing: &[u8]) -> Result<RgbaImage> {
+    pub fn annotated(&self, share: u32, drawing: &[u8]) -> Result<RgbaImage> {
         let picture = self.pictures.borrow().clone().ok_or("there is no picture of the screen yet")?;
-        #[cfg(target_os = "linux")]
-        if !picture.allowed() { return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into()) }
+        if !self.allows(&picture, share) { return Err("the picture is no longer shared".into()) }
         let result = picture.with_drawing(drawing);
-        #[cfg(target_os = "linux")]
-        if !picture.allowed() { return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied).into()) }
+        if !self.allows(&picture, share) { return Err("the picture is no longer shared".into()) }
         result
     }
 }
@@ -547,42 +601,51 @@ pub fn png(image: &RgbaImage) -> Result<Arc<[u8]>> {
     Ok(png.into_inner().into())
 }
 
-/// Publishes what is shared every time it changes, until the last tablet leaves or sharing moves
-/// to another display.
+/// ScreenCaptureKit takes points. Enclose the selection, then trim the extra pixels
+/// while copying rows. At a fractional scale keep the whole display and crop in pixels.
+#[cfg(any(target_os = "macos", test))]
+fn mac_crop(rect: Rect, scale: f32) -> Option<([u32; 4], [u32; 4])> {
+    if scale < 1.0 || scale.fract() != 0.0 { return None }
+    let scale = scale as u32;
+    let Rect { x, y, width, height } = rect;
+    let (x, y) = (x as u32, y as u32);
+    let (left, top) = (x % scale, y % scale);
+    let points = [x / scale, y / scale, (left + width).div_ceil(scale), (top + height).div_ceil(scale)];
+    Some((points, [left, top, width, height]))
+}
+
+/// Publishes one share until the last tablet leaves or the share needs a new recorder.
 #[cfg(not(target_os = "linux"))]
 fn record(
     publisher: &Publisher,
     stalled: &watch::Sender<bool>,
     tablets: &watch::Receiver<usize>,
-    status: &watch::Receiver<Status>,
+    sharing: &crate::sharing::Sharing,
 ) -> Result<()> {
-    let (source, area) = match &*status.borrow() {
-        Status::Sharing(shared) => (shared.source, shared.area),
+    let status = &sharing.status();
+    let (share, source, area) = match &*status.borrow() {
+        Status::Sharing(shared) => (shared.share, shared.source, shared.area),
         _ => return Ok(()),
     };
+    // The last tablet may have left while we waited for a source.
+    if *tablets.borrow() == 0 { return Ok(()) }
     let display = area.display;
     // A fixed region never moves, so the recorder can crop on the GPU without ever reopening.
     // Reopening DXGI on Windows takes ~210–350 ms, so moving windows keep full-display capture.
-    let fixed = match source {
-        Source::Region(..) if !area.whole => {
-            let rect = area.rect;
-            // CaptureRegion uses monitor units: points on macOS, pixels on Windows.
-            let divisor = if cfg!(target_os = "macos") { area.scale } else { 1.0 };
-            let units = |value: f32| (value / divisor).round().max(0.0) as u32;
-            Some(CaptureRegion {
-                x: units(rect.x.max(0) as f32),
-                y: units(rect.y.max(0) as f32),
-                width: units(rect.width as f32).max(1),
-                height: units(rect.height as f32).max(1),
-            })
-        }
-        _ => None,
-    };
+    let fixed = (matches!(source, Source::Region(..)) && !area.whole).then_some(area.rect);
+    #[cfg(target_os = "macos")]
+    let fixed = fixed.and_then(|rect| mac_crop(rect, area.scale));
+    #[cfg(windows)]
+    let fixed = fixed.map(|rect| CaptureRegion {
+        x: rect.x.max(0) as u32, y: rect.y.max(0) as u32, width: rect.width, height: rect.height,
+    });
     let mut cropper = Cropper {
         publisher,
         stalled,
         status,
+        share,
         display,
+        scale: area.scale,
         fixed_region: fixed.map(|_| (source, area.rect)),
         crop_pool: FrameBufferPool::new(3),
         crop_peak: 0,
@@ -591,84 +654,119 @@ fn record(
         place: None,
     };
     let pool = FrameBufferPool::new(3);
-    let preview = if cfg!(windows) && matches!(source, Source::Display(_)) {
-        monitor(display).ok()
-    } else {
-        None
-    };
+    #[cfg(target_os = "macos")]
+    {
+        use strayink_macos_capture::{Capture, Failure, Region};
+
+        // xcap's window list misses pickers and viewers opened after recording starts.
+        // Never fall back to a screenshot or stream without the application filter.
+        let region = fixed.map(|(points, pixels)| Region { points, pixels });
+        let capture = || {
+            let owner = sharing.clone();
+            let Some(mut capture) = Capture::start(
+                display, area.scale, region, MAX_FPS, || cropper.needed(tablets),
+                move || owner.stop_if_current(Some(share)),
+            )? else { return Ok(()) };
+            while cropper.needed(tablets) {
+                match capture.receive(IDLE_CHECK, |bytes| pool.take(bytes))? {
+                    Some(frame) => cropper.show(Picture {
+                        share, width: frame.width, height: frame.height, bgra: true,
+                        pixels: frame.pixels, pool: Some(pool.clone()),
+                    }),
+                    None if !cropper.follow() => break,
+                    None => {}
+                }
+            }
+            Ok(())
+        };
+        match capture() {
+            Ok(()) => {}
+            Err(Failure::UserStopped) => sharing.stop_if_current(Some(share)),
+            Err(Failure::Recorder(reason)) => return Err(reason.into()),
+        }
+    }
     #[cfg(windows)]
     {
+        let preview = if matches!(source, Source::Display(_)) { monitor(display).ok() } else { None };
         // Keep the quick first picture on Windows. GDI is safe only while the
         // ink is still excluded globally. A failed preview can wait for WGC.
         if let Some(monitor) = &preview
+            && cropper.needed(tablets)
             && strayink_capture::protect_ink().is_ok()
             && let Ok(initial) = monitor.capture_image() {
-            cropper.show(initial.into());
+            cropper.show(Picture::initial(initial, share));
         }
         if fixed.is_some() {
             cropper.place = Some(((source, area.rect), Instant::now()));
         }
         let crop = fixed.map(|r| [r.x, r.y, r.width, r.height]);
+        if !cropper.needed(tablets) { return Ok(()) }
         if let Ok(mut capture) = strayink_capture::Capture::start(display, crop, MAX_FPS) {
-            while *tablets.borrow() > 0 && cropper.target(&status.borrow()).is_some() {
+            while cropper.needed(tablets) {
                 match capture.receive(IDLE_CHECK, |bytes| pool.take(bytes)) {
                     Ok(Some(frame)) => cropper.show(Picture {
+                        share,
                         width: frame.width, height: frame.height, bgra: true,
                         pixels: frame.pixels, pool: Some(pool.clone()),
                     }),
-                    Ok(None) => cropper.follow(),
+                    Ok(None) if !cropper.follow() => return Ok(()),
+                    Ok(None) => {}
                     // Retry a working session after a display change or device reset.
                     // Only fall back when a new session can't produce a filtered frame.
                     Err(error) if capture.active() => return Err(error.into()),
                     Err(_) => break,
                 }
             }
-            if *tablets.borrow() == 0 || cropper.target(&status.borrow()).is_none() {
+            if !cropper.needed(tablets) {
                 return Ok(());
             }
         }
         // DXGI and its initial GDI image both need the global exclusion. If we can't
         // restore it, report the recording failure rather than send a doubled drawing.
         strayink_capture::protect_ink()?;
-    }
-    let monitor = match preview {
-        Some(monitor) => monitor,
-        None => monitor(display)?,
-    };
-    if HIDE_OVERLAY && cropper.full.is_none() {
-        // Windows only records changes, so a still screen needs a first picture of its own. On
-        // macOS it would show the ink, and the recording starts with a picture anyway.
-        let initial = match fixed {
-            Some(region) => monitor.capture_region(region.x, region.y, region.width, region.height)?,
-            None => monitor.capture_image()?,
+        let monitor = match preview {
+            Some(monitor) => monitor,
+            None => monitor(display)?,
         };
-        cropper.show(initial.into());
-    }
-    let mut options = VideoRecorderOptions::default().fps(MAX_FPS).buffer_pool(pool.clone());
-    options.captures_cursor = false;
-    if let Some(region) = fixed {
-        options = options.region(region);
-    }
-    let (recorder, frames) = monitor.video_recorder_with_options(options)?;
-    recorder.start()?;
-    while *tablets.borrow() > 0 && cropper.target(&status.borrow()).is_some() {
-        match frames.recv_timeout(IDLE_CHECK) {
-            Ok(frame) => cropper.show(Picture {
-                width: frame.width as usize,
-                height: frame.height as usize,
-                bgra: false,
-                pixels: frame.raw,
-                pool: Some(pool.clone()),
-            }),
-            Err(RecvTimeoutError::Timeout) => cropper.follow(),
-            Err(RecvTimeoutError::Disconnected) => return Err("the recorder closed".into()),
+        if !cropper.needed(tablets) { return Ok(()) }
+        if cropper.full.is_none() {
+            // Windows only records changes, so a still screen needs a first picture of its own.
+            let initial = match fixed {
+                Some(region) => monitor.capture_region(region.x, region.y, region.width, region.height)?,
+                None => monitor.capture_image()?,
+            };
+            cropper.show(Picture::initial(initial, share));
         }
+        let mut options = VideoRecorderOptions::default().fps(MAX_FPS).buffer_pool(pool.clone());
+        options.captures_cursor = false;
+        if let Some(region) = fixed {
+            options = options.region(region);
+        }
+        if !cropper.needed(tablets) { return Ok(()) }
+        let (recorder, frames) = monitor.video_recorder_with_options(options)?;
+        if !cropper.needed(tablets) { return Ok(()) }
+        recorder.start()?;
+        while cropper.needed(tablets) {
+            match frames.recv_timeout(IDLE_CHECK) {
+                Ok(frame) => cropper.show(Picture {
+                    share,
+                    width: frame.width as usize,
+                    height: frame.height as usize,
+                    bgra: false,
+                    pixels: frame.raw,
+                    pool: Some(pool.clone()),
+                }),
+                Err(RecvTimeoutError::Timeout) if !cropper.follow() => break,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Err("the recorder closed".into()),
+            }
+        }
+        recorder.stop()?;
     }
-    recorder.stop()?;
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 fn monitor(id: u32) -> Result<Monitor> {
     Monitor::all()?
         .into_iter()
@@ -685,7 +783,44 @@ mod tests {
         for (x, y) in white {
             pixels[(y * width + x) * 4..][..4].fill(255);
         }
-        Picture { width, height, bgra: false, pixels, pool: None, #[cfg(target_os = "linux")] permit: None }
+        Picture { share: 1, width, height, bgra: false, pixels, pool: None, #[cfg(target_os = "linux")] permit: None }
+    }
+
+    #[test]
+    fn retina_regions_preserve_both_edges_between_whole_points() {
+        let rect = Rect { x: 1, y: 3, width: 101, height: 100 };
+        assert_eq!(mac_crop(rect, 2.0), Some(([0, 1, 51, 51], [1, 1, 101, 100])));
+        assert_eq!(mac_crop(rect, 1.0), Some(([1, 3, 101, 100], [0, 0, 101, 100])));
+        assert_eq!(mac_crop(rect, 1.5), None);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn a_quiet_recorder_cannot_recrop_a_frame_after_the_window_moves() {
+        use crate::{ink::Ink, paint::Layers, server::Canvas, sharing::Sharing, source::Area};
+
+        let rect = Rect { x: 0, y: 0, width: 20, height: 20 };
+        let area = Area { display: 1, origin: (0, 0), rect, scale: 1.0, whole: false };
+        let canvas = Canvas::new(Ink::new(Layers::default()));
+        let share = canvas.share(area.size());
+        let sharing = Sharing::showing(canvas, area);
+        let Status::Sharing(mut window) = sharing.status().borrow().clone() else { unreachable!() };
+        window.source = Source::Window(7);
+        let target = (window.source, rect);
+        let (source, status) = watch::channel(Status::Sharing(window.clone()));
+        let (publisher, pictures) = watch::channel(None);
+        let mut cropper = Cropper {
+            publisher: &publisher, stalled: &watch::Sender::new(false), status: &status,
+            share, display: 1, scale: 1.0, fixed_region: None,
+            crop_pool: FrameBufferPool::new(3), crop_peak: 0,
+            full: Some(Arc::new(picture(40, 20, &[(30, 10)]))),
+            checked: Some(target), place: Some((target, Instant::now() - SETTLE)),
+        };
+        assert!(cropper.follow());
+        window.area.rect.x = 20;
+        source.send_replace(Status::Sharing(window));
+        assert!(!cropper.follow());
+        assert!(pictures.borrow().is_none());
     }
 
     #[test]

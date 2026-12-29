@@ -33,6 +33,8 @@ struct Tracking {
 
 #[derive(Clone)]
 pub struct Shared {
+    /// The drawing and its pictures keep this ID through moves and resizes.
+    pub share: u32,
     pub source: Source,
     /// The display's or the application's name.
     pub title: String,
@@ -165,7 +167,8 @@ impl Sharing {
     #[cfg(test)]
     pub fn showing(canvas: Canvas, area: Area) -> Self {
         let source = Source::Display(area.display);
-        let shared = Shared { source, title: String::new(), detail: String::new(), area, #[cfg(not(target_os = "linux"))] tracking: Arc::default() };
+        let shared = Shared { share: canvas.share_id(), source, title: String::new(), detail: String::new(),
+            area, #[cfg(not(target_os = "linux"))] tracking: Arc::default() };
         let status = watch::Sender::new(Status::Sharing(shared));
         let on_screen = watch::Sender::new(OnScreen { outline: true, bar: BarMode::Waiting });
         let screens = Arc::new(Mutex::new(Screens { displays: Vec::new(), starts: 1, #[cfg(target_os = "linux")] feed: Default::default() }));
@@ -184,17 +187,21 @@ impl Sharing {
         let mut tracking = Tracking::default();
         let Some(area) = tracking.locator.locate(source) else { return false };
         let tracking = Arc::new(Mutex::new(tracking));
-        let same = matches!(&*self.status.borrow(), Status::Sharing(shared) if shared.source == source);
-        if same {
+        let previous = match &*self.status.borrow() {
+            Status::Sharing(shared) if shared.source == source => Some(shared.share),
+            _ => None,
+        };
+        let share = if let Some(share) = previous {
             self.canvas.resize(area.size());
+            share
         } else {
-            self.canvas.share(area.size());
             screens.starts += 1;
-        }
+            self.canvas.share(area.size())
+        };
         self.place(&screens, area);
         self.show_outline(&screens);
         self.overlay.show();
-        self.status.send_replace(Status::Sharing(Shared { source, title, detail, area, tracking }));
+        self.status.send_replace(Status::Sharing(Shared { share, source, title, detail, area, tracking }));
         true
     }
 
@@ -235,10 +242,17 @@ impl Sharing {
 
     /// Stops sharing: the tablets are told that there is nothing to see.
     pub fn stop(&self) {
+        self.stop_if_current(None);
+    }
+
+    /// A recorder can report the system's Stop action after another share has started.
+    pub fn stop_if_current(&self, share: Option<u32>) {
         #[cfg(not(target_os = "linux"))]
         let screens = self.lock();
         #[cfg(target_os = "linux")]
         let mut screens = self.lock();
+        if let Some(share) = share
+            && !matches!(&*self.status.borrow(), Status::Sharing(s) if s.share == share) { return }
         #[cfg(target_os = "linux")]
         screens.feed.clear();
         if self.status.borrow().area().is_none() {

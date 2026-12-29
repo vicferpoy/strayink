@@ -50,6 +50,9 @@ features = ["x11"]
 [target.'cfg(windows)'.dependencies]
 strayink-capture = { path = "crates/strayink-capture" }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+strayink-macos-capture = { path = "crates/strayink-macos-capture" }
+
 # A build script's `cfg` is the system it runs on.
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"

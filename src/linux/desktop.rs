@@ -81,8 +81,8 @@ impl Sharing {
         };
         let source = Source::Window(screens.starts as u32);
         self.overlay.hide();
-        self.canvas.share(area.size());
-        self.status.send_replace(Status::Sharing(Shared { source, detail: title.clone(), title, area }));
+        let share = self.canvas.share(area.size());
+        self.status.send_replace(Status::Sharing(Shared { share, source, detail: title.clone(), title, area }));
     }
 
     pub fn layout_changes(&self) -> watch::Receiver<()> {
@@ -107,11 +107,11 @@ impl Sharing {
         screens.starts += 1;
         screens.feed.permit = Some(permit.clone());
         screens.feed.preview = Some(preview);
-        self.canvas.share(area.size());
+        let share = self.canvas.share(area.size());
         self.place(&screens, area);
         self.show_outline(&screens);
         self.overlay.show();
-        self.status.send_replace(Status::Sharing(Shared { source, detail: title.clone(), title, area }));
+        self.status.send_replace(Status::Sharing(Shared { share, source, detail: title.clone(), title, area }));
         true
     }
 

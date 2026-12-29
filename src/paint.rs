@@ -1,6 +1,7 @@
 //! How strokes are painted on the overlay. web/ink.js follows the same rules, in the same order and
 //! with the same names, so both can be compared line by line. Everything is in points of the screen.
 
+use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -710,7 +711,7 @@ impl Path {
         self.normal = None;
     }
 
-    pub fn draw(&mut self, stroke: &Stroke, screen: Point, start: usize, overlay: &Layers) {
+    pub fn draw(&mut self, pen: u64, stroke: &Stroke, screen: Point, start: usize, overlay: &Layers) {
         if start == 0 || !stroke.tool.is_brush() {
             self.clear();
         }
@@ -725,14 +726,15 @@ impl Path {
         let incremental = constant || (stroke.tool == Tool::Pen && !replaced);
         if count >= 2 && incremental {
             let drawing = lock(&overlay.drawing);
-            if drawing.current.iter().enumerate().all(|(index, ink)| {
+            if let Some(current) = drawing.current.get(&pen)
+                && current.iter().enumerate().all(|(index, ink)| {
                 ink.contains(&self.points[count..], brush_reach(stroke.tool, stroke.width, index))
             }) {
-                if !samples.is_empty() { self.append(stroke, count, &drawing.current) }
+                if !samples.is_empty() { self.append(stroke, count, current) }
                 return;
             }
         }
-        overlay.show_current(sheets(stroke, screen, self, false));
+        overlay.show_current(pen, sheets(stroke, screen, self, false));
     }
 
     fn append(&mut self, stroke: &Stroke, count: usize, sheets: &[LiveInk]) {
@@ -804,7 +806,7 @@ impl LiveInk {
 struct Drawing {
     finished: Arc<Vec<Arc<Rendered>>>,
     edits: u64,
-    current: Vec<LiveInk>,
+    current: BTreeMap<u64, Vec<LiveInk>>,
 }
 
 /// What the overlay window paints. Changing it repaints the window from any thread.
@@ -840,24 +842,33 @@ impl Layers {
         self.rebuild();
     }
 
-    pub fn add(&self, stroke: Arc<Rendered>, end: bool) {
+    pub fn add(&self, stroke: Arc<Rendered>, pen: Option<u64>) {
         let mut drawing = lock(&self.drawing);
         // Hand the stroke over in one frame, or a translucent stroke could be seen twice.
-        if end {
-            drawing.current.clear();
+        if let Some(pen) = pen {
+            drawing.current.remove(&pen);
         }
         Arc::make_mut(&mut drawing.finished).push(stroke);
         drop(drawing);
         self.rebuild();
     }
 
-    pub fn clear_current(&self) {
-        self.show_current(Vec::new());
+    pub fn clear_current(&self, pen: u64) {
+        let removed = lock(&self.drawing).current.remove(&pen);
+        if removed.is_some() { self.rebuild(); }
     }
 
-    fn show_current(&self, next: Vec<Sheet>) {
+    pub fn clear_pens(&self) {
         let mut drawing = lock(&self.drawing);
-        let sheets = &mut drawing.current;
+        if drawing.current.is_empty() { return }
+        drawing.current.clear();
+        drop(drawing);
+        self.rebuild();
+    }
+
+    fn show_current(&self, pen: u64, next: Vec<Sheet>) {
+        let mut drawing = lock(&self.drawing);
+        let sheets = drawing.current.entry(pen).or_default();
         let same = sheets.len() == next.len()
             && sheets.iter().zip(&next).all(|(old, new)| old.opacity == new.opacity && old.area == new.area);
         if same {
@@ -919,11 +930,13 @@ impl Layers {
             }));
         }
         view = Rendered::show(view, recent);
-        for (index, ink) in current.iter().enumerate() {
-            let [left, top, width, height] = ink.area;
-            // Fade the parent. Fading the canvas would darken overlapping triangles.
-            view = view.child(el().absolute(left, top).size(width, height).pixel_snap(false).key(format!("current-{index}"))
-                .child(ink.view().w_full().h_full()).layer_opacity(ink.opacity));
+        for (pen, sheets) in current {
+            for (index, ink) in sheets.iter().enumerate() {
+                let [left, top, width, height] = ink.area;
+                // Fade the parent. Fading the canvas would darken overlapping triangles.
+                view = view.child(el().absolute(left, top).size(width, height).pixel_snap(false).key(format!("current-{pen}-{index}"))
+                    .child(ink.view().w_full().h_full()).layer_opacity(ink.opacity));
+            }
         }
         view.child(canvas_live(&self.cursor).key("cursor").absolute(0.0, 0.0).w_full().h_full())
     }
