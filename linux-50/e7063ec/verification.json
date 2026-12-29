@@ -1,0 +1,420 @@
+{
+  "sha": "e7063ec7182debc89edb4216896ebba4729e3458",
+  "packages": {
+    "run": 52449521636,
+    "jobs": {
+      "ubuntu-24.04-arm": 162252718385,
+      "ubuntu-24.04": 162252718473,
+      "windows-2025": 162252718475,
+      "macos-15": 162252718435,
+      "notices": 162251937206
+    },
+    "sha256": {
+      "strayink_0.2.0~test20261229044123_arm64.deb": "96de2924fedef739ebdaec5cc7798dc9f3e841235b9f5ffbe05448e20a4a25a2",
+      "strayink_0.2.0~test20261229044157_amd64.deb": "7885da24e66ab4303719767473fb6b42d2c16cb62a2b9c42cb1cd641ce481ddc",
+      "Strayink-v0.2.0-macos-arm64.dmg": "cd43b91e83976fb9a89a078b453230ae05da7e7bc1deef2dd77cb7f1c61808da",
+      "NOTICES.txt": "4e1e98645fdb9409f6c8f9046810a46da7371dc8434fd704f656f049b27b074c",
+      "Strayink-v0.2.0-windows-x64.exe": "c936c363a5871d1cc5521877aea0124e57c03d44f454362837966b9485ca4c36",
+      "Strayink-v0.2.0-windows-x64.msi": "0e07a30ba49e7fb2817aa6b57edc6acde84fc127e77827ba27bf4fbde85cd98b"
+    }
+  },
+  "windows-2025": {
+    "standalone": {
+      "run": 52443446354,
+      "extraWaitMs": 7200,
+      "c47b12c96661f9bb900ce2d7152b12fbae87c4d4": [
+        {
+          "trial": 1,
+          "timeToResponseMs": 670,
+          "afterMs": 7880,
+          "status": "running"
+        },
+        {
+          "trial": 2,
+          "timeToResponseMs": 432,
+          "afterMs": 7635,
+          "status": "running"
+        },
+        {
+          "trial": 3,
+          "timeToResponseMs": 409,
+          "afterMs": 7610,
+          "status": "running"
+        },
+        {
+          "trial": 4,
+          "timeToResponseMs": 414,
+          "afterMs": 7615,
+          "status": "running"
+        },
+        {
+          "trial": 5,
+          "timeToResponseMs": 408,
+          "afterMs": 7609,
+          "status": "running"
+        },
+        {
+          "trial": 6,
+          "timeToResponseMs": 422,
+          "afterMs": 7622,
+          "status": "running"
+        },
+        {
+          "trial": 7,
+          "timeToResponseMs": 429,
+          "afterMs": 7630,
+          "status": "running"
+        },
+        {
+          "trial": 8,
+          "timeToResponseMs": 414,
+          "afterMs": 7628,
+          "status": "running"
+        },
+        {
+          "trial": 9,
+          "timeToResponseMs": 415,
+          "afterMs": 7628,
+          "status": "running"
+        },
+        {
+          "trial": 10,
+          "timeToResponseMs": 406,
+          "afterMs": 7606,
+          "status": "running"
+        }
+      ],
+      "7f02cc68f7101d15953ab4d564d454ca0199c3a8": [
+        {
+          "trial": 1,
+          "timeToResponseMs": 540,
+          "afterMs": 7773,
+          "status": "running"
+        },
+        {
+          "trial": 2,
+          "timeToResponseMs": 425,
+          "afterMs": 7630,
+          "status": "running"
+        },
+        {
+          "trial": 3,
+          "timeToResponseMs": 410,
+          "afterMs": 7610,
+          "status": "running"
+        },
+        {
+          "trial": 4,
+          "timeToResponseMs": 410,
+          "afterMs": 7625,
+          "status": "running"
+        },
+        {
+          "trial": 5,
+          "timeToResponseMs": 410,
+          "afterMs": 7611,
+          "status": "running"
+        },
+        {
+          "trial": 6,
+          "timeToResponseMs": 414,
+          "afterMs": 7615,
+          "status": "running"
+        },
+        {
+          "trial": 7,
+          "timeToResponseMs": 420,
+          "afterMs": 7620,
+          "status": "running"
+        },
+        {
+          "trial": 8,
+          "timeToResponseMs": 422,
+          "afterMs": 7626,
+          "status": "running"
+        },
+        {
+          "trial": 9,
+          "timeToResponseMs": 414,
+          "afterMs": 7627,
+          "status": "running"
+        },
+        {
+          "trial": 10,
+          "timeToResponseMs": 414,
+          "afterMs": 7628,
+          "status": "running"
+        }
+      ]
+    },
+    "msi": {
+      "run": 52446894340,
+      "extraWaitMs": 8100,
+      "cycles": [
+        {
+          "sha": "c47b12c96661f9bb900ce2d7152b12fbae87c4d4",
+          "cycle": 1,
+          "ready": true,
+          "status": "running"
+        },
+        {
+          "sha": "58e3356180d61d0b7f78c583f08cad30fc27b1bc",
+          "cycle": 1,
+          "ready": true,
+          "status": "running"
+        },
+        {
+          "sha": "58e3356180d61d0b7f78c583f08cad30fc27b1bc",
+          "cycle": 2,
+          "ready": true,
+          "status": "running"
+        },
+        {
+          "sha": "c47b12c96661f9bb900ce2d7152b12fbae87c4d4",
+          "cycle": 2,
+          "ready": true,
+          "status": "running"
+        },
+        {
+          "sha": "c47b12c96661f9bb900ce2d7152b12fbae87c4d4",
+          "cycle": 3,
+          "ready": true,
+          "status": "running"
+        },
+        {
+          "sha": "58e3356180d61d0b7f78c583f08cad30fc27b1bc",
+          "cycle": 3,
+          "ready": true,
+          "status": "running"
+        },
+        {
+          "sha": "58e3356180d61d0b7f78c583f08cad30fc27b1bc",
+          "cycle": 4,
+          "ready": true,
+          "status": "running"
+        },
+        {
+          "sha": "c47b12c96661f9bb900ce2d7152b12fbae87c4d4",
+          "cycle": 4,
+          "ready": true,
+          "status": "running"
+        },
+        {
+          "sha": "c47b12c96661f9bb900ce2d7152b12fbae87c4d4",
+          "cycle": 5,
+          "ready": true,
+          "status": "running"
+        },
+        {
+          "sha": "58e3356180d61d0b7f78c583f08cad30fc27b1bc",
+          "cycle": 5,
+          "ready": true,
+          "status": "running"
+        }
+      ]
+    }
+  },
+  "macos-15": {
+    "run": 52444281940,
+    "regionPx": [
+      300,
+      200
+    ],
+    "target": 45,
+    "trials": {
+      "0f087873c1b51c746d97bab5dcf19dddbef59fe8": [
+        {
+          "animationOutsideRegion": false,
+          "windowMs": 190,
+          "matched": 2,
+          "noFrame": 43,
+          "wrongColor": 0,
+          "late": 0,
+          "multiple": 0,
+          "totalFrames": 2
+        },
+        {
+          "animationOutsideRegion": false,
+          "windowMs": 500,
+          "matched": 3,
+          "noFrame": 42,
+          "wrongColor": 0,
+          "late": 0,
+          "multiple": 0,
+          "totalFrames": 3
+        },
+        {
+          "animationOutsideRegion": true,
+          "windowMs": 190,
+          "matched": 45,
+          "noFrame": 0,
+          "wrongColor": 0,
+          "late": 0,
+          "multiple": 0,
+          "totalFrames": 45,
+          "medianMs": 59.77,
+          "p95Ms": 90.79,
+          "maxMs": 97.01
+        }
+      ],
+      "7f02cc68f7101d15953ab4d564d454ca0199c3a8": [
+        {
+          "animationOutsideRegion": false,
+          "windowMs": 190,
+          "matched": 4,
+          "noFrame": 41,
+          "wrongColor": 0,
+          "late": 0,
+          "multiple": 0,
+          "totalFrames": 4
+        },
+        {
+          "animationOutsideRegion": false,
+          "windowMs": 500,
+          "matched": 3,
+          "noFrame": 42,
+          "wrongColor": 0,
+          "late": 0,
+          "multiple": 0,
+          "totalFrames": 3
+        },
+        {
+          "animationOutsideRegion": true,
+          "windowMs": 190,
+          "matched": 45,
+          "noFrame": 0,
+          "wrongColor": 0,
+          "late": 0,
+          "multiple": 0,
+          "totalFrames": 45,
+          "medianMs": 56.43,
+          "p95Ms": 90.24,
+          "maxMs": 141.35
+        }
+      ]
+    }
+  },
+  "linux-arm64": {
+    "deb": {
+      "kwin": "6.6.7",
+      "release": "Ubuntu 26.04.1",
+      "scale": 1.25,
+      "path": "/usr/bin/strayink",
+      "sha256": "1e5d552f53807fdd3f8f0a4f3acffcb0e2b31fb510dbf222c9ffe59c60f94e7d",
+      "quitInkCodes": [
+        4001,
+        4001
+      ],
+      "portalPreview": {
+        "received": [
+          {
+            "seq": 735,
+            "s": 1416092.5312,
+            "jpegPacketBytes": 16923,
+            "picturePx": [
+              1366,
+              768
+            ],
+            "patchPx": [
+              584,
+              168,
+              504,
+              592
+            ]
+          },
+          {
+            "seq": 736,
+            "s": 1416101.7262,
+            "jpegPacketBytes": 16866,
+            "picturePx": [
+              1366,
+              768
+            ],
+            "patchPx": [
+              592,
+              168,
+              496,
+              592
+            ]
+          }
+        ],
+        "client": "Chrome 159.0.8154.113",
+        "recorder": "GStreamer",
+        "frames": 12,
+        "recordingPx": [
+          1200,
+          675
+        ]
+      },
+      "live": [
+        {
+          "state": "locked",
+          "seq": 222,
+          "copyDisabled": true,
+          "snapshotDisabled": true
+        },
+        {
+          "state": "unlocked",
+          "seq": 222,
+          "copyDisabled": true,
+          "snapshotDisabled": true
+        },
+        {
+          "state": "reselected",
+          "seq": 248,
+          "copyDisabled": false,
+          "snapshotDisabled": false
+        }
+      ],
+      "frozen": [
+        {
+          "state": "locked",
+          "seq": 83,
+          "copyDisabled": true,
+          "snapshotDisabled": true
+        },
+        {
+          "state": "unlocked",
+          "seq": 83,
+          "copyDisabled": true,
+          "snapshotDisabled": true
+        },
+        {
+          "state": "reselected",
+          "seq": 117,
+          "copyDisabled": false,
+          "snapshotDisabled": false
+        }
+      ]
+    },
+    "local": {
+      "kwin": "6.7.4",
+      "release": "Debian sid",
+      "sha256": "b4144840076ead9428ec73a30190370e2a3d11dc9c00a2276e333f6ae2c97ffb",
+      "quit": [
+        {
+          "priorExclusion": false,
+          "released": true,
+          "observedUnloadedMs": 90,
+          "exitCode": 0
+        },
+        {
+          "priorExclusion": true,
+          "released": true,
+          "observedUnloadedMs": 101,
+          "exitCode": 0
+        }
+      ],
+      "quitInkCodes": {
+        "gnome51": [
+          4001,
+          4001
+        ],
+        "kwin67DuringPresentationMap": [
+          4001
+        ]
+      },
+      "mapToReleasedMs": 69.9
+    }
+  }
+}
