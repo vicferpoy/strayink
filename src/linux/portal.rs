@@ -300,8 +300,12 @@ impl Choice {
         };
         let _monitor = self.monitor.is_some().then_some(slot);
         if !native(&self.sharing.displays()) { return Err(Failure::Source) }
-        let mut lock = timeout(Duration::from_secs(5), super::lock::Lock::subscribe()).await
-            .ok().flatten().ok_or(Failure::Revoked)?;
+        let mut lock = tokio::select! {
+            biased;
+            _ = permit.stopped() => return Ok(()),
+            result = timeout(Duration::from_secs(5), super::lock::Lock::subscribe()) =>
+                result.ok().flatten().ok_or(Failure::Revoked)?,
+        };
         tokio::select! {
             biased;
             _ = super::kwin::quitting() => {
@@ -316,12 +320,8 @@ impl Choice {
         }
     }
 
-    async fn open(&mut self) -> Result<(), Failure> {
-        let permit = self.permit.clone();
-        // Observe Rune before installing the script. Returning to the original
-        // geometry after a change must not revive the pending grant.
-        let layout = self.sharing.layout_changes();
-        let guard = if let Some(monitor) = &self.monitor {
+    async fn protect(&mut self) -> Result<Option<Guard>, Failure> {
+        if let Some(monitor) = &self.monitor {
             // Rune cancels Wayland drag sources when their origin is destroyed.
             // A late or missing on_drag_end must not grant access to the drag icon.
             if super::kwin::drag_expired() {
@@ -330,10 +330,22 @@ impl Choice {
                 self.show_control(monitor).await?;
                 self.windows.borrow_and_update();
             }
-            let guard = Guard::install(monitor.control.clone(), permit.clone()).await?;
+            let guard = Guard::install(monitor.control.clone(), self.permit.clone()).await?;
             guard.verify(true).await?;
-            Some(guard)
-        } else { None };
+            Ok(Some(guard))
+        } else { Ok(None) }
+    }
+
+    async fn open(&mut self) -> Result<(), Failure> {
+        let permit = self.permit.clone();
+        // Observe Rune before installing the script. Returning to the original
+        // geometry after a change must not revive the pending grant.
+        let layout = self.sharing.layout_changes();
+        let guard = tokio::select! {
+            biased;
+            _ = permit.stopped() => return Ok(()),
+            result = self.protect() => result?,
+        };
         let open = async {
             if guard.is_some() { return request(SourceType::MONITOR).await }
             while !self.unmapped() {
@@ -348,12 +360,16 @@ impl Choice {
         };
         let result = tokio::select! {
             biased;
-            _ = permit.stopped() => Err(Failure::ExternalWindow),
+            // A display change revokes a committed monitor before the UI
+            // necessarily sees it. Keep the same loss reason as set_displays.
+            _ = permit.stopped() => Err(if guard.is_some() && layout.has_changed().unwrap_or(true) {
+                Failure::Geometry
+            } else { Failure::ExternalWindow }),
             result = async {
                 let Some(guard) = &guard else { return std::future::pending().await };
                 guard.watch().await
             } => result,
-            result = self.capture(&portal, &session, guard.as_ref(), layout) => result,
+            result = self.capture(&portal, &session, guard.as_ref(), &layout) => result,
         };
         if let Err(failure) = result { self.sharing.lost(&permit, failure.message()) }
         drop(guard);
@@ -362,7 +378,7 @@ impl Choice {
     }
 
     async fn capture(&mut self, portal: &Screencast, session: &Session<Screencast>, guard: Option<&Guard>,
-                     layout: watch::Receiver<()>) -> Result<(), Failure> {
+                     layout: &watch::Receiver<()>) -> Result<(), Failure> {
         let mut closed = session.receive_closed().await?;
         let granted = std::sync::atomic::AtomicBool::new(false);
         let kind = if guard.is_some() { SourceType::MONITOR } else { SourceType::WINDOW };
@@ -585,7 +601,7 @@ impl Choice {
                                 if clean < 3 { continue }
                                 guard.mark(false);
                             }
-                            if first && !self.sharing.monitor(&self.permit, &layout, &displays, display, crop, &frame) {
+                            if first && !self.sharing.monitor(&self.permit, layout, &displays, display, crop, &frame) {
                                 return Err(Failure::Geometry);
                             }
                         } else if first {

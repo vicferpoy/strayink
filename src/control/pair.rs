@@ -15,15 +15,8 @@ const QUIET_ZONE: usize = 4;
 /// The longest line of the sentence under the code.
 const LINE: f32 = 341.0;
 
-/// The QR code with what to do with it, placed in the column at `x`, `width` wide, of a room
-/// `height` high. The code gets smaller with the line of snapshots out, so that it all fits.
-pub fn code(state: &State, [x, width]: [f32; 2], height: f32) -> El {
-    let (words, color) = match state.dropped {
-        true => ("Connection lost. Your device reconnects by itself, or scan the code again.", style::HIDDEN_INK),
-        false => ("On the same network, scan with your phone or tablet.", style::PAPER),
-    };
-    let text = col()
-        .w(width)
+fn instructions(state: &State, words: &str, color: u32) -> El {
+    col()
         .items_center()
         .child(
             style::label(words, style::LEAD, color)
@@ -40,8 +33,22 @@ pub fn code(state: &State, [x, width]: [f32; 2], height: f32) -> El {
                 .role("status")
                 .child(style::glyph(&style::INK_HIDDEN, 17.0, style::HIDDEN_INK))
                 .child(style::label("Ink hidden on this computer", style::PROSE, style::HIDDEN_INK))
-        }));
-    let code = qr(&state.control.url).key("qr").label("QR code to connect");
+        }))
+}
+
+pub fn offline(state: &State) -> El {
+    instructions(state, "Connect this computer to a local network, or connect over USB.", style::HIDDEN_INK)
+}
+
+/// The QR code with what to do with it, placed in the column at `x`, `width` wide, of a room
+/// `height` high. The code gets smaller with the line of snapshots out, so that it all fits.
+pub fn code(state: &State, url: &str, [x, width]: [f32; 2], height: f32) -> El {
+    let (words, color) = match state.dropped {
+        true => ("Connection lost. Your device reconnects by itself, or scan the code again.", style::HIDDEN_INK),
+        false => ("On the same network, scan with your phone or tablet.", style::PAPER),
+    };
+    let text = instructions(state, words, color).w(width);
+    let code = qr(url).key("qr").label("QR code to connect");
     if state.compact() {
         let side = (height - 258.0).clamp(152.0, QR_SIZE);
         return col().items_center().gap(12.0).child(code.size(side, side)).child(text);
@@ -67,7 +74,7 @@ pub fn usb(state: &State) -> El {
         .child(style::label("Needs USB debugging", style::LEAD, style::PAPER).key("usb-instructions"))
         .child(value(state, "Computer", "usb-command", "Copy computer command", &state.control.usb_command))
         .child(value(state, "Device", "usb-url", "Copy link", &state.control.usb_url))
-        .child(ways(state, "qr-code", "QR code").mt(14.0))
+        .child(ways(state, "qr-code", if state.url.is_some() { "QR code" } else { "Back" }).mt(14.0))
 }
 
 /// The switch to the other way of connecting and, when adding a tablet, the way back.
@@ -77,19 +84,23 @@ fn ways(state: &State, key: &str, other: &str) -> El {
             .help("Esc")
             .on_press(|state: &mut State, tx: &mut Tx| state.back(tx))
     });
-    let link = (state.compact() && !state.usb).then(|| {
-        let copied = state.copied == Some("link");
-        let symbol = if copied { &style::CHECK } else { &style::COPY };
-        style::icon_button("link", "Copy link", symbol, 21.0)
-            .help(if copied { "Copied" } else { "Copy link" })
-            .on_press(|state: &mut State, tx: &mut Tx| state.copy("link", state.control.url.clone(), tx))
+    let link = (state.compact() && !state.usb && state.url.is_some()).then(|| {
+        copy_button(state, "link", "Copy link", "Copy link")
+            .on_press(|state: &mut State, tx: &mut Tx| {
+                state.refresh_link();
+                match state.url.clone() {
+                    Some(url) => state.copy("link", url, tx),
+                    None => tx.focus("usb", tx.by_keys()),
+                }
+            })
     });
     row()
         .key("ways")
         .justify_center()
         .child(style::button(key, other, other, None, Weight::Quiet).on_press(|state: &mut State, tx: &mut Tx| {
             state.usb = !state.usb;
-            state.copied = None;
+            state.reset_copy();
+            if !state.usb { state.refresh_link() }
             // The same place on the other side.
             tx.focus(if state.usb { "qr-code" } else { "usb" }, tx.by_keys());
             state.reveal_pairing(tx);
@@ -98,10 +109,17 @@ fn ways(state: &State, key: &str, other: &str) -> El {
         .children(done)
 }
 
+fn copy_button(state: &State, key: &str, name: &str, hint: &str) -> El {
+    let (symbol, hint) = match state.copy_result.filter(|(button, _)| *button == key) {
+        Some((_, true)) => (&style::CHECK, "Copied"),
+        Some((_, false)) => (&style::ALERT, super::COPY_FAILED),
+        None => (&style::COPY, hint),
+    };
+    style::icon_button(key, name, symbol, 21.0).help(hint)
+}
+
 /// Something to type on one of the two devices, with a button that copies it.
 fn value(state: &State, device: &str, key: &'static str, name: &str, content: &str) -> El {
-    let copied = state.copied == Some(key);
-    let symbol = if copied { &style::CHECK } else { &style::COPY };
     let text = content.to_owned();
     col()
         .mt(14.0)
@@ -121,8 +139,7 @@ fn value(state: &State, device: &str, key: &'static str, name: &str, content: &s
                         .help_when_truncated(content),
                 )
                 .child(
-                    style::icon_button(key, name, symbol, 21.0)
-                        .help(if copied { "Copied" } else { "Copy" })
+                    copy_button(state, key, name, "Copy")
                         .on_press(move |state: &mut State, tx: &mut Tx| state.copy(key, text.clone(), tx)),
                 ),
         )

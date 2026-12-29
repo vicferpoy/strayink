@@ -26,7 +26,7 @@ use xcap::image::RgbaImage;
 
 use crate::actions::{Action, Actions};
 use crate::bar::Owner;
-use crate::server::Canvas;
+use crate::server::{self, Canvas, PORT};
 use crate::sharing::{BarMode, OnScreen, Sharing, Status};
 use crate::snapshots::Snapshots;
 #[cfg(not(target_os = "linux"))]
@@ -55,13 +55,14 @@ fn fit(size: (f32, f32), displays: &[rune::Display], opening: bool) -> (f32, f32
 const HEADER: f32 = 76.0;
 /// The room left and right of what the window shows.
 const SIDE: f32 = 36.0;
-/// How long the copy button says that it copied.
+/// How long the copy button shows the result.
 const COPIED_FOR: Duration = Duration::from_millis(1500);
+const COPY_FAILED: &str = "Couldn't copy. Try again.";
 
 pub struct Control {
-    /// The address tablets on the network pair with.
-    pub url: String,
-    /// The one a tablet connected by USB uses.
+    /// The pairing token stays the same when the computer changes networks.
+    pub token: std::sync::Arc<str>,
+    /// The address a tablet connected by USB uses.
     pub usb_url: String,
     /// The command that forwards the port over USB.
     pub usb_command: String,
@@ -220,12 +221,14 @@ pub struct State {
     inked: bool,
     /// What shows over what is shared.
     on_screen: OnScreen,
-    /// Show how to connect a tablet although one is connected.
-    adding: bool,
+    /// Where to return after adding another device.
+    pairing_from: Option<&'static str>,
     /// Show how to connect over USB in place of the QR code.
     usb: bool,
-    /// The key of the button whose text was just copied.
-    copied: Option<&'static str>,
+    /// The network pairing address, absent until there is an IPv4 route.
+    url: Option<String>,
+    /// The pairing button and whether the clipboard accepted its text.
+    copy_result: Option<(&'static str, bool)>,
     copies: u64,
     /// The icon next to the clock, if the system took it.
     tray: Option<Tray>,
@@ -294,6 +297,7 @@ impl State {
     /// Enter would quit.
     fn go(&mut self, page: Page, tx: &mut Tx) {
         if page != self.page {
+            self.reset_copy();
             let key = match page {
                 Page::Choose => self.mode.name(),
                 Page::Session => "change",
@@ -307,9 +311,12 @@ impl State {
         self.page = page;
     }
 
-    fn choose(&mut self, mode: Mode, tx: &mut Tx) {
+    fn select_tab(&mut self, mode: Mode, tx: &mut Tx) {
         #[cfg(target_os = "linux")]
-        { self.linux.error = None; }
+        {
+            self.linux.error = None;
+            self.check_kwin(mode);
+        }
         let at = |mode| Mode::ALL.iter().position(|other| *other == mode).unwrap_or(0) as f32;
         self.direction = match self.page {
             Page::Choose => (at(mode) - at(self.mode)).clamp(-1.0, 1.0),
@@ -317,6 +324,10 @@ impl State {
         };
         self.mode = mode;
         self.go(Page::Choose, tx);
+    }
+
+    fn choose(&mut self, mode: Mode, tx: &mut Tx) {
+        self.select_tab(mode, tx);
         #[cfg(not(target_os = "linux"))]
         // Nobody looks at thumbnails in a hidden window, and `show` takes new ones.
         if self.handle.is_visible() {
@@ -331,19 +342,28 @@ impl State {
             Status::Sharing(shared) => Mode::of(shared.source),
             Status::Idle | Status::Lost(_) => self.mode,
         };
-        self.choose(mode, tx);
+        // The bar and tray call show next, which refreshes this tab even if already visible.
+        self.select_tab(mode, tx);
     }
 
     /// Brings the window back, to stay.
-    pub fn show(&mut self) {
+    pub fn show(&mut self, token: Option<String>) {
         #[cfg(target_os = "linux")]
-        self.cancel_portal();
+        self.cancel_portal(None);
         self.retired = true;
-        #[cfg(not(target_os = "linux"))]
         if self.page == Page::Choose {
+            #[cfg(target_os = "linux")]
+            self.check_kwin(self.mode);
+            #[cfg(not(target_os = "linux"))]
             self.list();
         }
-        self.handle.open();
+        if self.page == Page::Session {
+            self.refresh_link();
+        }
+        match token {
+            Some(token) => self.handle.activate(token),
+            None => self.handle.open(),
+        }
         // What was hidden comes back with the window.
         if self.status.area().is_some() && self.control.sharing.on_screen().borrow().bar == BarMode::Hidden {
             if self.connected > 0 {
@@ -375,7 +395,7 @@ impl State {
     /// again, so the app quits instead.
     fn close(&mut self) {
         #[cfg(target_os = "linux")]
-        if self.linux.pending.is_some() { return self.cancel_portal() }
+        if self.linux.pending.is_some() { return self.cancel_portal(None) }
         // It comes back with the line closed.
         self.retire_line();
         match self.has_tray() {
@@ -443,11 +463,18 @@ impl State {
     #[cfg(not(target_os = "linux"))]
     fn share(&mut self, source: Source, title: String, detail: String, preview: Option<Pixels>, tx: &mut Tx) {
         if self.control.sharing.start(source, title, detail) {
-            self.preview = preview;
+            // A successful retry ends the previous loss even if the follower has
+            // already lost the new window with the same title.
             self.lost = None;
-            self.pair(false);
+            let status = self.control.sharing.status().borrow().clone();
+            if status.area().is_none() {
+                self.update(tx);
+                return;
+            }
+            self.preview = preview;
+            self.pair(None);
             self.go(Page::Session, tx);
-            self.status = self.control.sharing.status().borrow().clone();
+            self.status = status;
             self.retired = false;
             self.sync_tray();
             self.retire();
@@ -471,21 +498,33 @@ impl State {
         #[cfg(not(target_os = "linux"))]
         { self.preview = None; }
         self.lost = None;
-        self.pair(false);
+        self.pair(None);
         self.choose(if cfg!(target_os = "linux") { Mode::Window } else { Mode::Screen }, tx);
     }
 
     /// Shows how to connect a tablet, or goes back to the controls.
-    fn pair(&mut self, adding: bool) {
-        self.adding = adding;
+    fn pair(&mut self, from: Option<&'static str>) {
+        self.pairing_from = from;
         self.usb = false;
-        self.copied = None;
+        self.reset_copy();
+        self.refresh_link();
+    }
+
+    fn refresh_link(&mut self) {
+        let url = server::lan_address().filter(|host| !host.is_loopback() && !host.is_unspecified())
+            .map(|host| format!("http://{host}:{PORT}/#{}", self.control.token));
+        if self.url != url {
+            self.url = url;
+            if !self.usb { self.reset_copy() }
+        }
     }
 
     /// Goes to how to connect a tablet.
     pub fn connect(&mut self, tx: &mut Tx) {
         if self.compact() { self.close_line(tx) }
-        self.pair(true);
+        // A bar press can arrive after the source disappeared.
+        if self.status.area().is_none() { return }
+        self.pair(Some("tablets"));
         self.go(Page::Session, tx);
         self.reveal_pairing(tx);
     }
@@ -494,14 +533,19 @@ impl State {
     /// Keep keyboard focus in view. On a tap, reveal the code or the first USB instruction.
     fn reveal_pairing(&self, tx: &mut Tx) {
         if self.compact() && !tx.by_keys() {
-            tx.scroll_into_view(if self.usb { "usb-instructions" } else { "qr" });
+            let target = match (self.usb, self.url.is_some()) {
+                (true, _) => "usb-instructions",
+                (false, true) => "qr",
+                (false, false) => "offline",
+            };
+            tx.scroll_into_view(target);
         }
     }
 
     /// Back from adding a tablet, or from the USB side of pairing, to the button that led there.
     fn back(&mut self, tx: &mut Tx) {
-        let from = if self.adding { Some("add") } else { self.usb.then_some("usb") };
-        self.pair(false);
+        let from = if self.connected > 0 { self.pairing_from } else { self.usb.then_some("usb") };
+        self.pair(None);
         if let Some(key) = from {
             tx.focus(key, tx.by_keys());
         }
@@ -509,7 +553,7 @@ impl State {
 
     fn escape(&mut self, tx: &mut Tx) {
         #[cfg(target_os = "linux")]
-        if self.linux.pending.is_some() { return self.cancel_portal() }
+        if self.linux.pending.is_some() { return self.cancel_portal(Some(tx)) }
         if self.escape_line(tx) {
             return;
         }
@@ -523,24 +567,36 @@ impl State {
     /// Which side a session shows: the controls or the way to connect, over USB or not, with a way
     /// back or not.
     fn panel(&self) -> (bool, bool, bool) {
-        (self.connected > 0 && !self.adding, self.usb, self.connected > 0)
+        (self.connected > 0 && self.pairing_from.is_none(), self.usb, self.connected > 0)
     }
 
+    #[cfg(not(target_os = "linux"))]
     fn is_shared(&self, source: Source) -> bool {
         matches!(&self.status, Status::Sharing(shared) if shared.source == source)
     }
 
-    fn copy(&mut self, key: &'static str, content: String, tx: &mut Tx) {
-        tx.copy(content);
-        self.copied = Some(key);
+    fn reset_copy(&mut self) {
+        self.copy_result = None;
         self.copies += 1;
-        let (handle, copies) = (self.handle.clone(), self.copies);
-        self.control.runtime.spawn(async move {
-            tokio::time::sleep(COPIED_FOR).await;
-            handle.update(move |state, _| {
-                if state.copies == copies {
-                    state.copied = None;
-                }
+    }
+
+    fn copy(&mut self, key: &'static str, content: String, tx: &mut Tx) {
+        self.reset_copy();
+        let copies = self.copies;
+        tx.copy_then(content, move |state: &mut State, result, tx| {
+            // A new request or a different panel supersedes both the result and its timer.
+            if state.copies != copies { return }
+            let copied = result.is_ok();
+            state.copy_result = Some((key, copied));
+            tx.announce(if copied { "Copied" } else { COPY_FAILED }, rune::LiveRegion::Polite);
+            let handle = state.handle.clone();
+            state.control.runtime.spawn(async move {
+                tokio::time::sleep(COPIED_FOR).await;
+                handle.update(move |state, _| {
+                    if state.copies == copies {
+                        state.copy_result = None;
+                    }
+                });
             });
         });
     }
@@ -586,10 +642,11 @@ impl State {
         }
         let panel = self.panel();
         if connected > self.connected {
-            self.pair(false);
+            self.pair(None);
         }
-        if self.compact() && connected == 0 && self.connected > 0 && self.page == Page::Session {
-            self.close_line(tx);
+        if connected == 0 && self.connected > 0 && self.page == Page::Session {
+            self.refresh_link();
+            if self.compact() { self.close_line(tx) }
         }
         let joined = connected > 0 && self.connected == 0;
         (self.connected, self.hidden, self.inked, self.snapshots) = (connected, hidden, inked, snapshots);
@@ -599,14 +656,17 @@ impl State {
 
         let status = self.control.sharing.status().borrow().clone();
         #[cfg(target_os = "linux")]
-        self.sync_linux(&status, tx);
+        let shared = self.sync_linux(&status, tx);
         let area = |status: &Status| status.area().map(|area| area.size());
-        let lost = matches!(status, Status::Lost(_)) && !matches!(self.status, Status::Lost(_));
+        let lost = matches!(status, Status::Lost(_)) && self.lost.is_none();
         // Something else than this window stopped it.
         let stopped = matches!(status, Status::Idle) && !matches!(self.status, Status::Idle);
+        #[cfg(not(target_os = "linux"))]
         let shared = status.area().is_some() && self.status.area().is_none();
-        let changed = taken || touched || lost || stopped || area(&status) != area(&self.status);
-        if let (true, Status::Lost(title)) = (lost, &status) {
+        let mut changed = taken || touched || lost || stopped || shared || area(&status) != area(&self.status);
+        // A retry can start and fail between updates, changing the reason without leaving Lost.
+        if let Status::Lost(title) = &status && self.lost.as_ref() != Some(title) {
+            changed = true;
             self.lost = Some(title.clone());
             #[cfg(not(target_os = "linux"))]
             { self.preview = None; }
@@ -671,12 +731,23 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
     };
     let shelf = Shelf::new(handle.clone(), control.snapshots.clone(), &control.runtime);
     let app = app
+        .on_network_change(|state, _, tx| {
+            let online = state.url.is_some();
+            state.refresh_link();
+            if !state.usb && online != state.url.is_some() {
+                match tx.focused() {
+                    Some("link" | "usb") => tx.focus("usb", tx.by_keys()),
+                    Some("done") => tx.focus("done", tx.by_keys()),
+                    _ => {}
+                }
+            }
+        })
         .on_close_request(|state, _| {
             state.close();
             CloseResponse::Defer
         })
         .on_reopen(|state, _, _| {
-            state.show();
+            state.show(None);
             true
         });
     app.on_displays(follow).init(move || State {
@@ -710,9 +781,10 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         hidden: false,
         inked: false,
         on_screen: OnScreen { outline: true, bar: BarMode::Waiting },
-        adding: false,
+        pairing_from: None,
         usb: false,
-        copied: None,
+        url: None,
+        copy_result: None,
         copies: 0,
         tray: None,
         tray_menu: None,
@@ -782,7 +854,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     let (width, height) = cx.window_size();
     #[cfg(target_os = "linux")]
     if state.linux.pending.is_some() {
-        return state.marker(width, height);
+        return state.marker(width, height).on_escape(|state: &mut State, tx: &mut Tx| state.cancel_portal(Some(tx)));
     }
     #[cfg(target_os = "linux")]
     if crate::linux::kwin::checking() { return crate::linux::kwin::marker() }

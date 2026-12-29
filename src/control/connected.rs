@@ -28,7 +28,7 @@ pub fn view(state: &State, short: bool) -> El {
     };
     let add = style::button("add", "Connect another device", "Add device", None, Weight::Control)
         .on_press(|state: &mut State, tx: &mut Tx| {
-            state.pair(true);
+            state.pair(Some("add"));
             tx.focus("done", tx.by_keys());
             state.reveal_pairing(tx);
         });

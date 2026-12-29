@@ -39,6 +39,13 @@ enum Grab {
     Resize(i8, i8),
 }
 
+#[derive(Clone, Copy)]
+struct Gesture {
+    grab: Grab,
+    held: Selection,
+    moved: bool,
+}
+
 /// The layers on screen, one for each display, so that they can act together.
 type Layers = Arc<Mutex<Vec<OverlayHandle<Picker>>>>;
 
@@ -67,7 +74,9 @@ pub struct Picker {
     /// The size of the display in points.
     size: [f32; 2],
     selection: Option<Selection>,
-    drag: Option<(Grab, Selection)>,
+    /// Also saved on other displays when a new drag hides their selection.
+    before_drag: Option<Selection>,
+    drag: Option<Gesture>,
     #[cfg(not(target_os = "linux"))]
     app: AppHandle<State>,
     open: Layers,
@@ -113,6 +122,7 @@ impl Pickers {
                 scale,
                 size,
                 selection: current.filter(|_| selected == Some(index)).map(|area| area.points()),
+                before_drag: None,
                 drag: None,
                 #[cfg(not(target_os = "linux"))]
                 app: self.app.clone(),
@@ -194,7 +204,7 @@ impl Picker {
 
     /// Shares the selection, if there is one.
     fn confirm(&self, by_keys: bool) {
-        let Some(selection) = self.selection else { return };
+        let Some(selection) = self.selection.filter(valid) else { return };
         #[cfg(not(target_os = "linux"))]
         let [x, y, width, height] = selection.map(|points| (points * self.scale).round());
         #[cfg(target_os = "linux")]
@@ -235,40 +245,71 @@ impl Picker {
         });
     }
 
-    fn drag(&mut self, phase: Phase, start: [f32; 2], at: [f32; 2]) {
-        if phase == Phase::Down {
+    fn drag(&mut self, event: &rune::Drag) {
+        let start = [event.start_x, event.start_y];
+        let at = [event.x, event.y];
+        if event.phase == Phase::Down {
             let grab = self.selection.map_or(Grab::New, |selection| grab_at(selection, start));
             let held = match (grab, self.selection) {
                 (Grab::New, _) | (_, None) => [start[0], start[1], 0.0, 0.0],
                 (_, Some(selection)) => selection,
             };
-            self.drag = Some((grab, held));
+            self.drag = Some(Gesture { grab, held, moved: false });
         }
-        let Some((grab, held)) = self.drag else { return };
+        let Some(Gesture { grab, held, moved }) = self.drag else { return };
+        if event.cancelled() {
+            self.drag = None;
+            if moved { self.selection = self.before_drag.take() }
+            self.other_displays(|layer| {
+                // Escape returns the keys to the selection. A focus loss must not take them back.
+                let keys = event.escaped().then(|| layer.clone());
+                layer.update_if(move |picker, _| {
+                    if moved { picker.selection = picker.before_drag.take() }
+                    if picker.selection.is_none() { return false }
+                    if let Some(layer) = keys { layer.request_keys() }
+                    moved
+                });
+            });
+            return;
+        }
         #[cfg(not(target_os = "linux"))]
         let delta = [at[0] - start[0], at[1] - start[1]];
         #[cfg(target_os = "linux")]
         let delta = edge_delta(grab, held, start, at, self.logical, self.size);
-        // A press that hasn't moved yet keeps the selection as it is.
-        if delta != [0.0, 0.0] {
+        // A click keeps the selection. A drag back to the start still updates it.
+        if moved || delta != [0.0, 0.0] {
+            if !moved {
+                self.before_drag = self.selection;
+                self.clear_others();
+                self.drag = Some(Gesture { grab, held, moved: true });
+            }
             self.selection = Some(dragged(grab, held, delta, self.size));
-            self.clear_others();
         }
-        if phase == Phase::Up {
+        if event.phase == Phase::Up {
             self.drag = None;
-            self.selection = self.selection.filter(|[.., width, height]| *width >= MIN_SIDE && *height >= MIN_SIDE);
+            self.selection = self.selection.filter(valid);
+        }
+    }
+
+    fn other_displays(&self, update: impl Fn(&OverlayHandle<Picker>)) {
+        for (index, layer) in lock(&self.open).iter().enumerate() {
+            if index != self.index { update(layer) }
         }
     }
 
     /// There is only one selection among all displays.
     fn clear_others(&self) {
-        for (_, picker) in lock(&self.open).iter().enumerate().filter(|(index, _)| *index != self.index) {
-            picker.update_if(|picker, _| picker.selection.take().is_some());
-        }
+        self.other_displays(|layer| {
+            layer.update_if(|picker, _| {
+                picker.before_drag = picker.selection.take();
+                picker.before_drag.is_some()
+            });
+        });
     }
 
     /// Arrow keys move the selection, or resize it with Shift.
     fn nudge(&mut self, dx: f32, dy: f32, resize: bool) {
+        if self.drag.is_some() { return }
         let step = 1.0 / self.scale;
         let [width, height] = self.size;
         let selection = self.selection.unwrap_or([width / 4.0, height / 4.0, width / 2.0, height / 2.0]);
@@ -277,6 +318,10 @@ impl Picker {
         self.selection = Some([x, y, w.max(MIN_SIDE), h.max(MIN_SIDE)]);
         self.clear_others();
     }
+}
+
+fn valid([.., width, height]: &Selection) -> bool {
+    *width >= MIN_SIDE && *height >= MIN_SIDE
 }
 
 fn grab_at([x, y, width, height]: Selection, [px, py]: [f32; 2]) -> Grab {
@@ -356,7 +401,7 @@ fn view(picker: &Picker, cx: &mut Cx<Picker>) -> El {
         .cursor(Cursor::Crosshair)
         .on_drag(|picker: &mut Picker, drag, tx: &mut Tx| {
             tx.instant();
-            picker.drag(drag.phase, [drag.start_x, drag.start_y], [drag.x, drag.y]);
+            picker.drag(drag);
         });
     let Some([x, y, w, h]) = picker.selection else {
         let hint = style::label("Drag to select", style::CONTROL, style::PAPER).label("Drag to select a region");

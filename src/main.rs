@@ -96,8 +96,6 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)).map_err(PortTaken)?;
     let token = new_token()?;
-    let host = server::lan_address().unwrap_or(Ipv4Addr::LOCALHOST);
-    let url = format!("http://{host}:{PORT}/#{token}");
     let usb_url = format!("http://localhost:{PORT}/#{token}");
     let usb_command = format!("adb reverse tcp:{PORT} tcp:{PORT}");
 
@@ -153,7 +151,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         let actions = Actions { canvas: canvas.clone(), sharing: sharing.clone(), window, bar: bar::Handle::default() };
         bar::install(&mut app, &runtime, actions.clone(), tablets.subscribe(), snapshots.clone());
         let control = Control {
-            url,
+            token: token.clone(),
             usb_url,
             usb_command,
             canvas: canvas.clone(),

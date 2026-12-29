@@ -25,12 +25,13 @@ pub fn view(state: &State, [width, height]: [f32; 2]) -> El {
     let right = content - gap - left;
     let x = width - SIDE - right;
 
-    let (key, panel) = match (state.connected > 0 && !state.adding, state.usb) {
-        (false, false) => ("pair", pair::code(state, [x, right], height)),
-        (connected, _) => {
+    let (key, panel) = match (state.connected > 0 && state.pairing_from.is_none(), state.usb, state.url.as_deref()) {
+        (false, false, Some(url)) => ("pair", pair::code(state, url, [x, right], height)),
+        (connected, _, _) => {
             let (key, panel) = match connected {
                 true => ("connected", connected::view(state, false)),
-                false => ("usb", pair::usb(state)),
+                false if state.usb => ("usb", pair::usb(state)),
+                false => ("offline", pair::offline(state)),
             };
             // It takes twice the height of the middle, with the panel in its own middle.
             let moves = &state.shelf.moves;
@@ -72,10 +73,11 @@ fn compact(state: &State, shared: &Shared, width: f32, height: f32) -> El {
         .gap(if short { 4.0 } else { 8.0 })
         .child(row().items_center().gap(16.0).child(picture).child(names).child(change))
         .child(note.w(column).wrap());
-    let (key, panel) = match (has_device && !state.adding, state.usb) {
-        (true, _) => ("connected", connected::view(state, short)),
-        (_, true) => ("usb", pair::usb(state)),
-        _ => ("pair", pair::code(state, [0.0, column], available)),
+    let (key, panel) = match (has_device && state.pairing_from.is_none(), state.usb, state.url.as_deref()) {
+        (true, _, _) => ("connected", connected::view(state, short)),
+        (_, true, _) => ("usb", pair::usb(state)),
+        (_, _, Some(url)) => ("pair", pair::code(state, url, [0.0, column], available)),
+        (_, _, None) => ("offline", pair::offline(state)),
     };
     let panel = panel.key(key)
         .transition(Transition::offset(0.0, 10.0).combined(Transition::opacity()))

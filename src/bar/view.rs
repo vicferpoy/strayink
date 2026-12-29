@@ -13,8 +13,6 @@ use crate::snapshots::Clothesline;
 const RADIUS: f32 = 11.0;
 /// Behind the monitor while the ink is hidden.
 const HIDDEN_GROUND: u32 = 0x493929;
-/// The box that centers what the folded bar says by itself, and the height of that.
-const NOTICE: [f32; 2] = [240.0, 31.0];
 
 pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
     #[cfg(target_os = "linux")]
@@ -22,7 +20,7 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
     cx.help_look(style::help_look());
     bar.reduced.set(cx.is_reduced_motion());
     let live = &bar.live;
-    // Everything is placed from the bar's top left corner, which is all that a drag moves.
+    // Everything is placed from the bar's top left corner.
     let content = el()
         .key("content")
         .absolute(0.0, 0.0)
@@ -72,11 +70,7 @@ fn notice(bar: &Bar) -> Option<El> {
         (false, false) if bar.lost && bar.said_until.is_some() => "Connection lost",
         (false, false) => return None,
     };
-    let place = bar.place();
-    let [width, height] = NOTICE;
-    let below = FOLDED[1] + 7.0;
-    let y = if place.y + below + height > bar.room[1] { -(height + 7.0) } else { below };
-    let x = ((FOLDED[0] - width) / 2.0).min(bar.room[0] - place.x - width).max(-place.x);
+    let [width, height] = layout::NOTICE;
     let shadow = Shadow { y: 2.0, blur: 6.0, color: Color::BLACK.alpha(0.13), ..Shadow::default() };
     let hint = row()
         .px(10.0)
@@ -90,7 +84,8 @@ fn notice(bar: &Bar) -> Option<El> {
     Some(
         row()
             .key("notice")
-            .absolute(x, y)
+            .absolute(0.0, 0.0)
+            .live_offset(&bar.live.notice)
             .size(width, height)
             .justify_center()
             .transition(Transition::opacity())
@@ -149,7 +144,12 @@ fn mark() -> El {
     button("mark", &name, NARROW)
         .absolute(0.0, 0.0)
         .child(drawing.a11y_hidden())
-        .on_press(|bar: &mut Bar| bar.run(Action::Open))
+        .on_press(|bar: &mut Bar, tx: &mut Tx| {
+            // Rune can still count a short diagonal drag as a click.
+            if !bar.dragged || tx.press_point().is_none() {
+                bar.run(Action::Open(None));
+            }
+        })
         .on_drag(Bar::drag)
 }
 
