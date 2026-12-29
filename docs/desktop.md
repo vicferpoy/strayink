@@ -11,18 +11,52 @@ icon next to the clock in `src/tray.rs`. For what they show and how they move, s
   closing the window quits. Otherwise only Quit ends the app, and it always ends the process.
 - **An overlay that is changed from outside its window needs `Tx::animated`**, or Rune applies the change
   without motion.
-- **Linux sessions (`src/linux/control.rs`) use a `760 × 520` minimum control size and omit the
-  overlay and the bar in window mode.** Below `640` height, opening the snapshots line hides the
-  underlying page until the line closes, and the header's device button closes the line. In window
-  sessions the control window stays open when a device connects, the tray menu omits **Show bar**
-  and **Hide bar**, and **Show presentation window** opens a separate borderless
-  `Strayink presentation` window (`SharedWindowSpec`, dragged by its content, resized from its
-  edges and closed with `Escape`) that composites the permitted clean frame and `Layers` with no
-  controls, showing no background image while capture is paused with zero connected devices and
-  resuming when one reconnects. While `kwin::checking()` is active for a Plasma monitor or region
-  check, the movable, resizable control window, overlay, bar and bar photo viewer all draw
-  `kwin::marker()`. On Plasma monitor or region sessions, the tray icon's menu is drawn by the
-  desktop shell outside Strayink's PID and is not excluded from monitor capture.
+- **The control window fits to the display's work area (`480 × 328` minimum) and switches to a
+  single scrolling column below `820` width or `640` height (`State::compact`).** In compact mode,
+  opening the snapshots line hides the underlying page until the line closes (closing on backdrop
+  clicks, the bar's `Change` or connect actions, the header's device button, source loss or stop, or
+  last-device disconnect on `Session`, and deferring focus to hidden targets with
+  `Tx::focus_when_shown`), and below `820` width with the line out the header stacks its inline
+  snapshot actions onto a second row. On compact `Session` (`session::compact`), **Stop sharing**
+  stays fixed below the scrolling controls while at least one device is connected (including while
+  adding another device), vertical gaps tighten below `257` room height (`333` window height) or
+  below `424` room height (`500` window height) with a connected device, and `connected::view` also
+  shrinks switch rows to `36` high in that connected case. In `src/control/pair.rs`, compact
+  `pair::code` scales the QR code between `152` and `208` from the available height and adds a
+  **Copy link** icon button beside **Over USB** (before **Done** when adding a device). **Over USB**
+  (`pair::usb`) swaps the QR panel in place for the `Computer` command and `Device` link copy rows
+  and **QR code** (`State::back` via **Done** or `Escape` returns to the connected controls when
+  adding a device, or from **Over USB** to the QR code before first connection), and on pointer
+  input in compact mode `State::reveal_pairing` scrolls `"qr"` or `"usb-instructions"` into view.
+  When `Canvas::stalled` is active, `session::details` replaces the source privacy note with
+  “Can’t capture the screen. Trying again…” in `HIDDEN_INK` until a clean frame arrives or the last
+  device disconnects. In `src/bar/layout.rs`, when `open_width < 860` (`layout::stacked`), the
+  unfolded bar stacks into two rows (`88` high, or `74` high when `layout::short` is true),
+  reserving room for either the ink switch or the wider lost-device notice so losing a device never
+  shifts the snapshots drawer. When `layout::short` finds less height than the tools plus
+  `Clothesline::DEEPEST` (allowing `48` points on Linux because Wayland `work_area` covers the
+  whole output, and leaving the bar draggable anywhere), `Clothesline::fit_bar` uses
+  `theme::SHORT_BAR` (`240` or `254` deep, cord at `42` in `src/snapshots/theme.rs`).
+- **Linux window sessions (`src/linux/control.rs`) omit the overlay and the bar, keep the control
+  window open when a device connects, and omit Show bar and Hide bar from the tray menu.** For a
+  portal window choice, `choose_portal` hides the control window before opening the portal session
+  so Strayink's windows stay unmapped through the first verified frame, without running
+  `kwin::checking()`. Across all active Linux sessions (window, screen and region), **Show
+  presentation window** opens a separate borderless `Strayink presentation` window
+  (`SharedWindowSpec`, dragged by its content, resized from its edges and closed with `Escape`)
+  bound to the current `Permit` (`Desktop::audience`, deferring reopen until `on_close` if a
+  previous handle is still closing). It composites the permitted clean frame and
+  `Layers::presentation()` (omitting the shared-area outline and controls), converts only changed
+  rectangles into straight RGBA in place (`Picture::present` via `Pixels::update_rects`), keeps the
+  last clean frame during a Plasma preview pause, and clears its background image while capture
+  sleeps with zero connected devices, resuming when one reconnects. On Plasma monitor or region
+  sessions, opening or closing `Strayink presentation` pauses capture through `permit.presentation`
+  to re-verify KWin exclusion and the three-frame marker check, preserving any active pause notice
+  until the next clean frame arrives. During Plasma monitor or region verification
+  (`kwin::checking()`, plus `state.marker` while pending outside the local region picker), the
+  movable, resizable control window, `Strayink presentation`, overlay, bar and bar photo viewer draw
+  `kwin::marker()`. Desktop menus and external thumbnails outside the KWin script's popup and effect
+  checks belong to other processes and are not excluded from monitor capture.
 - **On Wayland, a second launch brings the control window forward when started from a desktop
   launcher or the tray icon.** From a terminal without an activation token, the desktop may only
   mark it in the taskbar. Linux release builds require `zenity` or `kdialog` on `PATH` for fatal

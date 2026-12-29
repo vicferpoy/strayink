@@ -15,6 +15,19 @@ For strokes and messages, see [drawing.md](drawing.md).
 - **Freeze frame is local.** Close only `/screen` and keep the clean background and its size. Ink stays
   shared. Defer window resizes until resuming, when a new socket gets a whole picture. A change of
   source, a stop or a lost connection ends the freeze.
+- **Commit finished ink through `live` and rebuild the ink layers once on return or first input.**
+  In Chrome, `visible` is desynchronized, and updating only a dirty box after returning to the tab
+  or on first contact, or painting a shape directly onto `finished`, can leave pixels outside the
+  box black or clip earlier ink. `restorePicture` re-presents the full canvas on foreground return
+  and first contact, and `recoverStroke` runs one full `redraw()` on the first added stroke,
+  switching from `"any"` to `"local"` when a peer sent that stroke so the tab still recovers on its
+  own first local stroke or note (`contextrestored` on `canvas`, `finished` or `live` re-arms
+  `recoverStroke` and repaints those ink layers, without recovering `background` or providing
+  general GPU recovery). Outside that recovery pass, `add` traces any missing final samples (always
+  re-tracing shapes and markers) into the stroke's `bounds` on `live` and copies that box onto
+  `finished`, presenting the full canvas after shapes and markers in case the preview shrank, and
+  paints directly onto `finished` only when an incoming note arrives while `current` still owns
+  `live` or when `live` has lost its context.
 
 ## Nothing may stay over the canvas
 
