@@ -128,8 +128,7 @@ pub fn parts(room: [f32; 2], place: Place, eye: f32) -> Parts {
     // What only the unfolded bar has comes in at the end, once there is room for it.
     let stacked = stacked(room);
     let start = if open < 945.0 { 0.92 } else { 0.72 };
-    let u = ((p - start) / (1.0 - start)).clamp(0.0, 1.0);
-    let rest = u * u * (3.0 - 2.0 * u);
+    let rest = crate::spring::smooth((p - start) / (1.0 - start));
     let end_x = place.width - end(room) - 51.0;
     let fold_x = 72.0 + (open - 114.0) * p;
     if stacked {
