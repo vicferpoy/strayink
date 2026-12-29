@@ -17,7 +17,7 @@ use std::time::Duration;
 #[cfg(not(target_os = "linux"))]
 use rune::Pixels;
 use rune::{
-    App, AppHandle, AppSpec, CloseResponse, Cx, El, Icon, Titlebar, Transition, Tray, Tx, el, row, spacer,
+    App, AppHandle, AppSpec, CloseResponse, Cx, El, Titlebar, Transition, Tray, Tx, el, row, spacer,
 };
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -31,7 +31,7 @@ use crate::sharing::{BarMode, OnScreen, Sharing, Status};
 use crate::snapshots::Snapshots;
 #[cfg(not(target_os = "linux"))]
 use crate::source::{self, Choice};
-use crate::source::Source;
+use crate::source::{Kind as Mode, Source};
 use crate::{NAME, tray};
 use picker::Pickers;
 use shelf::Shelf;
@@ -77,7 +77,6 @@ pub struct Control {
     pub layers: crate::paint::Layers,
 }
 
-/// What the window shows.
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     /// Picking what to share.
@@ -86,39 +85,15 @@ enum Page {
     Session,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Mode {
-    Screen,
-    Window,
-    Region,
-}
-
 impl Mode {
     /// In the order of their tabs.
     const ALL: [Mode; 3] = [Mode::Screen, Mode::Window, Mode::Region];
-
-    fn of(source: Source) -> Self {
-        match source {
-            Source::Display(_) => Mode::Screen,
-            Source::Window(_) => Mode::Window,
-            Source::Region(..) => Mode::Region,
-        }
-    }
 
     fn name(self) -> &'static str {
         match self {
             Mode::Screen => "Screen",
             Mode::Window => "Window",
             Mode::Region => "Region",
-        }
-    }
-
-    /// What stands in for a source of this kind that has no picture.
-    fn symbol(self) -> &'static Icon {
-        match self {
-            Mode::Screen => &style::DISPLAY,
-            Mode::Window => &style::WINDOW,
-            Mode::Region => &style::REGION,
         }
     }
 
@@ -138,7 +113,6 @@ impl Mode {
 
 /// A source in the list, ready to draw.
 #[cfg(not(target_os = "linux"))]
-#[derive(Clone)]
 struct Card {
     source: Source,
     title: String,
@@ -160,12 +134,6 @@ fn pixels(image: RgbaImage) -> Pixels {
     Pixels::from_rgba(width, height, image.into_raw())
 }
 
-/// Ties together the picture of a source in the list and in the session, so that it travels
-/// from one place to the other.
-fn picture_id(source: Source) -> String {
-    format!("picture-{source:?}")
-}
-
 /// At most one thumbnail job shares the blocking pool with screen encoding.
 #[cfg(not(target_os = "linux"))]
 enum Listing {
@@ -183,7 +151,6 @@ pub struct State {
     pickers: Pickers,
     #[cfg(target_os = "linux")]
     linux: linux::Desktop,
-    #[cfg(not(target_os = "linux"))]
     compact: std::cell::Cell<bool>,
     page: Page,
     mode: Mode,
@@ -282,15 +249,8 @@ impl State {
         self.list();
     }
 
-    fn compact_layout(&self) -> &std::cell::Cell<bool> {
-        #[cfg(target_os = "linux")]
-        { &self.linux.compact }
-        #[cfg(not(target_os = "linux"))]
-        { &self.compact }
-    }
-
     fn compact(&self) -> bool {
-        self.compact_layout().get()
+        self.compact.get()
     }
 
     /// Goes to a page and takes the focus there. Left alone, it lands on the close button, where
@@ -339,7 +299,7 @@ impl State {
     pub fn change(&mut self, tx: &mut Tx) {
         if self.compact() { self.close_line(tx) }
         let mode = match &self.status {
-            Status::Sharing(shared) => Mode::of(shared.source),
+            Status::Sharing(shared) => shared.source.kind(),
             Status::Idle | Status::Lost(_) => self.mode,
         };
         // The bar and tray call show next, which refreshes this tab even if already visible.
@@ -419,8 +379,7 @@ impl State {
         }
     }
 
-    /// Once a device draws on what is shared, the window has nothing left to do. It goes once for
-    /// each thing that is shared.
+    /// Hide the window at most once per share, when a device is connected.
     fn retire(&mut self) {
         if cfg!(target_os = "linux") && matches!(&self.status, Status::Sharing(s) if matches!(s.source, Source::Window(_))) {
             return;
@@ -709,15 +668,10 @@ impl State {
 pub fn install(app: App<State>, control: Control) -> App<State> {
     let handle = app.handle();
     let pickers = Pickers::new(handle.clone());
+    let (created, native) = watch::channel(None);
+    let app = app.on_window(move |handle| { created.send_replace(Some(handle.clone())); });
     #[cfg(target_os = "linux")]
-    let (app, linux) = linux::Desktop::install(app, &control);
-    #[cfg(target_os = "linux")]
-    let native = linux.native.clone();
-    #[cfg(not(target_os = "linux"))]
-    let (app, native) = {
-        let (created, native) = watch::channel(None);
-        (app.on_window(move |handle| { created.send_replace(Some(handle.clone())); }), native)
-    };
+    let (app, linux) = linux::Desktop::install(app, &control, native.clone());
     let sharing = control.sharing.clone();
     let follow = move |_: &rune::DisplayEvent, displays: &[rune::Display]| {
         sharing.set_displays(displays.to_vec());
@@ -756,7 +710,6 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         pickers,
         #[cfg(target_os = "linux")]
         linux,
-        #[cfg(not(target_os = "linux"))]
         compact: Default::default(),
         page: Page::Choose,
         mode: if cfg!(target_os = "linux") { Mode::Window } else { Mode::Screen },
@@ -860,7 +813,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     if crate::linux::kwin::checking() { return crate::linux::kwin::marker() }
     cx.help_look(style::help_look());
     let room = [width, height - HEADER];
-    state.compact_layout().set(width < 820.0 || height < 640.0);
+    state.compact.set(width < 820.0 || height < 640.0);
     state.shelf.begin(width);
     let waiting = state.connected > 0 && state.removed == 0;
     let line = state.shelf.view(if waiting { "Tap Snapshot on your device." } else { "No snapshots" }, cx);
@@ -974,8 +927,7 @@ fn header(state: &State, width: f32) -> El {
         )
 }
 
-/// Lets the snapshots taken from tablets out and takes them back, and says how many there are. It
-/// is there once there are some, or a device to take them.
+/// Keep the snapshots button for Undo and while the line slides back into the header.
 fn opener(state: &State) -> Option<El> {
     let count = state.snapshots;
     if count == 0 && state.removed == 0 && state.connected == 0 && !state.shelf.line.out() {

@@ -112,6 +112,25 @@ pub enum Source {
     Region(u32, Rect),
 }
 
+/// What kind of source to choose, show in the bar or remember with a snapshot.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Kind {
+    #[default]
+    Screen,
+    Window,
+    Region,
+}
+
+impl Source {
+    pub fn kind(self) -> Kind {
+        match self {
+            Self::Display(_) => Kind::Screen,
+            Self::Window(_) => Kind::Window,
+            Self::Region(..) => Kind::Region,
+        }
+    }
+}
+
 /// The recorder and the follower use the same display geometry until Rune reports a change.
 #[derive(Default)]
 #[cfg(not(target_os = "linux"))]
@@ -216,21 +235,17 @@ pub fn thumbnail(image: &impl xcap::image::GenericImageView<Pixel = xcap::image:
     imageops::thumbnail(image, side(width), side(height))
 }
 
-/// The display that starts at `origin` on the desktop.
+/// Keep the selected rectangle for `Sharing::start` to recheck even if its preview fails.
 #[cfg(not(target_os = "linux"))]
-pub fn display_at(origin: (i32, i32)) -> Option<u32> {
-    all_displays().into_iter().find(|display| (display.bounds.x, display.bounds.y) == origin).map(|display| display.id)
-}
-
-/// What a part of a display looks like now.
-#[cfg(not(target_os = "linux"))]
-pub fn preview(source: Source) -> Option<RgbaImage> {
-    let area = Locator::default().locate(source)?;
-    let (monitor, _) = monitors().into_iter().find(|(_, display)| display.id == area.display)?;
-    let image = monitor.capture_image().ok()?;
-    let Rect { x, y, width, height } = area.rect;
-    let part = imageops::crop_imm(&image, x as u32, y as u32, width, height).to_image();
-    Some(thumbnail(&part))
+pub fn region(origin: (i32, i32), rect: Rect) -> Option<(Source, Option<RgbaImage>)> {
+    let (monitor, display) = monitors().into_iter()
+        .find(|(_, display)| (display.bounds.x, display.bounds.y) == origin)?;
+    let preview = rect.intersection(display.pixels()).and_then(|part| {
+        let image = monitor.capture_image().ok()?;
+        let crop = imageops::crop_imm(&image, part.x as u32, part.y as u32, part.width, part.height);
+        Some(thumbnail(&*crop))
+    });
+    Some((Source::Region(display.id, rect), preview))
 }
 
 /// Every display, the main one first and the rest from left to right.

@@ -44,7 +44,6 @@ use server::{Background, Canvas, PORT, Session};
 use sharing::Sharing;
 use snapshots::Snapshots;
 
-/// The app's name.
 pub const NAME: &str = "Strayink";
 /// Names the one running copy to the system.
 pub const INSTANCE: &str = "app.strayink";
@@ -149,7 +148,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), sharing.clone(), stalled);
         let window = app.handle();
         let actions = Actions { canvas: canvas.clone(), sharing: sharing.clone(), window, bar: bar::Handle::default() };
-        bar::install(&mut app, &runtime, actions.clone(), tablets.subscribe(), snapshots.clone());
+        bar::install(&mut app, &runtime, &actions, tablets.subscribe(), snapshots.clone());
         let control = Control {
             token: token.clone(),
             usb_url,

@@ -4,7 +4,7 @@
 use rune::{Color, Cursor, Cx, El, Icon, PointerEvent, Shadow, Transition, Tx, el, row};
 
 use super::layout::{self, COMPACT, FOLDED, MARK, NARROW};
-use super::{Bar, Kind, Window};
+use super::{Bar, Window};
 use crate::NAME;
 use crate::actions::Action;
 use crate::control::style::{self, paint};
@@ -64,10 +64,10 @@ pub fn view(bar: &Bar, cx: &mut Cx<Bar>) -> El {
 /// What the folded bar says by itself, under it, or over it at the bottom of the screen. It looks
 /// like a hint and takes no clicks.
 fn notice(bar: &Bar) -> Option<El> {
-    let words = match (bar.motion.open(), bar.stalled) {
+    let words = match (bar.motion.open(), bar.model.stalled) {
         (true, _) => return None,
         (false, true) => "Can’t capture the screen",
-        (false, false) if bar.lost && bar.said_until.is_some() => "Connection lost",
+        (false, false) if bar.model.lost && bar.said_until.is_some() => "Connection lost",
         (false, false) => return None,
     };
     let [width, height] = layout::NOTICE;
@@ -147,7 +147,7 @@ fn mark() -> El {
         .on_press(|bar: &mut Bar, tx: &mut Tx| {
             // Rune can still count a short diagonal drag as a click.
             if !bar.dragged || tx.press_point().is_none() {
-                bar.run(Action::Open(None));
+                bar.actions.run(Action::Open(None));
             }
         })
         .on_drag(Bar::drag)
@@ -158,10 +158,10 @@ fn mark() -> El {
 /// connect one, and says so if the last one was lost.
 fn eye(bar: &Bar) -> El {
     let live = &bar.live;
-    if bar.tablets == 0 {
-        let color = if bar.lost { style::HIDDEN_INK } else { style::PAPER };
-        let name = if bar.lost { "Connection lost, connect a device" } else { "Connect device" };
-        let words = bar.lost.then(|| {
+    if bar.model.tablets == 0 {
+        let color = if bar.model.lost { style::HIDDEN_INK } else { style::PAPER };
+        let name = if bar.model.lost { "Connection lost, connect a device" } else { "Connect device" };
+        let words = bar.model.lost.then(|| {
             row()
                 .key("lost")
                 .pl(6.0)
@@ -171,7 +171,7 @@ fn eye(bar: &Bar) -> El {
         let base = row()
             .absolute(0.0, 0.0)
             // Built at its unfolded width, as the switch is, or its words have no room.
-            .size(if bar.lost { layout::LOST } else { NARROW }, COMPACT)
+            .size(if bar.model.lost { layout::LOST } else { NARROW }, COMPACT)
             .items_center()
             .radius(7.0)
             .hover_fill(paint(style::HOVER));
@@ -183,10 +183,10 @@ fn eye(bar: &Bar) -> El {
             .on_press(|bar: &mut Bar| {
                 // Pressed to pair: nothing left to say under the bar.
                 bar.said_until = None;
-                bar.run(Action::Connect);
+                bar.actions.run(Action::Connect);
             });
     }
-    let on = !bar.hidden_ink;
+    let on = !bar.model.hidden_ink;
     let (symbol, color) = if on { (&style::INK_SHOWN, style::PAPER) } else { (&style::INK_HIDDEN, style::HIDDEN_INK) };
     let base = row()
         .absolute(0.0, 0.0)
@@ -195,12 +195,8 @@ fn eye(bar: &Bar) -> El {
         .radius(7.0)
         .hover_fill(paint(style::HOVER));
     let base = if on { base } else { base.fill(paint(HIDDEN_GROUND)) };
-    style::pressable(base, "ink", "Ink on computer")
+    style::switch(base, "ink", "Ink on computer", on)
         .help(if on { "Hide the ink here" } else { "Show the ink here" })
-        .role("switch")
-        .checked(on)
-        .press_scale(1.0)
-        .press_group()
         .live_rect(&live.eye)
         .child(row().w(NARROW).center().child(style::glyph(symbol, 21.0, color)))
         .child(
@@ -215,8 +211,8 @@ fn eye(bar: &Bar) -> El {
         )
         .on_press(|bar: &mut Bar| {
             // Set here too, so that the switch moves with this press and not when the canvas answers.
-            bar.hidden_ink = !bar.hidden_ink;
-            bar.run(Action::ToggleInk);
+            bar.model.hidden_ink = !bar.model.hidden_ink;
+            bar.actions.run(Action::ToggleInk);
         })
 }
 
@@ -247,25 +243,20 @@ fn grip() -> El {
 
 /// What is shared. A press chooses something else.
 fn source(bar: &Bar) -> El {
-    let symbol = match bar.kind {
-        Kind::Screen => &style::DISPLAY,
-        Kind::Window => &style::WINDOW,
-        Kind::Region => &style::REGION,
-    };
     // A recording that keeps failing takes the place of the name.
-    let (symbol, words, color) = match bar.stalled {
+    let (symbol, words, color) = match bar.model.stalled {
         true => (&style::ALERT, "Can’t capture the screen".to_owned(), style::HIDDEN_INK),
-        false => (symbol, bar.title.clone(), style::PAPER),
+        false => (style::source_icon(bar.model.kind), bar.model.title.clone(), style::PAPER),
     };
-    let name = format!("Sharing {}, change what you share", bar.title);
-    let name = if bar.stalled { format!("{words}. {name}") } else { name };
+    let name = format!("Sharing {}, change what you share", bar.model.title);
+    let name = if bar.model.stalled { format!("{words}. {name}") } else { name };
     let base = row().h(36.0).px(8.0).gap(8.0).items_center().radius(7.0).hover_fill(paint(style::HOVER));
     style::pressable(base, "source", name)
         .help(words.clone())
         .child(style::glyph(symbol, 18.0, color))
         .child(style::label(words, style::CONTROL, color).max_w(layout::source_room(bar.room, bar.eye_width())).truncate())
         .child(style::glyph(&style::FLIP, 15.0, style::SECONDARY))
-        .on_press(|bar: &mut Bar| bar.run(Action::ChangeSource))
+        .on_press(|bar: &mut Bar| bar.actions.run(Action::ChangeSource))
 }
 
 /// The thin line between groups of buttons.
@@ -274,28 +265,24 @@ fn divider() -> El {
 }
 
 fn middle(bar: &Bar) -> El {
-    let on = bar.outline;
+    let on = bar.model.outline;
     let base = row().h(36.0).px(8.0).gap(10.0).items_center().radius(7.0).hover_fill(paint(style::HOVER));
-    let outline = style::pressable(base, "outline", "Outline on screen")
-        .role("switch")
-        .checked(on)
-        .press_scale(1.0)
-        .press_group()
+    let outline = style::switch(base, "outline", "Outline on screen", on)
         .child(glyph(if on { &style::OUTLINE } else { &style::OUTLINE_OFF }, 18.0))
         .child(style::label("Outline", style::CONTROL, style::PAPER).a11y_hidden())
         .child(style::switch_track(on))
         .on_press(|bar: &mut Bar| {
-            bar.outline = !bar.outline;
-            bar.run(Action::ToggleOutline);
+            bar.model.outline = !bar.model.outline;
+            bar.actions.run(Action::ToggleOutline);
         });
 
     let clear = button("clear", "Clear ink", 36.0).child(glyph(&style::ERASE, 20.0));
-    let clear = match bar.inked {
-        true => clear.on_press(|bar: &mut Bar| bar.run(Action::ClearInk)),
+    let clear = match bar.model.inked {
+        true => clear.on_press(|bar: &mut Bar| bar.actions.run(Action::ClearInk)),
         false => clear.disabled(true).opacity(0.36),
     };
 
-    let count = bar.snapshots;
+    let count = bar.model.snapshots;
     let name = if count == 0 { "Snapshots".to_string() } else { format!("Snapshots, {count}") };
     let base = row().h(COMPACT).min_w(36.0).px(8.0).gap(6.0).center().radius(7.0).hover_fill(paint(style::HOVER));
     let snapshots = style::pressable(base, "snapshots", name)
@@ -305,7 +292,7 @@ fn middle(bar: &Bar) -> El {
         .children((count > 0).then(|| {
             style::label(count.to_string(), style::CONTROL.features("tnum"), style::PAPER).a11y_hidden()
         }))
-        .on_press(|bar: &mut Bar| bar.run(Action::Snapshots));
+        .on_press(|bar: &mut Bar| bar.actions.run(Action::Snapshots));
     let snapshots = if bar.motion.line() { snapshots.fill(paint(style::HOVER)) } else { snapshots };
 
     row()
@@ -327,10 +314,10 @@ fn end(bar: &Bar) -> El {
         .help("Stop sharing")
         .child(glyph(&style::STOP, 16.0))
         .children(labelled.then(|| style::label("Stop sharing", style::CONTROL, style::PAPER).a11y_hidden()))
-        .on_press(|bar: &mut Bar| bar.run(Action::StopSharing));
+        .on_press(|bar: &mut Bar| bar.actions.run(Action::StopSharing));
     let hide = button("hide", "Hide bar", 36.0)
         .child(glyph(&style::AWAY, 20.0))
-        .on_press(|bar: &mut Bar| bar.run(Action::HideBar));
+        .on_press(|bar: &mut Bar| bar.actions.run(Action::HideBar));
     row()
         .key("end")
         .absolute(0.0, 0.0)

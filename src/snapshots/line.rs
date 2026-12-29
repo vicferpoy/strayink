@@ -7,9 +7,10 @@ use rune::{Anim, Cursor, El, Icon, SurfaceFit, Tx, col, el, row, spacer, text};
 
 use super::art;
 use super::clothesline::{Action, Clothesline, Embeds, drag_item, peg_tilt, print_size};
-use super::theme::{self, color};
-use super::{Kind, Snapshot};
+use super::theme;
+use super::Snapshot;
 use crate::control::style::{self, paint};
+use crate::source::Kind;
 
 pub fn view<S: Embeds>(line: &Clothesline, empty: &'static str) -> El {
     let setting = line.setting;
@@ -244,17 +245,15 @@ fn paper<S: Embeds>(line: &Clothesline, shot: &Arc<Snapshot>, width: f32, height
         shot.width,
         shot.height,
     );
-    let mut picture =
-        el().size(width - 6.0, height - 6.0).radius(4.0).clip_rounded(4.0).fill(color(theme::MATTE));
-    if let Some(print) = line.prints.get(&id) {
-        picture = picture.child(el().w_full().h_full().pixels_fit(&print.picture, SurfaceFit::Fit));
-    }
+    let picture = el().size(width - 6.0, height - 6.0)
+        .radius(4.0).clip_rounded(4.0).fill(paint(theme::MATTE))
+        .child(el().w_full().h_full().pixels_fit(&shot.preview, SurfaceFit::Fit));
     let paper = el()
         .key("picture")
         .size(width, height)
         .padding(3.0)
         .radius(7.0)
-        .fill(color(theme::WHITE))
+        .fill(paint(theme::WHITE))
         .cursor(Cursor::Pointer)
         .role("button")
         .label(name)
@@ -283,7 +282,7 @@ fn caption(shot: &Snapshot) -> El {
         .h(32.0)
         .gap(6.0)
         .center()
-        .child(style::glyph(art::kind_icon(shot.kind), 16.0, style::SECONDARY))
+        .child(style::glyph(style::source_icon(shot.kind), 16.0, style::SECONDARY))
         .child(text(shot.time.clone()).font(theme::SMALL).color(paint(style::SECONDARY)))
 }
 
@@ -297,7 +296,7 @@ fn quick<S: Embeds>(line: &Clothesline, id: u64) -> El {
         let (symbol, name) = line.face(id, action);
         button(&format!("{key}-{id}"), name, symbol)
             .w(34.0)
-            .fill(color(theme::MATTE))
+            .fill(paint(theme::MATTE))
             .on_press(move |state: &mut S, tx: &mut Tx| {
                 state.line_mut().run::<S>(action, id, tx);
                 state.moved(tx);
@@ -305,7 +304,7 @@ fn quick<S: Embeds>(line: &Clothesline, id: u64) -> El {
     };
     let delete = button(&format!("delete-{id}"), "Delete snapshot", &style::TRASH)
         .w(34.0)
-        .fill(color(theme::MATTE))
+        .fill(paint(theme::MATTE))
         .on_press(act::<S>(move |line| line.remove(id)));
     row().key("quick").h(32.0).gap(3.0).center()
         .child(action(Action::Copy))

@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use rune::{Color, Spring, SpringPair, TextStyle, Transition};
+use rune::{Spring, SpringPair, TextStyle, Transition};
 
 // Colors.
 /// Photo paper.
@@ -107,14 +107,6 @@ pub const RADIANS: f32 = std::f32::consts::PI / 180.0;
 /// The shadows under a print, far then near, as `(y, blur, opacity)`.
 pub const PRINT_SHADOW: [(f32, f32, f32); 2] = [(6.0, 12.0, 0.27), (1.0, 3.0, 0.2)];
 
-pub fn color(value: u32) -> Color {
-    Color::srgb(value)
-}
-
-fn springs(transition: Transition) -> Transition {
-    transition.springs(SpringPair::new(FADE, FADE))
-}
-
 pub fn fade() -> Transition {
-    springs(Transition::opacity())
+    Transition::opacity().springs(SpringPair::new(FADE, FADE))
 }
