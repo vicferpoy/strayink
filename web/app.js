@@ -126,7 +126,10 @@ let taking = false;
 let view = { scale: 1, x: 0.5, y: 0.5 };
 /** Where the whole screen falls on the canvas, in device pixels. Zoomed, it reaches beyond it. */
 let area = { left: 0, top: 0, width: 1, height: 1 };
-/** Cached client box of `canvas`, refreshed in `fit()` so pointer events never force layout. */
+/**
+ * Cached client box of `canvas`, so pointer events don't force layout. `fit()` refreshes it, and
+ * turning the device drops it.
+ */
 let canvasBox = null;
 /** How far above the middle of the canvas a screen that fits rests, in device pixels. */
 let lift = 0;
@@ -1844,6 +1847,9 @@ document.fonts.load(textFont(16)).finally(() => {
   redraw();
 });
 new ResizeObserver(fit).observe(stage);
+// Turning a phone by 180° swaps its safe areas: the canvas moves without changing size, so `fit` doesn't
+// run. The next contact reads the box again, once the new margins apply.
+window.screen.orientation?.addEventListener("change", () => (canvasBox = null));
 // Opening a new pairing code in the same tab only changes the hash.
 addEventListener("hashchange", () => location.reload());
 document.addEventListener("visibilitychange", keepAwake);
