@@ -14,11 +14,14 @@ pub(crate) mod style;
 
 use std::time::Duration;
 
+#[cfg(not(target_os = "linux"))]
+use rune::Pixels;
 use rune::{
-    App, AppHandle, AppSpec, CloseResponse, Cx, El, Icon, Pixels, Titlebar, Transition, Tray, Tx, el, row, spacer,
+    App, AppHandle, AppSpec, CloseResponse, Cx, El, Icon, Titlebar, Transition, Tray, Tx, el, row, spacer,
 };
 use tokio::runtime::Handle;
 use tokio::sync::watch;
+#[cfg(not(target_os = "linux"))]
 use xcap::image::RgbaImage;
 
 use crate::actions::{Action, Actions};
@@ -34,10 +37,20 @@ use picker::Pickers;
 use shelf::Shelf;
 
 const SIZE: (f32, f32) = (940.0, 680.0);
-#[cfg(target_os = "linux")]
-use linux::MIN_SIZE;
-#[cfg(not(target_os = "linux"))]
-const MIN_SIZE: (f32, f32) = (820.0, 640.0);
+// The viewer toolbar with Undo fits across. Below the header the 236-point rail leaves 16 points.
+const MIN_SIZE: (f32, f32) = (480.0, 328.0);
+
+fn fit(size: (f32, f32), displays: &[rune::Display], opening: bool) -> (f32, f32) {
+    let Some(display) = displays.iter().find(|d| d.primary).or(displays.first()) else { return size };
+    let (w, h) = display.work_area().1;
+    let points = |pixels: u32| (f64::from(pixels) / display.scale).floor() as f32;
+    // Keep an already placed window flush with the edge. Wayland doesn't
+    // report the work area, so allow for a panel when fitting to a new output.
+    let margin = if opening { 24.0 } else { 0.0 };
+    let vertical = if cfg!(target_os = "linux") { 72.0 } else { margin };
+    (size.0.min(points(w) - margin).max(MIN_SIZE.0), size.1.min(points(h) - vertical).max(MIN_SIZE.1))
+}
+
 /// The band with the logo, which is the window's title bar.
 const HEADER: f32 = 76.0;
 /// The room left and right of what the window shows.
@@ -140,6 +153,7 @@ impl From<Choice> for Card {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
 fn pixels(image: RgbaImage) -> Pixels {
     let (width, height) = image.dimensions();
     Pixels::from_rgba(width, height, image.into_raw())
@@ -168,6 +182,8 @@ pub struct State {
     pickers: Pickers,
     #[cfg(target_os = "linux")]
     linux: linux::Desktop,
+    #[cfg(not(target_os = "linux"))]
+    compact: std::cell::Cell<bool>,
     page: Page,
     mode: Mode,
     /// Which way the tabs were last switched, -1 or 1, for the contents to follow. 0 if the list
@@ -263,6 +279,17 @@ impl State {
         self.list();
     }
 
+    fn compact_layout(&self) -> &std::cell::Cell<bool> {
+        #[cfg(target_os = "linux")]
+        { &self.linux.compact }
+        #[cfg(not(target_os = "linux"))]
+        { &self.compact }
+    }
+
+    fn compact(&self) -> bool {
+        self.compact_layout().get()
+    }
+
     /// Goes to a page and takes the focus there. Left alone, it lands on the close button, where
     /// Enter would quit.
     fn go(&mut self, page: Page, tx: &mut Tx) {
@@ -271,7 +298,11 @@ impl State {
                 Page::Choose => self.mode.name(),
                 Page::Session => "change",
             };
-            tx.focus(key, tx.by_keys());
+            if self.compact() && self.shelf.line.out() {
+                tx.focus_when_shown(key, tx.by_keys());
+            } else {
+                tx.focus(key, tx.by_keys());
+            }
         }
         self.page = page;
     }
@@ -295,6 +326,7 @@ impl State {
 
     /// Goes to the chooser, to share something else.
     pub fn change(&mut self, tx: &mut Tx) {
+        if self.compact() { self.close_line(tx) }
         let mode = match &self.status {
             Status::Sharing(shared) => Mode::of(shared.source),
             Status::Idle | Status::Lost(_) => self.mode,
@@ -452,10 +484,18 @@ impl State {
 
     /// Goes to how to connect a tablet.
     pub fn connect(&mut self, tx: &mut Tx) {
-        #[cfg(target_os = "linux")]
-        if self.linux.compact.get() { self.close_line(tx) }
+        if self.compact() { self.close_line(tx) }
         self.pair(true);
         self.go(Page::Session, tx);
+        self.reveal_pairing(tx);
+    }
+
+    /// Adding a device can leave the column scrolled to the bottom of the controls.
+    /// Keep keyboard focus in view. On a tap, reveal the code or the first USB instruction.
+    fn reveal_pairing(&self, tx: &mut Tx) {
+        if self.compact() && !tx.by_keys() {
+            tx.scroll_into_view(if self.usb { "usb-instructions" } else { "qr" });
+        }
     }
 
     /// Back from adding a tablet, or from the USB side of pairing, to the button that led there.
@@ -548,8 +588,7 @@ impl State {
         if connected > self.connected {
             self.pair(false);
         }
-        #[cfg(target_os = "linux")]
-        if self.linux.compact.get() && connected == 0 && self.connected > 0 && self.page == Page::Session {
+        if self.compact() && connected == 0 && self.connected > 0 && self.page == Page::Session {
             self.close_line(tx);
         }
         let joined = connected > 0 && self.connected == 0;
@@ -573,8 +612,7 @@ impl State {
             { self.preview = None; }
         }
         self.status = status;
-        #[cfg(target_os = "linux")]
-        if self.linux.compact.get() && (lost || stopped) { self.close_line(tx) }
+        if self.compact() && (lost || stopped) { self.close_line(tx) }
         if stopped {
             self.stopped(tx);
         }
@@ -583,7 +621,7 @@ impl State {
             let was_visible = self.handle.is_visible();
             self.choose(self.mode, tx);
             // Also when the list was open already: the card that had the focus may be gone.
-            tx.focus(self.mode.name(), tx.by_keys());
+            tx.focus_when_shown(self.mode.name(), tx.by_keys());
             // Say why, without taking the keyboard from whoever is working.
             self.handle.show();
             #[cfg(not(target_os = "linux"))]
@@ -615,14 +653,19 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
     let (app, linux) = linux::Desktop::install(app, &control);
     #[cfg(target_os = "linux")]
     let native = linux.native.clone();
+    #[cfg(not(target_os = "linux"))]
+    let (app, native) = {
+        let (created, native) = watch::channel(None);
+        (app.on_window(move |handle| { created.send_replace(Some(handle.clone())); }), native)
+    };
     let sharing = control.sharing.clone();
     let follow = move |_: &rune::DisplayEvent, displays: &[rune::Display]| {
         sharing.set_displays(displays.to_vec());
-        #[cfg(target_os = "linux")]
         if let Some(window) = native.borrow().as_ref()
+            && window.placement().is_none_or(|p| !p.maximized && !p.full_screen && !p.minimized)
             && let Some(size) = window.outer_size() {
             let current = window.display();
-            let fit = linux::fit(size, current.as_ref().map_or(displays, std::slice::from_ref));
+            let fit = fit(size, current.as_ref().map_or(displays, std::slice::from_ref), false);
             if fit != size { window.resize_instant(fit) }
         }
     };
@@ -642,6 +685,8 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
         pickers,
         #[cfg(target_os = "linux")]
         linux,
+        #[cfg(not(target_os = "linux"))]
+        compact: Default::default(),
         page: Page::Choose,
         mode: if cfg!(target_os = "linux") { Mode::Window } else { Mode::Screen },
         direction: 0.0,
@@ -675,11 +720,8 @@ pub fn install(app: App<State>, control: Control) -> App<State> {
     })
 }
 
-pub fn app(#[cfg(target_os = "linux")] displays: &[rune::Display]) -> App<State> {
-    #[cfg(target_os = "linux")]
-    let size = linux::fit(SIZE, displays);
-    #[cfg(not(target_os = "linux"))]
-    let size = SIZE;
+pub fn app(displays: &[rune::Display]) -> App<State> {
+    let size = fit(SIZE, displays, true);
     let spec = AppSpec {
         fonts: &[style::FONT],
         // The overlays inherit these. The mono slot too, so that nothing brings a second family.
@@ -746,8 +788,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     if crate::linux::kwin::checking() { return crate::linux::kwin::marker() }
     cx.help_look(style::help_look());
     let room = [width, height - HEADER];
-    #[cfg(target_os = "linux")]
-    state.linux.compact.set(height < 640.0);
+    state.compact_layout().set(width < 820.0 || height < 640.0);
     state.shelf.begin(width);
     let waiting = state.connected > 0 && state.removed == 0;
     let line = state.shelf.view(if waiting { "Tap Snapshot on your device." } else { "No snapshots" }, cx);
@@ -771,10 +812,9 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
                     .live_opacity(&seam),
             )
     });
-    // On short Linux desktops the line needs the page to itself. Keep the header,
+    // In a compact window the line needs the page to itself. Keep the header,
     // the viewer and the line active, and let a press below the prints dismiss it.
-    #[cfg(target_os = "linux")]
-    let backdrop = if state.linux.compact.get() {
+    let backdrop = if state.compact() {
         backdrop.map(|el| el.on_press(|state: &mut State, tx: &mut Tx| state.close_line(tx)))
     } else { backdrop };
     let (name, page) = match state.page {
@@ -790,8 +830,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         .transition_motion(style::DETAILS_ARRIVE, style::fade(0.125));
     let page = el().key("page").absolute(0.0, 0.0).size(room[0], room[1]).child(page);
     let page = if state.shelf.viewing() { page.inert() } else { page };
-    #[cfg(target_os = "linux")]
-    let page = if state.linux.compact.get() && line.is_some() {
+    let page = if state.compact() && line.is_some() {
         let opacity = state.shelf.moves.opacity(|depth| 1.0 - drawer::smooth(depth / 90.0));
         page.inert().a11y_hidden().live_opacity(&opacity)
     } else { page };
@@ -828,20 +867,26 @@ fn header(state: &State, width: f32) -> El {
         if state.shelf.viewing() { tablets.inert() } else { tablets }
     });
     let opener = opener(state);
+    // Keep the entire inline confirmation together, below the title bar actions.
+    let stacked = width < 820.0 && state.shelf.line.out();
+    let extras = state.shelf.extras().map(|actions| {
+        if stacked { actions.absolute(24.0, 42.0) } else { actions }
+    });
     let divider = (tablets.is_some() || opener.is_some())
         .then(|| el().key("divider").w(1.0).h(18.0).mx(6.0).fill(style::paint(style::RULE)));
     row()
         .key("header")
         .absolute(0.0, 0.0)
         .size(width, HEADER)
-        .pl(36.0)
-        .pr(23.0)
+        .pl(if width < 820.0 { 24.0 } else { SIDE })
+        .pr(if width < 820.0 { 12.0 } else { 23.0 })
+        .pb(if stacked { 28.0 } else { 0.0 })
         .gap(6.0)
         .items_center()
         .window_drag()
         .child(style::lockup(28.0))
         .child(spacer())
-        .children(state.shelf.extras())
+        .children(extras)
         .children(opener)
         .children(tablets)
         .children(divider)

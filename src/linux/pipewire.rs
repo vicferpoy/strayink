@@ -8,13 +8,14 @@ use std::time::{Duration, Instant};
 
 use pipewire as pw;
 use pw::spa::{
-    buffer::{DataType, meta::{MetaHeader, MetaHeaderFlags, MetaVideoCrop}},
+    buffer::{DataType, meta::{MetaHeader, MetaHeaderFlags, MetaRegion, MetaVideoCrop, MetaVideoDamage}},
     param::{ParamType, format::{FormatProperties as Key, MediaSubtype, MediaType}, video::{VideoFormat, VideoInfoRaw}},
     pod::{Pod, Property, Value, object, property, serialize::PodSerializer},
     utils::{Direction, Fraction, Id, Rectangle, SpaTypes},
 };
 use pw::stream::{StreamBox, StreamFlags, StreamState};
 use tokio::sync::watch;
+use xcap::FrameBufferPool;
 
 use super::portal::Failure;
 use crate::source::Rect;
@@ -25,10 +26,37 @@ const OPEN_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// This is still untrusted. It must not be used as a tablet picture or preview.
 pub struct Frame {
+    /// Dimensions before Strayink's region crop, for verifying the monitor grant.
+    pub source_size: [u32; 2],
+    pub marked: Option<bool>,
+    pub quiet: bool,
     pub width: usize,
     pub height: usize,
     pub bgra: bool,
     pub pixels: Vec<u8>,
+    pub pool: FrameBufferPool,
+}
+
+// Even a frame discarded during warmup or replaced before verification owns a buffer.
+impl Drop for Frame {
+    fn drop(&mut self) {
+        self.pool.recycle(std::mem::take(&mut self.pixels));
+    }
+}
+
+impl Frame {
+    /// Only the first verified frame supplies the static source thumbnail. Shrink
+    /// the selected pixels before converting channel order, without a desktop copy.
+    pub fn thumbnail(&self) -> rune::Pixels {
+        let image = xcap::image::ImageBuffer::from_raw(self.width as u32, self.height as u32, self.pixels.as_slice())
+            .expect("validated capture dimensions");
+        let mut small = crate::source::thumbnail(&image);
+        for pixel in small.pixels_mut() {
+            if self.bgra { pixel.0.swap(0, 2) }
+            pixel[3] = 255;
+        }
+        rune::Pixels::from_rgba(small.width(), small.height(), small.into_raw())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -55,7 +83,8 @@ impl Format {
         Some(Self { width: width as usize, height: height as usize, bgra })
     }
 
-    fn read(self, buffer: &mut pw::buffer::Buffer<'_>) -> Option<Frame> {
+    fn read(self, buffer: &mut pw::buffer::Buffer<'_>, region: Option<Rect>, pool: &FrameBufferPool,
+            monitor: bool) -> Option<Frame> {
         if let Some(header) = buffer.find_meta::<MetaHeader>()
             && header.flags().intersects(MetaHeaderFlags::CORRUPTED | MetaHeaderFlags::GAP) {
             return None;
@@ -66,6 +95,23 @@ impl Format {
             Rect { x: region.position().x, y: region.position().y,
                 width: region.size().width, height: region.size().height }
         });
+        // A hint only: the compositor may coalesce frames, and this reader drops old samples.
+        // Never skip geometry, marker or authorization checks based on damage.
+        let quiet = buffer.find_meta::<MetaVideoDamage>().is_some_and(|damage| {
+            let raw = damage.as_raw();
+            if raw.data.is_null() || raw.size == 0 || !(raw.size as usize).is_multiple_of(size_of::<MetaRegion>()) {
+                return false;
+            }
+            let mut selected = region.unwrap_or_else(|| self.whole());
+            if let Some(crop) = crop {
+                selected.x = selected.x.saturating_add(crop.x);
+                selected.y = selected.y.saturating_add(crop.y);
+            }
+            damage.iter().all(|d| {
+                let area = Rect { x: d.position().x, y: d.position().y, width: d.size().width, height: d.size().height };
+                area.intersection(selected).is_none()
+            })
+        });
         let [plane] = buffer.datas_mut() else { return None };
         if !matches!(plane.type_(), DataType::MemFd | DataType::MemPtr) || !plane.chunk().flags().is_empty() {
             return None;
@@ -73,11 +119,19 @@ impl Format {
         let start = plane.chunk().offset() as usize;
         let size = plane.chunk().size() as usize;
         let stride = usize::try_from(plane.chunk().stride()).ok()?;
-        self.unpack(plane.data()?.get(start..start.checked_add(size)?)?, stride, crop)
+        let bytes = plane.data()?.get(start..start.checked_add(size)?)?;
+        let mut frame = self.unpack(bytes, stride, crop, region, pool, monitor && super::kwin::checking())?;
+        frame.quiet = quiet;
+        Some(frame)
     }
 
-    fn unpack(self, bytes: &[u8], stride: usize, crop: Option<Rect>) -> Option<Frame> {
-        let crop = crop.unwrap_or(Rect { x: 0, y: 0, width: self.width as u32, height: self.height as u32 });
+    fn whole(self) -> Rect {
+        Rect { x: 0, y: 0, width: self.width as u32, height: self.height as u32 }
+    }
+
+    fn unpack(self, bytes: &[u8], stride: usize, crop: Option<Rect>, region: Option<Rect>,
+              pool: &FrameBufferPool, check: bool) -> Option<Frame> {
+        let crop = crop.unwrap_or_else(|| self.whole());
         let (width, height) = (crop.width as usize, crop.height as usize);
         let (x, y) = (usize::try_from(crop.x).ok()?, usize::try_from(crop.y).ok()?);
         if width == 0 || height == 0 || x.checked_add(width)? > self.width
@@ -89,20 +143,30 @@ impl Format {
         if stride.checked_mul(height - 1)?.checked_add(row)? > bytes.len() {
             return None;
         }
-        let mut pixels = Vec::with_capacity(row * height);
-        for line in bytes.chunks(stride).take(height) {
-            pixels.extend_from_slice(&line[..row]);
+        // The verification band can be anywhere on the monitor, even outside the
+        // selected region. Check the original rows in place, never their padding.
+        let rows = bytes.chunks(stride).take(height).map(|line| &line[..row]);
+        let marked = check.then(|| rows.clone().any(|line| super::kwin::marked(line, width, self.bgra)));
+        let bounds = Rect { x: 0, y: 0, ..crop };
+        let region = region.unwrap_or(bounds);
+        if bounds.intersection(region) != Some(region) { return None }
+        let (width, height) = (region.width as usize, region.height as usize);
+        let left = region.x as usize * 4;
+        let mut pixels = pool.take(width * height * 4);
+        for line in rows.skip(region.y as usize).take(height) {
+            pixels.extend_from_slice(&line[left..left + width * 4]);
         }
-        Some(Frame { width, height, bgra: self.bgra, pixels })
+        Some(Frame { source_size: [crop.width, crop.height], marked, quiet: false,
+            width, height, bgra: self.bgra, pixels, pool: pool.clone() })
     }
 }
 
-fn crop_param() -> Result<Vec<u8>, Failure> {
+fn meta_param(kind: u32, size: usize) -> Result<Vec<u8>, Failure> {
     use pw::spa::sys;
     let params = object!(
         SpaTypes::ObjectParamMeta, ParamType::Meta,
-        Property::new(sys::SPA_PARAM_META_type, Value::Id(Id(sys::SPA_META_VideoCrop))),
-        Property::new(sys::SPA_PARAM_META_size, Value::Int(std::mem::size_of::<MetaVideoCrop>() as i32)),
+        Property::new(sys::SPA_PARAM_META_type, Value::Id(Id(kind))),
+        Property::new(sys::SPA_PARAM_META_size, Value::Int(size as i32)),
     );
     PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(params))
         .map(|(cursor, _)| cursor.into_inner()).map_err(|_| Failure::Stream)
@@ -130,7 +194,7 @@ fn formats() -> Result<Vec<u8>, Failure> {
 
 pub(super) fn read(
     fd: OwnedFd, node: u32, serial: Option<u64>, frames: watch::Sender<Mutex<Option<(u64, Frame)>>>,
-    active: watch::Receiver<(bool, u64)>,
+    active: watch::Receiver<(bool, u64)>, region: Option<Rect>, monitor: bool,
 ) -> Result<(), Failure> {
     pw::init();
     let main = pw::main_loop::MainLoopRc::new(None)?;
@@ -167,7 +231,9 @@ pub(super) fn read(
     let current = epoch.clone();
     let seen = Rc::new(Cell::new(false));
     let captured = seen.clone();
-    let crop = crop_param()?;
+    let crop = meta_param(pw::spa::sys::SPA_META_VideoCrop, size_of::<MetaVideoCrop>())?;
+    let damage = meta_param(pw::spa::sys::SPA_META_VideoDamage, 16 * size_of::<MetaRegion>())?;
+    let pool = FrameBufferPool::new(3);
     let _stream = stream.add_local_listener_with_user_data(None::<Format>)
         .state_changed(move |_, _, old, new| {
             // Renegotiating the format on resize briefly pauses an otherwise live node.
@@ -181,7 +247,8 @@ pub(super) fn read(
             if id == ParamType::Format.as_raw() {
                 if renegotiating.get().is_none() { renegotiating.set(Some(Instant::now())) }
                 *format = pod.and_then(Format::parse).filter(|_| {
-                    Pod::from_bytes(&crop).is_some_and(|meta| stream.update_params(&mut [meta]).is_ok())
+                    let (Some(crop), Some(damage)) = (Pod::from_bytes(&crop), Pod::from_bytes(&damage)) else { return false };
+                    stream.update_params(&mut [crop, damage]).or_else(|_| stream.update_params(&mut [crop])).is_ok()
                 });
             }
         })
@@ -189,7 +256,7 @@ pub(super) fn read(
             let Some(mut buffer) = stream.dequeue_buffer() else { return };
             while let Some(newer) = stream.dequeue_buffer() { buffer = newer }
             if paused_reader.get() || output.is_closed() { return }
-            if let Some(frame) = format.and_then(|f| f.read(&mut buffer)) {
+            if let Some(frame) = format.and_then(|f| f.read(&mut buffer, region, &pool, monitor)) {
                 captured.set(true);
                 invalid.set(None);
                 output.send_replace(Mutex::new(Some((current.get(), frame))));
@@ -235,6 +302,14 @@ impl From<pw::Error> for Failure {
 }
 
 #[cfg(test)]
+impl Frame {
+    pub fn sample(width: usize, height: usize, color: u8, region: Option<Rect>) -> Option<Self> {
+        Format { width, height, bgra: true }.unpack(&vec![color; width * height * 4], width * 4,
+            None, region, &FrameBufferPool::new(1), false)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -243,11 +318,12 @@ mod tests {
         let format = Format { width: 3, height: 3, bgra: true };
         let bytes = (0..48).collect::<Vec<_>>();
         let crop = Rect { x: 1, y: 1, width: 2, height: 2 };
-        let frame = format.unpack(&bytes, 16, Some(crop)).unwrap();
+        let pool = FrameBufferPool::new(1);
+        let frame = format.unpack(&bytes, 16, Some(crop), None, &pool, false).unwrap();
         assert_eq!((frame.width, frame.height), (2, 2));
         assert_eq!(frame.pixels, [&bytes[20..28], &bytes[36..44]].concat());
         for rect in [Rect { x: -1, ..crop }, Rect { y: 2, ..crop }, Rect { width: 0, ..crop }] {
-            assert!(format.unpack(&bytes, 16, Some(rect)).is_none());
+            assert!(format.unpack(&bytes, 16, Some(rect), None, &pool, false).is_none());
         }
     }
 
@@ -255,9 +331,34 @@ mod tests {
     fn padding_and_short_or_overlapping_rows_never_reach_a_picture() {
         let format = Format { width: 1, height: 2, bgra: true };
         let bytes = [1, 2, 3, 4, 99, 99, 5, 6, 7, 8];
-        assert_eq!(format.unpack(&bytes, 6, None).unwrap().pixels, [1, 2, 3, 4, 5, 6, 7, 8]);
-        assert!(format.unpack(&bytes[..9], 6, None).is_none());
-        assert!(format.unpack(&bytes, 3, None).is_none());
-        assert!(format.unpack(&bytes, usize::MAX, None).is_none());
+        let pool = FrameBufferPool::new(1);
+        let unpack = |bytes: &[u8], stride| format.unpack(bytes, stride, None, None, &pool, false);
+        assert_eq!(unpack(&bytes, 6).unwrap().pixels, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert!(unpack(&bytes[..9], 6).is_none());
+        assert!(unpack(&bytes, 3).is_none());
+        assert!(unpack(&bytes, usize::MAX).is_none());
+    }
+
+    #[test]
+    fn region_keeps_the_monitor_check_outside_the_crop_and_never_copies_padding() {
+        let format = Format { width: 12, height: 3, bgra: false };
+        let mut bytes = vec![0; 52 * 3];
+        let crop = Rect { x: 1, y: 1, width: 10, height: 2 };
+        let region = Rect { x: 8, y: 1, width: 2, height: 1 };
+        for (i, pixel) in bytes[56..88].as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            pixel.copy_from_slice(if i % 2 == 0 { &[255, 0, 237, 255] } else { &[0, 237, 255, 255] });
+        }
+        bytes[140..148].fill(42);
+        let pool = FrameBufferPool::new(1);
+        let unpack = |region, check| format.unpack(&bytes, 52, Some(crop), Some(region), &pool, check);
+        let frame = unpack(region, true).unwrap();
+        assert_eq!(frame.source_size, [10, 2]);
+        assert_eq!(frame.pixels, [42; 8]);
+        assert_eq!(frame.marked, Some(true));
+        drop(frame);
+        assert_eq!(unpack(region, false).unwrap().marked, None);
+        for rect in [Rect { x: 9, ..region }, Rect { y: -1, ..region }, Rect { height: 0, ..region }] {
+            assert!(unpack(rect, true).is_none());
+        }
     }
 }

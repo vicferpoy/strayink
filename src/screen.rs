@@ -21,6 +21,7 @@ use xcap::FrameBufferPool;
 use crate::sharing::Status;
 use crate::snapshots::Kind;
 use crate::source::Source;
+#[cfg(any(not(target_os = "linux"), test))]
 use crate::source::Rect;
 
 pub(crate) const MAX_FPS: u32 = 15;
@@ -109,11 +110,11 @@ impl EncodeScratch {
 
 impl Picture {
     #[cfg(target_os = "linux")]
-    pub fn captured(frame: crate::linux::Frame, permit: crate::linux::Permit) -> Self {
-        let crate::linux::Frame { width, height, bgra, pixels } = frame;
+    pub fn captured(mut frame: crate::linux::Frame, permit: crate::linux::Permit, epoch: u64) -> Self {
         // An authorization granted later must never retroactively release an old frame.
         let permit = if permit.allowed() { permit } else { crate::linux::Permit::default() };
-        Self { width, height, bgra, pixels, permit: Some((permit.clone(), permit.epoch())), pool: None }
+        Self { width: frame.width, height: frame.height, bgra: frame.bgra, pixels: std::mem::take(&mut frame.pixels),
+            permit: Some((permit, epoch)), pool: Some(frame.pool.clone()) }
     }
 
     #[cfg(target_os = "linux")]
@@ -132,29 +133,41 @@ impl Picture {
     }
 
     #[cfg(target_os = "linux")]
-    pub fn region(self: &Arc<Self>, rect: Rect, pool: &FrameBufferPool) -> Option<Arc<Self>> {
-        let area = self.crop_area(rect);
-        if rect.x < 0 || rect.y < 0 || area.left != rect.x as usize || area.top != rect.y as usize
-            || area.right - area.left != rect.width as usize || area.bottom - area.top != rect.height as usize {
-            return None;
-        }
-        Some(self.cropped(area, pool))
+    pub fn repeats(&self, other: &Self) -> bool {
+        other.allowed() && self.matches(self.whole(), other)
     }
 
     #[cfg(target_os = "linux")]
-    pub fn rgba(&self) -> RgbaImage {
-        let mut pixels = self.pixels.clone();
-        for p in pixels.as_chunks_mut::<4>().0 {
-            if self.bgra { p.swap(0, 2) }
-            p[3] = 255;
+    pub fn present(&self, previous: Option<&Self>, image: &rune::Pixels, scratch: &mut Vec<u8>) {
+        let Some(area) = self.changed_area(previous) else { return };
+        let [width, height] = self.size();
+        let stride = self.width * 4;
+        // Rune accepts only straight RGBA. Convert just the rows and columns the
+        // display needs, leaving the capture in its native order for the encoder.
+        scratch.resize(self.pixels.len(), 0);
+        for y in area.top..area.bottom {
+            let range = y * stride + area.left * 4..y * stride + area.right * 4;
+            let target = scratch[range.clone()].as_chunks_mut::<4>().0;
+            let source = self.pixels[range].as_chunks::<4>().0;
+            if self.bgra {
+                for (out, &[b, g, r, _]) in target.iter_mut().zip(source) { *out = [r, g, b, 255] }
+            } else {
+                for (out, &[r, g, b, _]) in target.iter_mut().zip(source) { *out = [r, g, b, 255] }
+            }
         }
-        RgbaImage::from_raw(self.width as u32, self.height as u32, pixels).expect("validated frame")
+        if area == self.whole() {
+            *scratch = image.replace(width, height, std::mem::take(scratch));
+        } else {
+            image.update_rects(width, height, scratch, &[[area.left as u32, area.top as u32,
+                (area.right - area.left) as u32, (area.bottom - area.top) as u32]]);
+        }
     }
 
     fn whole(&self) -> Area {
         Area { left: 0, top: 0, right: self.width, bottom: self.height }
     }
 
+    #[cfg(any(not(target_os = "linux"), test))]
     fn crop_area(&self, rect: Rect) -> Area {
         let left = (rect.x.max(0) as usize).min(self.width - 1);
         let top = (rect.y.max(0) as usize).min(self.height - 1);
@@ -170,7 +183,6 @@ impl Picture {
             .map(move |row| &row[area.left * 4..area.right * 4])
     }
 
-    #[cfg(any(not(target_os = "linux"), test))]
     fn matches(&self, area: Area, previous: &Picture) -> bool {
         if self.bgra != previous.bgra
             || (previous.width, previous.height) != (area.right - area.left, area.bottom - area.top) {
@@ -190,6 +202,7 @@ impl Picture {
         }
     }
 
+    #[cfg(any(not(target_os = "linux"), test))]
     fn cropped(self: &Arc<Self>, area: Area, pool: &FrameBufferPool) -> Arc<Picture> {
         if area == self.whole() {
             return self.clone();

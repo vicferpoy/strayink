@@ -322,8 +322,13 @@ impl Clothesline {
         self.rope = Rope::default();
     }
 
-    /// Fits the line to a width.
-    pub fn fit(&mut self, width: f32) {
+    /// A change of height alone can move the cord without changing any of its knots.
+    pub fn fit_bar(&mut self, width: f32, short: bool) {
+        let setting = if short { theme::SHORT_BAR } else { theme::BAR };
+        if self.setting.cord != setting.cord {
+            self.setting = setting;
+            self.last_wire = None;
+        }
         if self.out && self.width != width {
             self.width = width;
             self.hang();
@@ -411,11 +416,11 @@ impl Clothesline {
         let calm_changed = std::mem::replace(&mut self.calm, calm) != calm;
         self.rope.lift(self.hovered.filter(|_| calm));
 
-        let (ends, cord) = (self.rope.ends(), self.setting.cord);
+        let ends = self.rope.ends();
         self.railed = rail;
         self.rail.set([0.0, rail]);
         // The title comes as the screws pass under it, and the rest as the line arrives.
-        self.titles.set(smooth((cord + ends + rail - 43.0) / 18.0));
+        self.titles.set(smooth(1.0 + (ends + rail) / 18.0));
         let readout = smooth((portion - 0.875) / 0.125);
         let empty = if self.shots.is_empty() {
             self.rope.leaving().map(|(_, pose)| pose.fall).fold(1.0, f32::min)

@@ -120,10 +120,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         let size = (1920.0, 1080.0);
         let snapshots = Snapshots::default();
 
-        #[cfg(target_os = "linux")]
         let mut app = control::app(displays);
-        #[cfg(not(target_os = "linux"))]
-        let mut app = control::app();
         let options = OverlayOptions {
             placement: Some(OverlayPlacement::FullScreen),
             // Under the snapshots, which have the level above.

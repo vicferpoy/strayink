@@ -4,11 +4,11 @@
 use std::sync::OnceLock;
 
 use rune::{
-    El, FocusGroupAxis, Transition, Tx, col, el, row, spacer,
+    El, FocusGroupAxis, ScrollSpec, Transition, Tx, col, el, row, spacer,
 };
 
 #[cfg(not(target_os = "linux"))]
-use rune::{ScrollSpec, Shape, canvas};
+use rune::{Shape, canvas};
 use super::style::{self, Weight};
 #[cfg(not(target_os = "linux"))]
 use super::{Card, picture_id};
@@ -22,6 +22,8 @@ use crate::spring::mix;
 /// and its focus ring reach into it, so that nothing is ever cut off or starts to scroll when
 /// they show.
 const MARK_ROOM: f32 = 14.0;
+/// Leave room for the choices above even a very long window title.
+const NOTE_LIMIT: f32 = 5.0 * 19.0;
 /// How far outside a picture its corners are.
 #[cfg(not(target_os = "linux"))]
 const CORNER_REACH: f32 = 9.0;
@@ -85,9 +87,13 @@ pub fn view(state: &State, [width, height]: [f32; 2]) -> El {
     #[cfg(target_os = "linux")]
     if !crate::linux::portal::native(&state.control.sharing.displays()) {
         return col().size(width, height).center()
-            .child(style::label(crate::linux::copy::SESSION_UNSUPPORTED, style::PROSE, style::PAPER).role("alert"));
+            .child(style::label(crate::linux::copy::SESSION_UNSUPPORTED, style::PROSE, style::PAPER)
+                .w(width - 2.0 * SIDE).wrap().role("alert"));
     }
     let footer = footer_note(state).map_or(0.0, |_| (state.footer + 12.0).max(54.0));
+    if state.compact() {
+        return compact(state, width, height, footer.min(NOTE_LIMIT + 12.0));
+    }
     let frame = Frame {
         short: height + HEADER < 660.0, height, footer,
         #[cfg(target_os = "linux")]
@@ -97,6 +103,69 @@ pub fn view(state: &State, [width, height]: [f32; 2]) -> El {
     el().child(tabs(state).absolute(at[0], at[1]).w(width - 2.0 * (SIDE - MARK_ROOM)).live_offset(&offset))
         .child(panes(state, [width, height], frame))
         .children(self::footer(state))
+}
+
+/// Keep the tabs and Cancel in reach while long instructions or source lists scroll.
+fn compact(state: &State, width: f32, height: f32, footer: f32) -> El {
+    let column = width - 2.0 * SIDE;
+    #[cfg(target_os = "linux")]
+    let (privacy, choices) = {
+        let alert = state.linux.error.or(state.lost.as_deref()).map(|message| {
+            style::label(message, style::SMALL, style::PAPER).role("alert").wrap().w(column)
+        });
+        let choices = col().w(column).gap(16.0).items_center()
+            .children(alert)
+            .child(state.linux_choice().max_w(column));
+        (state.linux_privacy(), choices)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let (privacy, choices) = (state.mode.privacy(), compact_choices(state, column));
+
+    let travel = 26.0 * state.direction;
+    let slide = |x: f32| Transition::offset(x, 0.0).combined(Transition::opacity());
+    let pane = col()
+        .key(state.mode.name())
+        .role("tabpanel")
+        .label(state.mode.name())
+        .size(column + 2.0 * MARK_ROOM, height - 52.0 - footer)
+        .scroll(ScrollSpec::default())
+        .scroll_margin(MARK_ROOM)
+        .px(MARK_ROOM)
+        .pt(8.0)
+        .pb(20.0)
+        .gap(24.0)
+        .transition(slide(-travel))
+        .transition_motion(style::TAB_TRAVEL, style::TAB_LEAVE)
+        .child(style::label(privacy, style::PROSE, style::SECONDARY).w(column).wrap())
+        .child(choices);
+    el().child(tabs(state).absolute(SIDE - MARK_ROOM, 0.0).w(column + 2.0 * MARK_ROOM))
+        .child(el().key("panes").absolute(SIDE - MARK_ROOM, 52.0)
+            .size(column + 2.0 * MARK_ROOM, height - 52.0 - footer)
+            .child_exit(slide(travel)).child_exit_motion(style::TAB_LEAVE).child(pane))
+        .children(self::footer(state))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn compact_choices(state: &State, width: f32) -> El {
+    let choices = col().w(width).items_center().gap(20.0);
+    let (cards, empty) = match state.mode {
+        Mode::Screen => (&state.screens, "No screens. Connect one, then refresh."),
+        Mode::Window => (&state.windows, "No open windows. Open one, then refresh."),
+        Mode::Region => return choices
+            .child(canvas(illustration()).size(DRAWING[0], DRAWING[1]).a11y_hidden())
+            .child(select_region()),
+    };
+    let Some(cards) = cards else { return choices.child(placeholder()) };
+    if cards.is_empty() {
+        return choices.child(style::label(empty, style::PROSE, style::PAPER).w(width).wrap());
+    }
+    let size = [144.0, 81.0];
+    choices.children(cards.iter().map(|card| {
+        let base = row().w(width).gap(20.0).items_center().radius(7.0).hover_group();
+        pressable(state, card, base)
+            .child(picture_box(state, card, size))
+            .child(names(state, card).grow(1.0).w(0.0))
+    }))
 }
 
 fn tabs(state: &State) -> El {
@@ -217,9 +286,14 @@ fn centered(state: &State, key: &str, width: f32, frame: Frame, [w, h]: [f32; 2]
 }
 
 #[cfg(not(target_os = "linux"))]
+fn placeholder() -> El {
+    el().size(205.0, 115.0).radius(4.0).fill(style::paint(style::SURFACE)).label("Loading")
+}
+
+#[cfg(not(target_os = "linux"))]
 fn loading(state: &State, width: f32, frame: Frame) -> El {
     centered(state, "loading", width, frame, [205.0, 115.0])
-        .child(el().size(205.0, 115.0).radius(4.0).fill(style::paint(style::SURFACE)).label("Loading"))
+        .child(placeholder())
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -394,6 +468,12 @@ fn source_card(state: &State, card: &Card, size: [f32; 2], title_gap: f32) -> El
 }
 
 #[cfg(not(target_os = "linux"))]
+fn select_region() -> El {
+    style::button("select", "Select region", "Select region", None, Weight::Light)
+        .on_press(|state: &mut State, tx: &mut Tx| state.select_region(tx))
+}
+
+#[cfg(not(target_os = "linux"))]
 fn region(state: &State, [width, height]: [f32; 2], frame: Frame) -> Option<El> {
     // The drawing gets smaller once the room is short of it and its button.
     let high = move |depth: f32| {
@@ -416,10 +496,7 @@ fn region(state: &State, [width, height]: [f32; 2], frame: Frame) -> Option<El> 
         .child(shape);
     let (below, under) =
         moves.place(move |depth| [(width - DRAWING[0]) / 2.0, depth + top(depth) + high(depth) + 14.0]);
-    let select = row().absolute(below[0], below[1]).w(DRAWING[0]).justify_center().live_offset(&under).child(
-        style::button("select", "Select region", "Select region", None, Weight::Light)
-            .on_press(|state: &mut State, tx: &mut Tx| state.select_region(tx)),
-    );
+    let select = row().absolute(below[0], below[1]).w(DRAWING[0]).justify_center().live_offset(&under).child(select_region());
     Some(el().key("region").absolute(0.0, 0.0).size(width, height).child(drawing).child(select))
 }
 
@@ -449,6 +526,12 @@ fn illustration() -> Shape {
 /// What the footer has to say: that the shared source went away, or that one is still shared.
 fn footer_note(state: &State) -> Option<String> {
     match &state.status {
+        #[cfg(target_os = "linux")]
+        Status::Sharing(shared) if !state.window_session() => Some(if shared.title.is_empty() {
+            crate::linux::copy::CHOOSER_STOPS_SHARING.to_owned()
+        } else {
+            format!("Sharing {}. {}", shared.title, crate::linux::copy::CHOOSER_STOPS_SHARING)
+        }),
         Status::Sharing(shared) => Some(format!("Sharing {}. Changing the source clears the ink.", shared.title)),
         #[cfg(target_os = "linux")]
         _ => None,
@@ -464,11 +547,11 @@ fn footer(state: &State) -> Option<El> {
         style::button("cancel", "Cancel changing what is shared", "Cancel", None, Weight::Raised)
             .on_press(|state: &mut State, tx: &mut Tx| state.go(Page::Session, tx))
     });
-    let note = style::label(note, style::SMALL, style::SECONDARY)
-        .grow(1.0)
-        .w(0.0)
-        // A long title must not cut off what happened.
-        .wrap();
+    let note = style::label(note, style::SMALL, style::SECONDARY).wrap();
+    let note = if state.compact() {
+        col().max_h(NOTE_LIMIT).scroll(ScrollSpec::default()).child(note.w_full())
+    } else { note };
+    let note = note.grow(1.0).w(0.0);
     let row = row()
         .min_h(42.0)
         .px(MARK_ROOM)

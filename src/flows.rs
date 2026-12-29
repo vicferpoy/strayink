@@ -482,7 +482,9 @@ fn live_screen_rejects_a_restored_layout_during_monitor_selection() {
     sharing.set_displays(original.clone());
     let permit = crate::linux::Permit::default();
     assert!(pending.has_changed().unwrap());
-    assert!(!sharing.monitor(&permit, &pending, &original, &display, None));
+    let frame = crate::linux::Frame::sample(100, 100, 0, None).unwrap();
+    assert!(!sharing.monitor(&permit, &pending, &original, &display, None, &frame));
+    assert!(sharing.preview().is_none());
     assert!(!permit.allowed());
     tablet.assert_silence();
 }
@@ -496,8 +498,8 @@ fn live_screen_rejects_unverified_and_revoked_frames() {
     let mut tablet = computer.connect("screen", TOKEN);
     let permit = Permit::default();
     let show = |color| {
-        let frame = Frame { width: 64, height: 32, bgra: true, pixels: vec![color; 64 * 32 * 4] };
-        computer.pictures.send_replace(Some(Arc::new(Picture::captured(frame, permit.clone()))));
+        let frame = Frame::sample(64, 32, color, None).unwrap();
+        computer.pictures.send_replace(Some(Arc::new(Picture::captured(frame, permit.clone(), permit.epoch()))));
     };
     show(0);
     tablet.assert_silence();
@@ -517,12 +519,13 @@ fn live_screen_rejects_unverified_and_revoked_frames() {
     let replacement = Permit::default();
     assert!(replacement.verified_monitor());
     assert!(!replacement.clean_window());
-    let frame = Frame { width: 64, height: 32, bgra: true, pixels: vec![1; 64 * 32 * 4] };
-    let picture = Arc::new(Picture::captured(frame, replacement.clone()));
-    let pool = xcap::FrameBufferPool::new(1);
+    let frame = Frame::sample(64, 32, 1, None).unwrap();
+    let picture = Arc::new(Picture::captured(frame, replacement.clone(), replacement.epoch()));
     let rect = crate::source::Rect { x: 8, y: 4, width: 48, height: 24 };
-    assert!(picture.region(crate::source::Rect { x: 17, ..rect }, &pool).is_none());
-    let crop = picture.region(rect, &pool).unwrap();
+    assert!(Frame::sample(64, 32, 1, Some(crate::source::Rect { x: 17, ..rect })).is_none());
+    let region = Frame::sample(64, 32, 1, Some(rect)).unwrap();
+    let crop = Picture::captured(region, replacement.clone(), replacement.epoch());
+    assert_eq!(crop.size(), [48, 24]);
     assert!(crop.authorized_by(&replacement));
     assert!(!crop.authorized_by(&permit));
     computer.pictures.send_replace(Some(picture));
@@ -543,14 +546,12 @@ fn live_screen_pauses_without_forgetting_the_drawing() {
         let rect = Rect { x: 0, y: 0, width: 100, height: 100 };
         let area = Area { display: 0, origin: (0, 0), rect, scale: 1.0, whole: true };
         let sharing = Sharing::showing(canvas.clone(), area);
-        sharing.window(&permit, String::new(), [100, 100]);
+        sharing.window(&permit, String::new(), &Frame::sample(100, 100, 0, None).unwrap());
         source = Some(sharing.clone());
         Screen::linux(&sharing)
     });
     let sharing = source.unwrap();
-    let picture = || Arc::new(Picture::captured(Frame {
-        width: 100, height: 100, bgra: true, pixels: vec![0; 100 * 100 * 4],
-    }, permit.clone()));
+    let picture = || Arc::new(Picture::captured(Frame::sample(100, 100, 0, None).unwrap(), permit.clone(), permit.epoch()));
     let (mut author, _) = computer.join();
     let (mut viewer, _) = computer.join();
     let points = json!({ "type": "points", "points": [[0.5, 0.5, 0.5]] });
@@ -558,8 +559,11 @@ fn live_screen_pauses_without_forgetting_the_drawing() {
     author.send(points.clone());
     assert_eq!(viewer.next_change()["type"], "begin");
     assert_eq!(viewer.receive(), points);
+    let old_epoch = permit.epoch();
     let queued = picture();
     sharing.publish(&permit, queued.clone());
+    sharing.stalled(&permit, old_epoch);
+    assert_eq!(viewer.next_change(), json!({ "type": "recording", "failing": true }));
     drop(author);
     computer.await_tablets(1);
     assert!(queued.allowed());
@@ -568,11 +572,22 @@ fn live_screen_pauses_without_forgetting_the_drawing() {
     assert!(permit.allowed());
     assert!(!queued.allowed());
     assert!(sharing.pictures().borrow().is_none());
-    let (_rejoined, strokes) = computer.join();
+    let (mut rejoined, strokes) = computer.join();
     assert_eq!(strokes[0]["points"], points["points"]);
+    sharing.stalled(&permit, old_epoch);
+    rejoined.assert_silence();
     let mut stream = computer.connect("screen", TOKEN);
     sharing.publish(&permit, queued);
+    let stale = Picture::captured(Frame::sample(100, 100, 1, None).unwrap(), permit.clone(), old_epoch);
+    assert!(!stale.allowed());
+    sharing.publish(&permit, Arc::new(stale));
     stream.assert_silence();
+    sharing.stalled(&permit, permit.epoch());
+    assert_eq!(rejoined.next_change(), json!({ "type": "recording", "failing": true }));
     sharing.publish(&permit, picture());
+    assert_eq!(rejoined.next_change(), json!({ "type": "recording", "failing": false }));
     assert_eq!(stream.receive_change(), [100, 100, 0, 0]);
+    assert!(sharing.preview().is_some());
+    permit.revoke();
+    assert!(sharing.preview().is_none());
 }
