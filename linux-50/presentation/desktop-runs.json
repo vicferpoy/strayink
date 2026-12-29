@@ -1,0 +1,948 @@
+{
+  "source": "0f087873c1b51c746d97bab5dcf19dddbef59fe8",
+  "instrumentation": {
+    "hostedWindowsAndMacOS": true,
+    "loopback": true,
+    "localUbuntuQemu": true,
+    "arm64LinuxPackaged": true
+  },
+  "capturePixels": [
+    300,
+    200
+  ],
+  "maxFps": 15,
+  "jpegQuality": 80,
+  "sender": "WebSocket",
+  "intervalMs": 20,
+  "pointsPerStroke": 60,
+  "strokesPerTrial": 10,
+  "trials": 3,
+  "platforms": [
+    {
+      "platform": "ubuntu-26.04.1",
+      "version": "7.0.0-48",
+      "gpu": "virtio-gpu llvmpipe",
+      "arch": "arm64",
+      "workflowRun": 52431832290,
+      "capture": "PipeWire",
+      "verifiedDisplayPulse": null,
+      "packageSHA256": "7f4ed4ac8411f57ca0915656d3d90b994403cbd585586c3de4c132d7c69dc6e5",
+      "virtualCPUs": 3,
+      "memoryMiB": 3456,
+      "scale": 1.25,
+      "client": "macOS",
+      "kwin": "6.6.7",
+      "pipewire": "1.6.2",
+      "samples": [
+        {
+          "browser": "159.0.8154.113",
+          "lab": "k66",
+          "modes": [
+            "controlled"
+          ]
+        },
+        {
+          "navToFirstJpegMs": 481.52,
+          "size": [
+            300,
+            200
+          ]
+        },
+        {
+          "mode": "timedInk",
+          "trial": 1,
+          "seconds": 12.004,
+          "rssMiB": [
+            252.8,
+            258.4,
+            258.8,
+            258.9,
+            256.4,
+            256.4,
+            256.5,
+            256.5,
+            256.4,
+            256.6,
+            258.6,
+            258.8,
+            258.7
+          ],
+          "cpuOneCorePct": 40.65,
+          "images": 0,
+          "received": {
+            "begin": 10,
+            "points": 600,
+            "end": 12
+          },
+          "timing": {
+            "n": 600,
+            "ms": 11985,
+            "p95Lag": 5
+          }
+        },
+        {
+          "mode": "timedInk",
+          "trial": 2,
+          "seconds": 12.0032,
+          "rssMiB": [
+            261.7,
+            261.5,
+            261.5,
+            257.1,
+            257.1,
+            257.2,
+            257.7,
+            257.1,
+            260.4,
+            260.1,
+            260.1,
+            260.1,
+            260.1
+          ],
+          "cpuOneCorePct": 53.9,
+          "images": 0,
+          "received": {
+            "begin": 10,
+            "points": 600,
+            "end": 12
+          },
+          "timing": {
+            "n": 600,
+            "ms": 11980,
+            "p95Lag": 5
+          }
+        },
+        {
+          "mode": "timedInk",
+          "trial": 3,
+          "seconds": 12.0026,
+          "rssMiB": [
+            263.3,
+            263.4,
+            263.4,
+            259.1,
+            259.5,
+            264.5,
+            261.5,
+            261.0,
+            261.0,
+            261.0,
+            261.0,
+            261.0,
+            260.9
+          ],
+          "cpuOneCorePct": 57.24,
+          "images": 0,
+          "received": {
+            "begin": 10,
+            "points": 600,
+            "end": 12
+          },
+          "timing": {
+            "n": 600,
+            "ms": 11982,
+            "p95Lag": 4
+          }
+        }
+      ]
+    },
+    {
+      "platform": "windows-2025",
+      "version": "26100.34034",
+      "gpu": "Microsoft Hyper-V Video",
+      "arch": "AMD64",
+      "workflowRun": 52437223538,
+      "capture": "xcap",
+      "verifiedDisplayPulse": true,
+      "samples": [
+        {
+          "host": "win32",
+          "arch": "AMD64",
+          "cpu": 4,
+          "ramMiB": 16378,
+          "preflight": true
+        },
+        {
+          "sourceViewport": [
+            1024,
+            633,
+            1024,
+            768,
+            1
+          ]
+        },
+        {
+          "backend": "region",
+          "browser": "159.0.8154.59"
+        },
+        {
+          "navToFirstJpegMs": 422.0,
+          "size": [
+            300,
+            200
+          ]
+        },
+        {
+          "mode": "static",
+          "trial": 1,
+          "seconds": 8.047,
+          "cpuOneCorePct": 0.0,
+          "rssMiB": [
+            126.2,
+            126.2,
+            125.5,
+            125.5,
+            125.5,
+            125.5,
+            125.4,
+            125.4,
+            125.4
+          ],
+          "clients": [
+            {
+              "jpeg": 0,
+              "jpegWithHeaderBytes": 0,
+              "inkEvents": 32,
+              "gapsMsNMedianP95Max": null
+            }
+          ],
+          "simPenEvents": 0
+        },
+        {
+          "fromDriver": "xcap",
+          "browserPattern": [
+            "orange",
+            "blue",
+            "orange",
+            "blue",
+            "orange",
+            "blue"
+          ],
+          "desktopPattern": [
+            "orange",
+            "blue",
+            "orange",
+            "blue",
+            "orange",
+            "blue"
+          ],
+          "wsPattern": [
+            "orange",
+            "blue",
+            "orange",
+            "blue",
+            "orange",
+            "blue"
+          ],
+          "framesPerChange": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "validatedPulseMsNMedianP95Max": [
+            45,
+            31.0,
+            32.0,
+            32.0
+          ],
+          "noFrame": 0,
+          "multiple": 0,
+          "wrongColor": 0,
+          "late": 0,
+          "windowMs": 190,
+          "totalFrames": 45
+        },
+        {
+          "patternVerified": true,
+          "validPulses": 45,
+          "testedPulses": 45
+        },
+        {
+          "mode": "scroll",
+          "trial": 1,
+          "seconds": 12.063,
+          "cpuOneCorePct": 3.11,
+          "rssMiB": [
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1
+          ],
+          "clients": [
+            {
+              "jpeg": 180,
+              "jpegWithHeaderBytes": 1494386,
+              "inkEvents": 48,
+              "gapsMsNMedianP95Max": [
+                179,
+                63.0,
+                78.0,
+                79.0
+              ]
+            }
+          ],
+          "simPenEvents": 0
+        },
+        {
+          "mode": "scroll",
+          "trial": 2,
+          "seconds": 12.062,
+          "cpuOneCorePct": 2.98,
+          "rssMiB": [
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1,
+            125.1
+          ],
+          "clients": [
+            {
+              "jpeg": 180,
+              "jpegWithHeaderBytes": 1494670,
+              "inkEvents": 49,
+              "gapsMsNMedianP95Max": [
+                179,
+                63.0,
+                78.0,
+                79.0
+              ]
+            }
+          ],
+          "simPenEvents": 0
+        },
+        {
+          "mode": "video",
+          "trial": 1,
+          "seconds": 12.063,
+          "cpuOneCorePct": 2.72,
+          "rssMiB": [
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0
+          ],
+          "clients": [
+            {
+              "jpeg": 181,
+              "jpegWithHeaderBytes": 1732296,
+              "inkEvents": 48,
+              "gapsMsNMedianP95Max": [
+                180,
+                63.0,
+                78.0,
+                79.0
+              ]
+            }
+          ],
+          "simPenEvents": 0
+        },
+        {
+          "mode": "video",
+          "trial": 2,
+          "seconds": 12.031,
+          "cpuOneCorePct": 2.73,
+          "rssMiB": [
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0,
+            125.0
+          ],
+          "clients": [
+            {
+              "jpeg": 180,
+              "jpegWithHeaderBytes": 1731367,
+              "inkEvents": 48,
+              "gapsMsNMedianP95Max": [
+                179,
+                63.0,
+                78.0,
+                79.0
+              ]
+            }
+          ],
+          "simPenEvents": 0
+        },
+        {
+          "mode": "timedInk",
+          "trial": 1,
+          "seconds": 12.0,
+          "rssMiB": [
+            125.0,
+            127.2,
+            128.3,
+            128.4,
+            129.1,
+            129.4,
+            129.7,
+            130.3,
+            131.1,
+            132.0,
+            135.6,
+            135.6,
+            134.8
+          ],
+          "cpuOneCorePct": 72.01,
+          "images": 6,
+          "received": {
+            "begin": 10,
+            "points": 600,
+            "end": 12
+          },
+          "timing": {
+            "n": 600,
+            "ms": 11980,
+            "p95Lag": 6
+          }
+        },
+        {
+          "mode": "timedInk",
+          "trial": 2,
+          "seconds": 12.0,
+          "rssMiB": [
+            133.1,
+            131.1,
+            130.6,
+            129.9,
+            129.2,
+            128.3,
+            127.5,
+            127.6,
+            134.2,
+            131.6,
+            130.7,
+            129.3,
+            128.1
+          ],
+          "cpuOneCorePct": 97.53,
+          "images": 6,
+          "received": {
+            "begin": 10,
+            "points": 600,
+            "end": 12
+          },
+          "timing": {
+            "n": 600,
+            "ms": 11985,
+            "p95Lag": 6
+          }
+        },
+        {
+          "mode": "timedInk",
+          "trial": 3,
+          "seconds": 12.0,
+          "rssMiB": [
+            122.6,
+            123.1,
+            122.2,
+            121.6,
+            121.4,
+            125.1,
+            125.1,
+            122.4,
+            122.5,
+            120.1,
+            119.7,
+            118.9,
+            117.9
+          ],
+          "cpuOneCorePct": 110.03,
+          "images": 4,
+          "received": {
+            "begin": 10,
+            "points": 600,
+            "end": 12
+          },
+          "timing": {
+            "n": 600,
+            "ms": 11980,
+            "p95Lag": 6
+          }
+        },
+        {
+          "mode": "idle",
+          "trial": 1,
+          "seconds": 12.047,
+          "cpuOneCorePct": 0.0,
+          "rssMiB": [
+            111.0,
+            109.9,
+            108.6,
+            107.4,
+            105.1,
+            104.1,
+            103.0,
+            102.0,
+            101.0,
+            100.0,
+            99.0,
+            98.0,
+            97.0
+          ],
+          "clients": [],
+          "simPenEvents": 0
+        },
+        {
+          "mode": "idle",
+          "trial": 2,
+          "seconds": 12.046,
+          "cpuOneCorePct": 0.0,
+          "rssMiB": [
+            95.1,
+            94.6,
+            94.6,
+            94.6,
+            94.6,
+            94.6,
+            94.6,
+            94.6,
+            94.6,
+            94.6,
+            94.3,
+            93.3,
+            92.4
+          ],
+          "clients": [],
+          "simPenEvents": 0
+        }
+      ]
+    },
+    {
+      "platform": "macos-15",
+      "version": "15.8.3",
+      "gpu": null,
+      "arch": "arm64",
+      "workflowRun": 52437609071,
+      "capture": "xcap",
+      "verifiedDisplayPulse": false,
+      "samples": [
+        {
+          "host": "darwin",
+          "arch": "arm64",
+          "cpu": 3,
+          "ramMiB": 7168,
+          "preflight": true
+        },
+        {
+          "sourceViewport": [
+            1024,
+            597,
+            1024,
+            768,
+            1
+          ]
+        },
+        {
+          "backend": "region",
+          "browser": "159.0.8154.59"
+        },
+        {
+          "navToFirstJpegMs": 1539.66,
+          "size": [
+            300,
+            200
+          ]
+        },
+        {
+          "fromDriver": "xcap",
+          "browserPattern": [
+            "orange",
+            "blue",
+            "orange",
+            "blue",
+            "orange",
+            "blue"
+          ],
+          "desktopPattern": [
+            "orange",
+            "blue",
+            "orange",
+            "blue",
+            "orange",
+            "blue"
+          ],
+          "wsPattern": [
+            "other",
+            "other",
+            "orange",
+            "orange",
+            "orange",
+            "orange"
+          ],
+          "framesPerChange": [
+            0,
+            0,
+            1,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "validatedPulseMsNMedianP95Max": [
+            3,
+            40.82,
+            64.23,
+            64.23
+          ],
+          "noFrame": 42,
+          "multiple": 0,
+          "wrongColor": 0,
+          "late": 0,
+          "windowMs": 190,
+          "totalFrames": 3
+        },
+        {
+          "validatedPulseMsNMedianP95Max": [
+            2,
+            68.46,
+            70.1,
+            70.1
+          ],
+          "noFrame": 43,
+          "multiple": 0,
+          "wrongColor": 0,
+          "late": 0,
+          "windowMs": 500,
+          "totalFrames": 2
+        },
+        {
+          "patternVerified": false,
+          "validPulses": 2,
+          "testedPulses": 45
+        },
+        {
+          "mode": "timedInk",
+          "trial": 1,
+          "seconds": 12.0058,
+          "rssMiB": [
+            76.0,
+            76.4,
+            76.6,
+            76.6,
+            76.9,
+            77.4,
+            77.2,
+            77.4,
+            77.4,
+            77.5,
+            79.5,
+            79.0,
+            79.0
+          ],
+          "cpuOneCorePct": 12.61,
+          "images": 0,
+          "received": {
+            "begin": 10,
+            "points": 600,
+            "end": 12
+          },
+          "timing": {
+            "n": 600,
+            "ms": 11983,
+            "p95Lag": 73
+          }
+        },
+        {
+          "mode": "timedInk",
+          "trial": 2,
+          "seconds": 12.0106,
+          "rssMiB": [
+            78.7,
+            79.0,
+            79.0,
+            79.1,
+            79.1,
+            79.2,
+            79.2,
+            79.2,
+            80.8,
+            80.8,
+            80.8,
+            80.8,
+            80.9
+          ],
+          "cpuOneCorePct": 14.01,
+          "images": 0,
+          "received": {
+            "begin": 10,
+            "points": 600,
+            "end": 12
+          },
+          "timing": {
+            "n": 600,
+            "ms": 11984,
+            "p95Lag": 76
+          }
+        },
+        {
+          "mode": "timedInk",
+          "trial": 3,
+          "seconds": 12.0034,
+          "rssMiB": [
+            79.9,
+            80.5,
+            80.6,
+            80.7,
+            80.7,
+            81.7,
+            81.7,
+            81.8,
+            81.8,
+            81.8,
+            81.8,
+            81.8,
+            81.8
+          ],
+          "cpuOneCorePct": 14.02,
+          "images": 0,
+          "received": {
+            "begin": 10,
+            "points": 600,
+            "end": 12
+          },
+          "timing": {
+            "n": 600,
+            "ms": 11987,
+            "p95Lag": 73
+          }
+        }
+      ]
+    },
+    {
+      "platform": "windows-11-arm",
+      "version": "26200.10251",
+      "gpu": "Microsoft Hyper-V Video",
+      "arch": "ARM64",
+      "workflowRun": 52439045981,
+      "capture": "wgc",
+      "verifiedDisplayPulse": false,
+      "samples": [
+        {
+          "host": "win32",
+          "arch": "ARM64",
+          "cpu": 4,
+          "ramMiB": 16374,
+          "preflight": true
+        },
+        {
+          "sourceViewport": [
+            1024,
+            633,
+            1024,
+            768,
+            1
+          ]
+        },
+        {
+          "backend": "region",
+          "browser": "159.0.8154.59"
+        },
+        {
+          "initialized": true,
+          "shareSetupSeconds": 10.274
+        },
+        {
+          "ready": "ready",
+          "replies": 13,
+          "imageCount": 1,
+          "imageDimensions": [
+            300,
+            200
+          ]
+        },
+        {
+          "navToFirstJpegMs": 427.65,
+          "size": [
+            300,
+            200
+          ]
+        },
+        {
+          "fromDriver": "wgc",
+          "browserPattern": [
+            "orange",
+            "blue",
+            "orange",
+            "blue",
+            "orange",
+            "blue"
+          ],
+          "desktopPattern": [
+            "other",
+            "other",
+            "other",
+            "other",
+            "other",
+            "other"
+          ],
+          "wsPattern": [
+            "other",
+            "other",
+            "other",
+            "other",
+            "other",
+            "other"
+          ],
+          "framesPerChange": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "validatedPulseMsNMedianP95Max": null,
+          "noFrame": 45,
+          "multiple": 0,
+          "wrongColor": 0,
+          "late": 0,
+          "windowMs": 190,
+          "totalFrames": 0
+        },
+        {
+          "patternVerified": false,
+          "validPulses": 0,
+          "testedPulses": 45
+        },
+        {
+          "mode": "timedInk",
+          "trial": 1,
+          "seconds": 12.005,
+          "rssMiB": [
+            126.4,
+            128.3,
+            129.2,
+            128.8,
+            128.8,
+            128.6,
+            128.6,
+            128.9,
+            129.1,
+            129.4,
+            132.2,
+            130.4,
+            128.9
+          ],
+          "cpuOneCorePct": 97.62,
+          "images": 0,
+          "received": {
+            "begin": 10,
+            "points": 600,
+            "end": 12
+          },
+          "timing": {
+            "n": 600,
+            "ms": 11981,
+            "p95Lag": 15
+          }
+        },
+        {
+          "mode": "timedInk",
+          "trial": 2,
+          "seconds": 12.0007,
+          "rssMiB": [
+            123.7,
+            123.2,
+            122.2,
+            120.7,
+            120.1,
+            119.2,
+            119.1,
+            118.9,
+            124.2,
+            120.0,
+            117.4,
+            116.3,
+            116.2
+          ],
+          "cpuOneCorePct": 134.11,
+          "images": 0,
+          "received": {
+            "begin": 10,
+            "points": 600,
+            "end": 12
+          },
+          "timing": {
+            "n": 600,
+            "ms": 11992,
+            "p95Lag": 14
+          }
+        },
+        {
+          "mode": "timedInk",
+          "trial": 3,
+          "seconds": 12.0042,
+          "rssMiB": [
+            114.4,
+            115.0,
+            115.6,
+            115.0,
+            115.1,
+            123.5,
+            120.3,
+            115.5,
+            112.7,
+            111.0,
+            111.1,
+            111.2,
+            111.5
+          ],
+          "cpuOneCorePct": 141.88,
+          "images": 0,
+          "received": {
+            "begin": 10,
+            "points": 600,
+            "end": 12
+          },
+          "timing": {
+            "n": 600,
+            "ms": 11980,
+            "p95Lag": 15
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8026 @@
+{
+  "environment": {
+    "host": [
+      "Apple M1 Pro",
+      10,
+      16,
+      "Darwin 27"
+    ],
+    "vm": [
+      "QEMU 11.1.1",
+      "HVF",
+      "virtio-gpu",
+      "aarch64"
+    ],
+    "vCPU": 3,
+    "ramMiB": 3456,
+    "guest": [
+      "Ubuntu 26.04.1 LTS",
+      "7.0.0-48-generic"
+    ],
+    "desktop": [
+      "Plasma Wayland",
+      "KWin 6.6.7",
+      "Mesa 26.2.4 llvmpipe"
+    ],
+    "portals": [
+      "xdg-desktop-portal 1.21.1",
+      "xdg-desktop-portal-kde 6.6.7",
+      "PipeWire 1.6.2"
+    ],
+    "outputsPxScalePct": [
+      [
+        1366,
+        768,
+        125
+      ],
+      [
+        1024,
+        768,
+        100
+      ]
+    ],
+    "client": [
+      "Chrome 159.0.8154.113",
+      "macOS",
+      "Playwright",
+      "SSH localhost"
+    ],
+    "clientViewport": [
+      1140,
+      760
+    ],
+    "source": [
+      "GTK 3",
+      "synthetic"
+    ],
+    "maxFps": 15,
+    "jpegQuality": 80,
+    "penEventsPerSec": 50,
+    "penEventsPerStroke": 60,
+    "penType": "CDP",
+    "candidate": "0f087873c1b51c746d97bab5dcf19dddbef59fe8",
+    "main": "7f02cc68f7101d15953ab4d564d454ca0199c3a8",
+    "candidateSourceManifestSHA256": "0692c97a4790fb26fbbc902b944d5fd6ed2d94f2dd001e79a996ed8910b540e9"
+  },
+  "main": {
+    "binarySHA256": "8c3d699a992c902ed40c7e9c9c6918b3ec1f83ccacbedfb8380dac4ed360021c",
+    "region": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "idle+12+3",
+          "static+12+3",
+          "pulse",
+          "scroll+12+3",
+          "video+12+3",
+          "draw+12+3",
+          "two+12+3",
+          "idle+12+3"
+        ]
+      },
+      {
+        "mode": "idle",
+        "trial": 1,
+        "seconds": 12.014,
+        "cpuOneCorePct": 1.0,
+        "rssMiB": [
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 2,
+        "seconds": 12.002,
+        "cpuOneCorePct": 0.83,
+        "rssMiB": [
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 3,
+        "seconds": 12.074,
+        "cpuOneCorePct": 0.91,
+        "rssMiB": [
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          230.9,
+          231.0,
+          231.0,
+          231.0,
+          231.0,
+          231.0,
+          231.0
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "navToFirstJpegMs": 510.36,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "mode": "static",
+        "trial": 1,
+        "seconds": 12.07,
+        "cpuOneCorePct": 1.66,
+        "rssMiB": [
+          251.5,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          256.1,
+          256.1
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "static",
+        "trial": 2,
+        "seconds": 12.046,
+        "cpuOneCorePct": 1.08,
+        "rssMiB": [
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "static",
+        "trial": 3,
+        "seconds": 12.023,
+        "cpuOneCorePct": 1.58,
+        "rssMiB": [
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "syntheticStimulusToChromeWSMsNMedianP95Max": [
+          45,
+          54.62,
+          74.39,
+          79.88
+        ],
+        "noFrameBy190ms": 0,
+        "multiFrameBy190ms": 0,
+        "windowMs": 190
+      },
+      {
+        "mode": "scroll",
+        "trial": 1,
+        "seconds": 12.029,
+        "cpuOneCorePct": 2.91,
+        "rssMiB": [
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1
+        ],
+        "clients": [
+          {
+            "jpeg": 157,
+            "jpegWithHeaderBytes": 1060803,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              156,
+              79.07,
+              88.95,
+              107.39
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "scroll",
+        "trial": 2,
+        "seconds": 12.026,
+        "cpuOneCorePct": 2.83,
+        "rssMiB": [
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1
+        ],
+        "clients": [
+          {
+            "jpeg": 157,
+            "jpegWithHeaderBytes": 1082276,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": [
+              156,
+              78.76,
+              89.81,
+              110.13
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "scroll",
+        "trial": 3,
+        "seconds": 12.007,
+        "cpuOneCorePct": 2.83,
+        "rssMiB": [
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1
+        ],
+        "clients": [
+          {
+            "jpeg": 157,
+            "jpegWithHeaderBytes": 1073692,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              156,
+              78.98,
+              89.64,
+              108.35
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 1,
+        "seconds": 12.023,
+        "cpuOneCorePct": 2.5,
+        "rssMiB": [
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1
+        ],
+        "clients": [
+          {
+            "jpeg": 142,
+            "jpegWithHeaderBytes": 649151,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              141,
+              79.34,
+              156.14,
+              237.54
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 2,
+        "seconds": 12.012,
+        "cpuOneCorePct": 2.58,
+        "rssMiB": [
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1
+        ],
+        "clients": [
+          {
+            "jpeg": 145,
+            "jpegWithHeaderBytes": 674789,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              144,
+              78.75,
+              140.66,
+              215.31
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 3,
+        "seconds": 12.031,
+        "cpuOneCorePct": 2.58,
+        "rssMiB": [
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.1
+        ],
+        "clients": [
+          {
+            "jpeg": 140,
+            "jpegWithHeaderBytes": 668275,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              139,
+              78.91,
+              207.4,
+              247.18
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 12.005,
+        "cpuOneCorePct": 44.65,
+        "rssMiB": [
+          256.1,
+          257.1,
+          263.0,
+          263.7,
+          255.2,
+          255.3,
+          255.4,
+          255.4,
+          255.4,
+          255.7,
+          256.3,
+          258.5,
+          261.6
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 12.004,
+        "cpuOneCorePct": 73.06,
+        "rssMiB": [
+          261.7,
+          261.7,
+          262.1,
+          262.1,
+          262.1,
+          262.1,
+          262.2,
+          262.2,
+          262.2,
+          262.4,
+          260.8,
+          261.1,
+          262.2
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 12.001,
+        "cpuOneCorePct": 103.83,
+        "rssMiB": [
+          262.2,
+          262.2,
+          262.6,
+          262.8,
+          263.2,
+          263.4,
+          263.7,
+          263.7,
+          264.0,
+          264.1,
+          263.7,
+          264.1,
+          264.5
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "navToFirstJpegMs": 76.77,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "mode": "two",
+        "trial": 1,
+        "seconds": 12.074,
+        "cpuOneCorePct": 3.48,
+        "rssMiB": [
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2
+        ],
+        "clients": [
+          {
+            "jpeg": 158,
+            "jpegWithHeaderBytes": 1077845,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              157,
+              78.18,
+              89.43,
+              111.09
+            ]
+          },
+          {
+            "jpeg": 158,
+            "jpegWithHeaderBytes": 1077845,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": [
+              157,
+              78.18,
+              89.07,
+              111.08
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "two",
+        "trial": 2,
+        "seconds": 12.017,
+        "cpuOneCorePct": 3.66,
+        "rssMiB": [
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2
+        ],
+        "clients": [
+          {
+            "jpeg": 157,
+            "jpegWithHeaderBytes": 1070333,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              156,
+              78.45,
+              86.73,
+              106.3
+            ]
+          },
+          {
+            "jpeg": 157,
+            "jpegWithHeaderBytes": 1070333,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              156,
+              78.42,
+              86.82,
+              106.31
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "two",
+        "trial": 3,
+        "seconds": 12.038,
+        "cpuOneCorePct": 3.66,
+        "rssMiB": [
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2,
+          255.2
+        ],
+        "clients": [
+          {
+            "jpeg": 158,
+            "jpegWithHeaderBytes": 1085484,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              157,
+              78.35,
+              86.69,
+              104.78
+            ]
+          },
+          {
+            "jpeg": 158,
+            "jpegWithHeaderBytes": 1085484,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              157,
+              78.35,
+              86.47,
+              105.13
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 1,
+        "seconds": 12.013,
+        "cpuOneCorePct": 0.33,
+        "rssMiB": [
+          267.6,
+          267.6,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 2,
+        "seconds": 12.049,
+        "cpuOneCorePct": 0.66,
+        "rssMiB": [
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 3,
+        "seconds": 12.052,
+        "cpuOneCorePct": 0.66,
+        "rssMiB": [
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2,
+          254.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      }
+    ],
+    "window": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "idle+12+3",
+          "static+12+3",
+          "pulse",
+          "scroll+12+3",
+          "video+12+3",
+          "draw+12+3",
+          "two+12+3",
+          "idle+12+3"
+        ]
+      },
+      {
+        "mode": "idle",
+        "trial": 1,
+        "seconds": 12.076,
+        "cpuOneCorePct": 0.17,
+        "rssMiB": [
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 2,
+        "seconds": 12.011,
+        "cpuOneCorePct": 0.0,
+        "rssMiB": [
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 3,
+        "seconds": 12.066,
+        "cpuOneCorePct": 0.0,
+        "rssMiB": [
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2,
+          210.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "navToFirstJpegMs": 737.24,
+        "size": [
+          775,
+          548
+        ]
+      },
+      {
+        "mode": "static",
+        "trial": 1,
+        "seconds": 12.015,
+        "cpuOneCorePct": 0.17,
+        "rssMiB": [
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "static",
+        "trial": 2,
+        "seconds": 12.068,
+        "cpuOneCorePct": 0.17,
+        "rssMiB": [
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "static",
+        "trial": 3,
+        "seconds": 12.074,
+        "cpuOneCorePct": 0.17,
+        "rssMiB": [
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "syntheticStimulusToChromeWSMsNMedianP95Max": [
+          45,
+          18.24,
+          32.99,
+          78.27
+        ],
+        "noFrameBy190ms": 0,
+        "multiFrameBy190ms": 0,
+        "windowMs": 190
+      },
+      {
+        "mode": "scroll",
+        "trial": 1,
+        "seconds": 12.026,
+        "cpuOneCorePct": 4.82,
+        "rssMiB": [
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3
+        ],
+        "clients": [
+          {
+            "jpeg": 167,
+            "jpegWithHeaderBytes": 3932492,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              166,
+              71.75,
+              76.86,
+              93.67
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "scroll",
+        "trial": 2,
+        "seconds": 12.077,
+        "cpuOneCorePct": 4.55,
+        "rssMiB": [
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3
+        ],
+        "clients": [
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3983866,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              71.25,
+              78.03,
+              104.82
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "scroll",
+        "trial": 3,
+        "seconds": 12.042,
+        "cpuOneCorePct": 4.4,
+        "rssMiB": [
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3
+        ],
+        "clients": [
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3994209,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              71.01,
+              75.5,
+              79.56
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 1,
+        "seconds": 12.042,
+        "cpuOneCorePct": 5.23,
+        "rssMiB": [
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3
+        ],
+        "clients": [
+          {
+            "jpeg": 168,
+            "jpegWithHeaderBytes": 4849737,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              167,
+              71.46,
+              75.24,
+              77.91
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 2,
+        "seconds": 12.051,
+        "cpuOneCorePct": 5.31,
+        "rssMiB": [
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3
+        ],
+        "clients": [
+          {
+            "jpeg": 167,
+            "jpegWithHeaderBytes": 4824524,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": [
+              166,
+              71.48,
+              76.77,
+              87.7
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 3,
+        "seconds": 12.032,
+        "cpuOneCorePct": 5.15,
+        "rssMiB": [
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3,
+          220.3
+        ],
+        "clients": [
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 4877060,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              70.97,
+              75.4,
+              77.58
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 12.006,
+        "cpuOneCorePct": 1.75,
+        "rssMiB": [
+          220.3,
+          220.3,
+          224.4,
+          224.4,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 12.003,
+        "cpuOneCorePct": 0.58,
+        "rssMiB": [
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 12.004,
+        "cpuOneCorePct": 0.5,
+        "rssMiB": [
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5,
+          219.5
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "navToFirstJpegMs": 126.8,
+        "size": [
+          775,
+          548
+        ]
+      },
+      {
+        "mode": "two",
+        "trial": 1,
+        "seconds": 12.053,
+        "cpuOneCorePct": 8.8,
+        "rssMiB": [
+          222.1,
+          222.1,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2
+        ],
+        "clients": [
+          {
+            "jpeg": 167,
+            "jpegWithHeaderBytes": 3932550,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              166,
+              71.55,
+              81.69,
+              90.74
+            ]
+          },
+          {
+            "jpeg": 167,
+            "jpegWithHeaderBytes": 3932550,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": [
+              166,
+              71.44,
+              79.51,
+              97.91
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "two",
+        "trial": 2,
+        "seconds": 12.067,
+        "cpuOneCorePct": 9.79,
+        "rssMiB": [
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2
+        ],
+        "clients": [
+          {
+            "jpeg": 164,
+            "jpegWithHeaderBytes": 3865968,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": [
+              163,
+              71.74,
+              89.38,
+              120.46
+            ]
+          },
+          {
+            "jpeg": 164,
+            "jpegWithHeaderBytes": 3865968,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              163,
+              71.24,
+              90.59,
+              126.05
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "two",
+        "trial": 3,
+        "seconds": 12.026,
+        "cpuOneCorePct": 7.65,
+        "rssMiB": [
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2,
+          222.2
+        ],
+        "clients": [
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3998730,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              71.05,
+              74.99,
+              78.4
+            ]
+          },
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3998730,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              71.1,
+              75.05,
+              78.23
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 1,
+        "seconds": 12.074,
+        "cpuOneCorePct": 0.08,
+        "rssMiB": [
+          232.3,
+          232.3,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 2,
+        "seconds": 12.024,
+        "cpuOneCorePct": 0.0,
+        "rssMiB": [
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9,
+          220.9
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 3,
+        "seconds": 12.005,
+        "cpuOneCorePct": 0.0,
+        "rssMiB": [
+          220.9,
+          221.0,
+          221.0,
+          221.0,
+          221.0,
+          221.0,
+          221.0,
+          221.0,
+          221.0,
+          221.0,
+          221.0,
+          221.7,
+          221.7
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      }
+    ],
+    "motion": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "moving+12+3",
+          "relay"
+        ]
+      },
+      {
+        "navToFirstJpegMs": 851.44,
+        "size": [
+          775,
+          548
+        ]
+      },
+      {
+        "mode": "moving",
+        "trial": 1,
+        "seconds": 12.12,
+        "cpuOneCorePct": 0.25,
+        "rssMiB": [
+          221.7,
+          221.7,
+          221.7,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 0.17,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "mode": "moving",
+        "trial": 2,
+        "seconds": 12.075,
+        "cpuOneCorePct": 0.25,
+        "rssMiB": [
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 0.33,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "mode": "moving",
+        "trial": 3,
+        "seconds": 12.026,
+        "cpuOneCorePct": 0.08,
+        "rssMiB": [
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3,
+          222.3
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 0.08,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "navToFirstJpegMs": 77.36,
+        "size": [
+          775,
+          548
+        ]
+      },
+      {
+        "syntheticCdpPressToPeerBeginMsNMedianP95Max": [
+          45,
+          3.3,
+          7.5,
+          17.0
+        ],
+        "noBegin": 0,
+        "multiBegin": 0
+      }
+    ],
+    "overlay": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "clear",
+          "show",
+          "draw+8+3",
+          "clear",
+          "hide",
+          "draw+8+3",
+          "clear",
+          "show",
+          "draw+8+1",
+          "clear"
+        ]
+      },
+      {
+        "navToFirstJpegMs": 1042.71,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "action": "show",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 8.025,
+        "cpuOneCorePct": 49.66,
+        "rssMiB": [
+          252.4,
+          254.4,
+          258.0,
+          260.7,
+          257.7,
+          257.8,
+          257.8,
+          259.8,
+          259.8
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 399,
+        "threadCpuPct": {
+          "main": 8.98,
+          "other": 4.87,
+          "workers": 5.61,
+          "llvmpipe": 30.44
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 8.004,
+        "cpuOneCorePct": 68.01,
+        "rssMiB": [
+          259.8,
+          260.2,
+          260.2,
+          260.7,
+          260.7,
+          264.5,
+          264.5,
+          264.5,
+          265.6
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 8.5,
+          "other": 3.0,
+          "workers": 8.13,
+          "llvmpipe": 48.51
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 8.012,
+        "cpuOneCorePct": 83.52,
+        "rssMiB": [
+          265.6,
+          266.2,
+          266.2,
+          266.9,
+          267.4,
+          267.4,
+          267.4,
+          267.4,
+          267.4
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 7.37,
+          "other": 2.37,
+          "workers": 10.36,
+          "llvmpipe": 63.42
+        }
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "action": "hide",
+        "inkHidden": true,
+        "clearDisabled": true
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 8.005,
+        "cpuOneCorePct": 4.62,
+        "rssMiB": [
+          264.8,
+          261.7,
+          265.9,
+          265.9,
+          262.9,
+          262.9,
+          262.9,
+          262.9,
+          262.9
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 0.87,
+          "other": 1.87,
+          "workers": 0.25,
+          "llvmpipe": 1.87
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 8.005,
+        "cpuOneCorePct": 1.75,
+        "rssMiB": [
+          262.9,
+          262.9,
+          262.9,
+          262.9,
+          262.9,
+          262.9,
+          262.9,
+          262.9,
+          262.9
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 1.62,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 8.014,
+        "cpuOneCorePct": 2.12,
+        "rssMiB": [
+          262.9,
+          262.9,
+          262.9,
+          262.9,
+          262.9,
+          262.9,
+          262.9,
+          262.9,
+          262.9
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 2.0,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "action": "clear",
+        "inkHidden": true,
+        "clearDisabled": true
+      },
+      {
+        "action": "show",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 8.009,
+        "cpuOneCorePct": 48.24,
+        "rssMiB": [
+          264.7,
+          263.8,
+          267.4,
+          268.3,
+          265.4,
+          265.7,
+          265.7,
+          265.7,
+          265.8
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 8.75,
+          "other": 3.25,
+          "workers": 5.37,
+          "llvmpipe": 30.87
+        }
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      }
+    ],
+    "stablepress": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "clear",
+          "show",
+          "penprobe+45+base-deb66-stablepress"
+        ]
+      },
+      {
+        "navToFirstJpegMs": 388.07,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "action": "show",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "cdpDownToVmRegionPatchChangeMsNMedianP95Max": [
+          45,
+          49.95,
+          64.58,
+          67.0
+        ],
+        "vmSampleMsNMedianP95Max": [
+          331,
+          6.98,
+          15.69,
+          34.22
+        ],
+        "unstableBeforePress": [],
+        "noSampleBy600ms": [],
+        "bracketsMs": [
+          [
+            34.64,
+            54.17
+          ],
+          [
+            36.38,
+            48.9
+          ],
+          [
+            46.19,
+            57.82
+          ],
+          [
+            46.91,
+            58.5
+          ],
+          [
+            39.3,
+            52.4
+          ],
+          [
+            38.2,
+            51.05
+          ],
+          [
+            37.64,
+            49.53
+          ],
+          [
+            39.3,
+            49.99
+          ],
+          [
+            52.94,
+            63.75
+          ],
+          [
+            54.51,
+            65.99
+          ],
+          [
+            38.56,
+            52.43
+          ],
+          [
+            34.36,
+            47.18
+          ],
+          [
+            34.14,
+            46.93
+          ],
+          [
+            50.3,
+            61.1
+          ],
+          [
+            52.35,
+            64.58
+          ],
+          [
+            43.77,
+            55.92
+          ],
+          [
+            56.09,
+            67.0
+          ],
+          [
+            25.07,
+            36.26
+          ],
+          [
+            34.56,
+            47.99
+          ],
+          [
+            21.14,
+            36.35
+          ],
+          [
+            37.45,
+            50.35
+          ],
+          [
+            37.06,
+            50.06
+          ],
+          [
+            33.55,
+            46.79
+          ],
+          [
+            37.69,
+            49.95
+          ],
+          [
+            39.57,
+            52.39
+          ],
+          [
+            37.19,
+            47.85
+          ],
+          [
+            44.5,
+            55.44
+          ],
+          [
+            35.76,
+            47.9
+          ],
+          [
+            29.25,
+            43.03
+          ],
+          [
+            22.63,
+            36.47
+          ],
+          [
+            18.66,
+            30.02
+          ],
+          [
+            22.51,
+            34.57
+          ],
+          [
+            35.13,
+            47.6
+          ],
+          [
+            31.74,
+            44.82
+          ],
+          [
+            31.12,
+            42.22
+          ],
+          [
+            26.13,
+            38.27
+          ],
+          [
+            20.38,
+            35.01
+          ],
+          [
+            40.44,
+            52.51
+          ],
+          [
+            34.45,
+            46.02
+          ],
+          [
+            29.15,
+            42.37
+          ],
+          [
+            38.55,
+            50.59
+          ],
+          [
+            39.36,
+            51.68
+          ],
+          [
+            31.74,
+            44.34
+          ],
+          [
+            52.55,
+            64.01
+          ],
+          [
+            41.46,
+            53.51
+          ]
+        ]
+      }
+    ]
+  },
+  "candidate": {
+    "binarySHA256": "da6c09f1a34e4585f00b2bf1697b08e291bcc99fae5584ffa2a3e7d3c40f8635",
+    "region": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "idle+12+3",
+          "static+12+3",
+          "pulse",
+          "scroll+12+3",
+          "video+12+3",
+          "draw+12+3",
+          "two+12+3",
+          "idle+12+3"
+        ]
+      },
+      {
+        "mode": "idle",
+        "trial": 1,
+        "seconds": 12.043,
+        "cpuOneCorePct": 0.17,
+        "rssMiB": [
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 2,
+        "seconds": 12.06,
+        "cpuOneCorePct": 0.25,
+        "rssMiB": [
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 3,
+        "seconds": 12.043,
+        "cpuOneCorePct": 0.17,
+        "rssMiB": [
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2,
+          231.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "navToFirstJpegMs": 512.71,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "mode": "static",
+        "trial": 1,
+        "seconds": 12.056,
+        "cpuOneCorePct": 0.25,
+        "rssMiB": [
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "static",
+        "trial": 2,
+        "seconds": 12.06,
+        "cpuOneCorePct": 0.33,
+        "rssMiB": [
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "static",
+        "trial": 3,
+        "seconds": 12.062,
+        "cpuOneCorePct": 0.25,
+        "rssMiB": [
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "syntheticStimulusToChromeWSMsNMedianP95Max": [
+          45,
+          25.9,
+          35.4,
+          35.57
+        ],
+        "noFrameBy190ms": 0,
+        "multiFrameBy190ms": 0,
+        "windowMs": 190
+      },
+      {
+        "mode": "scroll",
+        "trial": 1,
+        "seconds": 12.026,
+        "cpuOneCorePct": 1.91,
+        "rssMiB": [
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9
+        ],
+        "clients": [
+          {
+            "jpeg": 158,
+            "jpegWithHeaderBytes": 1074663,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              157,
+              75.98,
+              81.86,
+              84.16
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "scroll",
+        "trial": 2,
+        "seconds": 12.037,
+        "cpuOneCorePct": 1.99,
+        "rssMiB": [
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9
+        ],
+        "clients": [
+          {
+            "jpeg": 158,
+            "jpegWithHeaderBytes": 1069410,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              157,
+              76.14,
+              81.09,
+              84.87
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "scroll",
+        "trial": 3,
+        "seconds": 12.051,
+        "cpuOneCorePct": 1.99,
+        "rssMiB": [
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9
+        ],
+        "clients": [
+          {
+            "jpeg": 157,
+            "jpegWithHeaderBytes": 1080357,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              156,
+              76.42,
+              82.48,
+              89.21
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 1,
+        "seconds": 12.017,
+        "cpuOneCorePct": 1.58,
+        "rssMiB": [
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9
+        ],
+        "clients": [
+          {
+            "jpeg": 143,
+            "jpegWithHeaderBytes": 650676,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              142,
+              76.99,
+              152.64,
+              237.04
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 2,
+        "seconds": 12.018,
+        "cpuOneCorePct": 1.75,
+        "rssMiB": [
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9
+        ],
+        "clients": [
+          {
+            "jpeg": 144,
+            "jpegWithHeaderBytes": 656446,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              143,
+              76.27,
+              153.69,
+              166.76
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 3,
+        "seconds": 12.036,
+        "cpuOneCorePct": 1.66,
+        "rssMiB": [
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9,
+          251.9
+        ],
+        "clients": [
+          {
+            "jpeg": 139,
+            "jpegWithHeaderBytes": 656132,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              138,
+              76.74,
+              164.86,
+              313.7
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 12.003,
+        "cpuOneCorePct": 40.16,
+        "rssMiB": [
+          251.9,
+          252.6,
+          256.6,
+          257.1,
+          255.9,
+          256.1,
+          256.1,
+          256.1,
+          256.1,
+          256.3,
+          257.6,
+          257.6,
+          257.6
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 12.004,
+        "cpuOneCorePct": 50.33,
+        "rssMiB": [
+          257.6,
+          257.6,
+          257.6,
+          257.6,
+          257.7,
+          257.7,
+          257.9,
+          257.8,
+          259.9,
+          259.9,
+          259.9,
+          259.9,
+          260.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 12.002,
+        "cpuOneCorePct": 52.58,
+        "rssMiB": [
+          260.1,
+          260.1,
+          260.1,
+          260.1,
+          259.5,
+          264.1,
+          261.4,
+          261.4,
+          261.4,
+          261.4,
+          261.4,
+          261.4,
+          261.4
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "navToFirstJpegMs": 69.57,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "mode": "two",
+        "trial": 1,
+        "seconds": 12.062,
+        "cpuOneCorePct": 2.74,
+        "rssMiB": [
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9
+        ],
+        "clients": [
+          {
+            "jpeg": 159,
+            "jpegWithHeaderBytes": 1079255,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": [
+              158,
+              76.01,
+              80.39,
+              86.67
+            ]
+          },
+          {
+            "jpeg": 159,
+            "jpegWithHeaderBytes": 1079255,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": [
+              158,
+              76.1,
+              80.45,
+              86.38
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "two",
+        "trial": 2,
+        "seconds": 12.039,
+        "cpuOneCorePct": 2.74,
+        "rssMiB": [
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9
+        ],
+        "clients": [
+          {
+            "jpeg": 158,
+            "jpegWithHeaderBytes": 1072871,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              157,
+              75.63,
+              80.85,
+              86.9
+            ]
+          },
+          {
+            "jpeg": 158,
+            "jpegWithHeaderBytes": 1072871,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              157,
+              75.84,
+              80.9,
+              86.92
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "two",
+        "trial": 3,
+        "seconds": 12.044,
+        "cpuOneCorePct": 2.74,
+        "rssMiB": [
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9,
+          258.9
+        ],
+        "clients": [
+          {
+            "jpeg": 158,
+            "jpegWithHeaderBytes": 1089505,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              157,
+              75.98,
+              81.07,
+              84.78
+            ]
+          },
+          {
+            "jpeg": 158,
+            "jpegWithHeaderBytes": 1089505,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              157,
+              75.98,
+              81.1,
+              84.48
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 1,
+        "seconds": 12.001,
+        "cpuOneCorePct": 0.25,
+        "rssMiB": [
+          264.3,
+          264.3,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 2,
+        "seconds": 12.084,
+        "cpuOneCorePct": 0.25,
+        "rssMiB": [
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 3,
+        "seconds": 12.024,
+        "cpuOneCorePct": 0.25,
+        "rssMiB": [
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2,
+          256.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      }
+    ],
+    "window": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "idle+12+3",
+          "static+12+3",
+          "pulse",
+          "scroll+12+3",
+          "video+12+3",
+          "draw+12+3",
+          "two+12+3",
+          "idle+12+3"
+        ]
+      },
+      {
+        "mode": "idle",
+        "trial": 1,
+        "seconds": 12.069,
+        "cpuOneCorePct": 0.0,
+        "rssMiB": [
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 2,
+        "seconds": 12.033,
+        "cpuOneCorePct": 0.08,
+        "rssMiB": [
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 3,
+        "seconds": 12.035,
+        "cpuOneCorePct": 0.0,
+        "rssMiB": [
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3,
+          210.3
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "navToFirstJpegMs": 728.45,
+        "size": [
+          775,
+          548
+        ]
+      },
+      {
+        "mode": "static",
+        "trial": 1,
+        "seconds": 12.076,
+        "cpuOneCorePct": 0.17,
+        "rssMiB": [
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "static",
+        "trial": 2,
+        "seconds": 12.001,
+        "cpuOneCorePct": 0.08,
+        "rssMiB": [
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "static",
+        "trial": 3,
+        "seconds": 12.059,
+        "cpuOneCorePct": 0.08,
+        "rssMiB": [
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "syntheticStimulusToChromeWSMsNMedianP95Max": [
+          45,
+          14.16,
+          17.97,
+          19.74
+        ],
+        "noFrameBy190ms": 0,
+        "multiFrameBy190ms": 0,
+        "windowMs": 190
+      },
+      {
+        "mode": "scroll",
+        "trial": 1,
+        "seconds": 12.028,
+        "cpuOneCorePct": 4.32,
+        "rssMiB": [
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3972076,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              70.92,
+              75.28,
+              76.67
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "scroll",
+        "trial": 2,
+        "seconds": 12.028,
+        "cpuOneCorePct": 4.32,
+        "rssMiB": [
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 168,
+            "jpegWithHeaderBytes": 3964371,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              167,
+              71.01,
+              75.3,
+              77.91
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "scroll",
+        "trial": 3,
+        "seconds": 12.08,
+        "cpuOneCorePct": 4.47,
+        "rssMiB": [
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 170,
+            "jpegWithHeaderBytes": 4015564,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": [
+              169,
+              70.86,
+              74.38,
+              78.69
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 1,
+        "seconds": 12.038,
+        "cpuOneCorePct": 5.23,
+        "rssMiB": [
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 168,
+            "jpegWithHeaderBytes": 4845590,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              167,
+              71.3,
+              75.36,
+              78.26
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 2,
+        "seconds": 12.031,
+        "cpuOneCorePct": 5.24,
+        "rssMiB": [
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 4873105,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              71.21,
+              75.55,
+              80.46
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 3,
+        "seconds": 12.026,
+        "cpuOneCorePct": 5.24,
+        "rssMiB": [
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 168,
+            "jpegWithHeaderBytes": 4852549,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              167,
+              71.45,
+              75.52,
+              79.08
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 12.007,
+        "cpuOneCorePct": 1.58,
+        "rssMiB": [
+          223.0,
+          223.0,
+          227.4,
+          227.4,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 12.004,
+        "cpuOneCorePct": 0.67,
+        "rssMiB": [
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 12.008,
+        "cpuOneCorePct": 0.58,
+        "rssMiB": [
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "navToFirstJpegMs": 73.03,
+        "size": [
+          775,
+          548
+        ]
+      },
+      {
+        "mode": "two",
+        "trial": 1,
+        "seconds": 12.012,
+        "cpuOneCorePct": 7.91,
+        "rssMiB": [
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0
+        ],
+        "clients": [
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3978777,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              71.0,
+              75.64,
+              78.0
+            ]
+          },
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3978777,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              70.95,
+              75.36,
+              78.89
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "two",
+        "trial": 2,
+        "seconds": 12.016,
+        "cpuOneCorePct": 8.07,
+        "rssMiB": [
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0
+        ],
+        "clients": [
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3986129,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              70.86,
+              74.23,
+              76.25
+            ]
+          },
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3986129,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              70.95,
+              74.69,
+              76.53
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "two",
+        "trial": 3,
+        "seconds": 12.025,
+        "cpuOneCorePct": 7.9,
+        "rssMiB": [
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0,
+          227.0
+        ],
+        "clients": [
+          {
+            "jpeg": 168,
+            "jpegWithHeaderBytes": 3968945,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              167,
+              71.14,
+              75.07,
+              77.72
+            ]
+          },
+          {
+            "jpeg": 168,
+            "jpegWithHeaderBytes": 3968945,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              167,
+              70.94,
+              75.6,
+              78.16
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 1,
+        "seconds": 12.055,
+        "cpuOneCorePct": 0.0,
+        "rssMiB": [
+          233.3,
+          233.3,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 2,
+        "seconds": 12.079,
+        "cpuOneCorePct": 0.08,
+        "rssMiB": [
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 3,
+        "seconds": 12.009,
+        "cpuOneCorePct": 0.0,
+        "rssMiB": [
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7,
+          223.7
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      }
+    ],
+    "motion": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "moving+12+3",
+          "relay"
+        ]
+      },
+      {
+        "navToFirstJpegMs": 702.85,
+        "size": [
+          775,
+          548
+        ]
+      },
+      {
+        "mode": "moving",
+        "trial": 1,
+        "seconds": 12.066,
+        "cpuOneCorePct": 0.0,
+        "rssMiB": [
+          229.5,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 0.08,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "mode": "moving",
+        "trial": 2,
+        "seconds": 12.059,
+        "cpuOneCorePct": 0.17,
+        "rssMiB": [
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 0.08,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "mode": "moving",
+        "trial": 3,
+        "seconds": 12.05,
+        "cpuOneCorePct": 0.08,
+        "rssMiB": [
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7,
+          222.7
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 0.0,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "navToFirstJpegMs": 72.42,
+        "size": [
+          775,
+          548
+        ]
+      },
+      {
+        "syntheticCdpPressToPeerBeginMsNMedianP95Max": [
+          45,
+          2.76,
+          4.91,
+          5.86
+        ],
+        "noBegin": 0,
+        "multiBegin": 0
+      }
+    ],
+    "overlay": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "clear",
+          "show",
+          "draw+8+3",
+          "clear",
+          "hide",
+          "draw+8+3",
+          "clear",
+          "show",
+          "draw+8+1",
+          "clear"
+        ]
+      },
+      {
+        "navToFirstJpegMs": 445.9,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "action": "show",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 8.004,
+        "cpuOneCorePct": 36.99,
+        "rssMiB": [
+          258.5,
+          259.7,
+          262.9,
+          263.0,
+          260.1,
+          260.2,
+          260.3,
+          260.4,
+          260.5
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 6.62,
+          "other": 1.37,
+          "workers": 4.87,
+          "llvmpipe": 24.37
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 8.006,
+        "cpuOneCorePct": 45.1,
+        "rssMiB": [
+          260.5,
+          260.7,
+          261.4,
+          261.4,
+          261.4,
+          261.4,
+          261.4,
+          261.4,
+          261.6
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 7.62,
+          "other": 1.12,
+          "workers": 5.0,
+          "llvmpipe": 31.23
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 8.006,
+        "cpuOneCorePct": 49.6,
+        "rssMiB": [
+          261.5,
+          261.8,
+          261.9,
+          264.0,
+          263.0,
+          263.0,
+          263.0,
+          263.0,
+          263.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 7.75,
+          "other": 1.12,
+          "workers": 5.75,
+          "llvmpipe": 35.11
+        }
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "action": "hide",
+        "inkHidden": true,
+        "clearDisabled": true
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 8.003,
+        "cpuOneCorePct": 2.62,
+        "rssMiB": [
+          261.6,
+          258.5,
+          262.3,
+          262.3,
+          259.3,
+          259.3,
+          259.3,
+          259.3,
+          259.3
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 0.5,
+          "other": 0.62,
+          "workers": 0.25,
+          "llvmpipe": 1.12
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 8.009,
+        "cpuOneCorePct": 1.0,
+        "rssMiB": [
+          259.3,
+          259.3,
+          259.3,
+          259.3,
+          259.3,
+          259.3,
+          259.3,
+          259.3,
+          259.3
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 1.12,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 8.009,
+        "cpuOneCorePct": 0.62,
+        "rssMiB": [
+          259.3,
+          259.3,
+          259.3,
+          259.3,
+          259.3,
+          259.3,
+          259.3,
+          259.3,
+          259.3
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 0.37,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "action": "clear",
+        "inkHidden": true,
+        "clearDisabled": true
+      },
+      {
+        "action": "show",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 8.005,
+        "cpuOneCorePct": 37.36,
+        "rssMiB": [
+          261.5,
+          259.8,
+          262.8,
+          263.0,
+          260.3,
+          260.3,
+          260.5,
+          260.5,
+          260.8
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 6.62,
+          "other": 1.12,
+          "workers": 4.87,
+          "llvmpipe": 24.87
+        }
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      }
+    ],
+    "stablepress": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "clear",
+          "show",
+          "penprobe+45+rc7-deb66-stablepress"
+        ]
+      },
+      {
+        "navToFirstJpegMs": 432.74,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "action": "show",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "cdpDownToVmRegionPatchChangeMsNMedianP95Max": [
+          45,
+          47.59,
+          61.94,
+          68.25
+        ],
+        "vmSampleMsNMedianP95Max": [
+          372,
+          5.83,
+          11.39,
+          18.02
+        ],
+        "unstableBeforePress": [],
+        "noSampleBy600ms": [],
+        "bracketsMs": [
+          [
+            34.5,
+            50.44
+          ],
+          [
+            56.84,
+            68.25
+          ],
+          [
+            29.78,
+            42.75
+          ],
+          [
+            41.54,
+            54.49
+          ],
+          [
+            41.21,
+            52.75
+          ],
+          [
+            55.89,
+            66.49
+          ],
+          [
+            44.26,
+            55.93
+          ],
+          [
+            49.41,
+            60.47
+          ],
+          [
+            38.24,
+            49.64
+          ],
+          [
+            42.72,
+            55.44
+          ],
+          [
+            45.25,
+            57.63
+          ],
+          [
+            46.12,
+            57.47
+          ],
+          [
+            43.46,
+            56.6
+          ],
+          [
+            34.85,
+            45.67
+          ],
+          [
+            31.9,
+            42.68
+          ],
+          [
+            46.0,
+            56.89
+          ],
+          [
+            31.37,
+            42.47
+          ],
+          [
+            36.94,
+            48.9
+          ],
+          [
+            41.41,
+            60.33
+          ],
+          [
+            38.81,
+            51.56
+          ],
+          [
+            34.85,
+            46.07
+          ],
+          [
+            36.02,
+            47.08
+          ],
+          [
+            32.81,
+            45.3
+          ],
+          [
+            44.4,
+            56.23
+          ],
+          [
+            34.76,
+            45.79
+          ],
+          [
+            28.1,
+            39.3
+          ],
+          [
+            32.7,
+            43.3
+          ],
+          [
+            35.04,
+            46.65
+          ],
+          [
+            31.74,
+            44.98
+          ],
+          [
+            34.2,
+            47.88
+          ],
+          [
+            31.59,
+            42.38
+          ],
+          [
+            30.45,
+            41.38
+          ],
+          [
+            44.77,
+            56.34
+          ],
+          [
+            27.45,
+            38.95
+          ],
+          [
+            44.37,
+            55.41
+          ],
+          [
+            28.25,
+            40.16
+          ],
+          [
+            47.0,
+            58.66
+          ],
+          [
+            31.46,
+            42.4
+          ],
+          [
+            29.81,
+            40.64
+          ],
+          [
+            34.91,
+            45.79
+          ],
+          [
+            36.86,
+            47.3
+          ],
+          [
+            51.1,
+            61.94
+          ],
+          [
+            36.28,
+            47.59
+          ],
+          [
+            27.94,
+            38.53
+          ],
+          [
+            25.83,
+            36.62
+          ]
+        ]
+      }
+    ],
+    "longdraw": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "clear",
+          "show",
+          "draw+12+10",
+          "clear"
+        ]
+      },
+      {
+        "navToFirstJpegMs": 508.9,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "action": "show",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 12.003,
+        "cpuOneCorePct": 39.25,
+        "rssMiB": [
+          253.8,
+          253.9,
+          257.1,
+          257.4,
+          254.6,
+          254.7,
+          255.8,
+          255.8,
+          255.9,
+          255.9,
+          259.0,
+          259.0,
+          259.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 6.58,
+          "other": 1.08,
+          "workers": 4.75,
+          "llvmpipe": 26.83
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 12.002,
+        "cpuOneCorePct": 48.33,
+        "rssMiB": [
+          259.0,
+          259.0,
+          259.0,
+          259.0,
+          259.0,
+          259.0,
+          259.0,
+          259.0,
+          261.3,
+          261.3,
+          261.3,
+          261.3,
+          261.3
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 7.25,
+          "other": 0.92,
+          "workers": 5.25,
+          "llvmpipe": 34.91
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 12.005,
+        "cpuOneCorePct": 52.24,
+        "rssMiB": [
+          261.3,
+          261.3,
+          261.3,
+          261.3,
+          260.8,
+          264.9,
+          262.5,
+          262.0,
+          262.0,
+          262.0,
+          262.0,
+          262.0,
+          262.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 7.75,
+          "other": 1.0,
+          "workers": 5.67,
+          "llvmpipe": 37.58
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 4,
+        "seconds": 12.002,
+        "cpuOneCorePct": 56.41,
+        "rssMiB": [
+          262.0,
+          262.0,
+          262.0,
+          269.5,
+          270.7,
+          270.7,
+          270.7,
+          270.7,
+          270.7,
+          270.7,
+          270.7,
+          270.7,
+          273.3
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 8.25,
+          "other": 1.0,
+          "workers": 6.08,
+          "llvmpipe": 41.16
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 5,
+        "seconds": 12.003,
+        "cpuOneCorePct": 51.5,
+        "rssMiB": [
+          273.9,
+          272.6,
+          272.6,
+          272.6,
+          272.6,
+          272.6,
+          272.6,
+          272.6,
+          272.6,
+          272.6,
+          275.1,
+          273.4,
+          273.4
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 8.67,
+          "other": 1.08,
+          "workers": 5.42,
+          "llvmpipe": 36.34
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 6,
+        "seconds": 12.006,
+        "cpuOneCorePct": 56.0,
+        "rssMiB": [
+          273.4,
+          273.4,
+          273.4,
+          273.4,
+          273.4,
+          273.4,
+          273.4,
+          272.1,
+          274.0,
+          274.0,
+          274.0,
+          274.0,
+          274.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 9.17,
+          "other": 1.0,
+          "workers": 6.08,
+          "llvmpipe": 39.59
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 7,
+        "seconds": 12.004,
+        "cpuOneCorePct": 56.07,
+        "rssMiB": [
+          274.0,
+          274.0,
+          274.0,
+          274.0,
+          274.0,
+          279.3,
+          273.5,
+          273.5,
+          273.5,
+          273.5,
+          273.5,
+          273.5,
+          273.5
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 9.58,
+          "other": 1.0,
+          "workers": 6.0,
+          "llvmpipe": 39.58
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 8,
+        "seconds": 12.007,
+        "cpuOneCorePct": 60.14,
+        "rssMiB": [
+          273.5,
+          273.5,
+          273.5,
+          283.5,
+          276.0,
+          274.5,
+          274.5,
+          274.5,
+          274.5,
+          274.5,
+          274.5,
+          274.5,
+          276.6
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 10.08,
+          "other": 1.17,
+          "workers": 6.66,
+          "llvmpipe": 42.32
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 9,
+        "seconds": 12.003,
+        "cpuOneCorePct": 54.83,
+        "rssMiB": [
+          287.5,
+          274.9,
+          274.9,
+          274.9,
+          274.9,
+          274.9,
+          274.9,
+          274.9,
+          274.9,
+          275.1,
+          278.1,
+          279.8,
+          277.9
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 10.58,
+          "other": 1.0,
+          "workers": 5.92,
+          "llvmpipe": 37.17
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 10,
+        "seconds": 12.002,
+        "cpuOneCorePct": 57.67,
+        "rssMiB": [
+          277.9,
+          277.9,
+          277.9,
+          277.9,
+          277.9,
+          277.9,
+          277.9,
+          277.9,
+          295.3,
+          276.8,
+          276.8,
+          276.8,
+          276.8
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 10.83,
+          "other": 1.08,
+          "workers": 6.25,
+          "llvmpipe": 39.5
+        }
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      }
+    ],
+    "idleScheduler": [
+      {
+        "wallSeconds": 12.0,
+        "scheduledCpuOneCorePct": 1.9266
+      },
+      {
+        "wallSeconds": 12.001,
+        "scheduledCpuOneCorePct": 0.1359
+      },
+      {
+        "wallSeconds": 12.006,
+        "scheduledCpuOneCorePct": 0.1408
+      }
+    ],
+    "localBlink": [
+      {
+        "arrivalMs": 67.071,
+        "ConfirmMs": [
+          65.223,
+          65.483
+        ],
+        "isScriptLoadedMs": [
+          65.737
+        ]
+      },
+      {
+        "arrivalMs": 47.798,
+        "ConfirmMs": [
+          46.567,
+          46.861
+        ],
+        "isScriptLoadedMs": [
+          47.097
+        ]
+      },
+      {
+        "arrivalMs": 21.339,
+        "ConfirmMs": [
+          20.047,
+          20.346
+        ],
+        "isScriptLoadedMs": [
+          20.624
+        ]
+      },
+      {
+        "arrivalMs": 19.762,
+        "ConfirmMs": [
+          18.446,
+          18.743
+        ],
+        "isScriptLoadedMs": [
+          18.987
+        ]
+      },
+      {
+        "arrivalMs": 23.184,
+        "ConfirmMs": [
+          20.784,
+          22.005
+        ],
+        "isScriptLoadedMs": [
+          22.322
+        ]
+      },
+      {
+        "arrivalMs": 23.745,
+        "ConfirmMs": [
+          22.429,
+          22.729
+        ],
+        "isScriptLoadedMs": [
+          22.992
+        ]
+      },
+      {
+        "arrivalMs": 17.76,
+        "ConfirmMs": [
+          16.467,
+          16.79
+        ],
+        "isScriptLoadedMs": [
+          17.033
+        ]
+      },
+      {
+        "arrivalMs": 22.763,
+        "ConfirmMs": [
+          21.367,
+          21.697
+        ],
+        "isScriptLoadedMs": [
+          21.998
+        ]
+      },
+      {
+        "arrivalMs": 22.276,
+        "ConfirmMs": [
+          20.63,
+          21.014
+        ],
+        "isScriptLoadedMs": [
+          21.28
+        ]
+      },
+      {
+        "arrivalMs": 19.73,
+        "ConfirmMs": [
+          18.39,
+          18.706
+        ],
+        "isScriptLoadedMs": [
+          18.965
+        ]
+      },
+      {
+        "arrivalMs": 21.783,
+        "ConfirmMs": [
+          20.28,
+          20.61
+        ],
+        "isScriptLoadedMs": [
+          20.872
+        ]
+      },
+      {
+        "arrivalMs": 22.86,
+        "ConfirmMs": [
+          21.518,
+          21.796
+        ],
+        "isScriptLoadedMs": [
+          22.049
+        ]
+      },
+      {
+        "arrivalMs": 24.303,
+        "ConfirmMs": [
+          22.882,
+          23.276
+        ],
+        "isScriptLoadedMs": [
+          23.512
+        ]
+      },
+      {
+        "arrivalMs": 23.285,
+        "ConfirmMs": [
+          22.058,
+          22.33
+        ],
+        "isScriptLoadedMs": [
+          22.572
+        ]
+      },
+      {
+        "arrivalMs": 17.642,
+        "ConfirmMs": [
+          16.332,
+          16.649
+        ],
+        "isScriptLoadedMs": [
+          16.92
+        ]
+      },
+      {
+        "arrivalMs": 20.116,
+        "ConfirmMs": [
+          18.751,
+          19.036
+        ],
+        "isScriptLoadedMs": [
+          19.302
+        ]
+      },
+      {
+        "arrivalMs": 18.164,
+        "ConfirmMs": [
+          16.75,
+          17.062
+        ],
+        "isScriptLoadedMs": [
+          17.336
+        ]
+      },
+      {
+        "arrivalMs": 22.892,
+        "ConfirmMs": [
+          21.477,
+          21.867
+        ],
+        "isScriptLoadedMs": [
+          22.106
+        ]
+      },
+      {
+        "arrivalMs": 20.307,
+        "ConfirmMs": [
+          18.835,
+          19.134
+        ],
+        "isScriptLoadedMs": [
+          19.396
+        ]
+      },
+      {
+        "arrivalMs": 22.299,
+        "ConfirmMs": [
+          20.899,
+          21.245
+        ],
+        "isScriptLoadedMs": [
+          21.519
+        ]
+      },
+      {
+        "arrivalMs": 24.133,
+        "ConfirmMs": [
+          22.712,
+          23.064
+        ],
+        "isScriptLoadedMs": [
+          23.305
+        ]
+      },
+      {
+        "arrivalMs": 17.625,
+        "ConfirmMs": [
+          16.242,
+          16.604
+        ],
+        "isScriptLoadedMs": [
+          16.851
+        ]
+      },
+      {
+        "arrivalMs": 25.943,
+        "ConfirmMs": [
+          24.209,
+          24.654
+        ],
+        "isScriptLoadedMs": [
+          25.051
+        ]
+      },
+      {
+        "arrivalMs": 23.79,
+        "ConfirmMs": [
+          22.397,
+          22.673
+        ],
+        "isScriptLoadedMs": [
+          23.0
+        ]
+      },
+      {
+        "arrivalMs": 17.853,
+        "ConfirmMs": [
+          16.495,
+          16.85
+        ],
+        "isScriptLoadedMs": [
+          17.104
+        ]
+      },
+      {
+        "arrivalMs": 24.563,
+        "ConfirmMs": [
+          23.244,
+          23.58
+        ],
+        "isScriptLoadedMs": [
+          23.817
+        ]
+      },
+      {
+        "arrivalMs": 22.071,
+        "ConfirmMs": [
+          19.379,
+          19.786
+        ],
+        "isScriptLoadedMs": [
+          21.307
+        ]
+      },
+      {
+        "arrivalMs": 21.893,
+        "ConfirmMs": [
+          19.898,
+          20.339
+        ],
+        "isScriptLoadedMs": [
+          20.761
+        ]
+      },
+      {
+        "arrivalMs": 23.539,
+        "ConfirmMs": [
+          22.302,
+          22.596
+        ],
+        "isScriptLoadedMs": [
+          22.821
+        ]
+      },
+      {
+        "arrivalMs": 27.603,
+        "ConfirmMs": [
+          25.905,
+          26.45
+        ],
+        "isScriptLoadedMs": [
+          26.754
+        ]
+      },
+      {
+        "arrivalMs": 19.476,
+        "ConfirmMs": [
+          18.028,
+          18.423
+        ],
+        "isScriptLoadedMs": [
+          18.718
+        ]
+      },
+      {
+        "arrivalMs": 22.623,
+        "ConfirmMs": [
+          21.195,
+          21.617
+        ],
+        "isScriptLoadedMs": [
+          21.878
+        ]
+      },
+      {
+        "arrivalMs": 22.461,
+        "ConfirmMs": [
+          19.655,
+          19.963
+        ],
+        "isScriptLoadedMs": [
+          20.257
+        ]
+      },
+      {
+        "arrivalMs": 19.589,
+        "ConfirmMs": [
+          18.008,
+          18.456
+        ],
+        "isScriptLoadedMs": [
+          18.763
+        ]
+      },
+      {
+        "arrivalMs": 23.143,
+        "ConfirmMs": [
+          21.537,
+          21.91
+        ],
+        "isScriptLoadedMs": [
+          22.247
+        ]
+      },
+      {
+        "arrivalMs": 22.152,
+        "ConfirmMs": [
+          20.76,
+          21.105
+        ],
+        "isScriptLoadedMs": [
+          21.361
+        ]
+      },
+      {
+        "arrivalMs": 21.745,
+        "ConfirmMs": [
+          20.248,
+          20.721
+        ],
+        "isScriptLoadedMs": [
+          21.029
+        ]
+      },
+      {
+        "arrivalMs": 23.076,
+        "ConfirmMs": [
+          20.838,
+          22.179
+        ],
+        "isScriptLoadedMs": [
+          22.32
+        ]
+      },
+      {
+        "arrivalMs": 20.009,
+        "ConfirmMs": [
+          18.513,
+          18.956
+        ],
+        "isScriptLoadedMs": [
+          19.248
+        ]
+      },
+      {
+        "arrivalMs": 21.182,
+        "ConfirmMs": [
+          19.59,
+          20.063
+        ],
+        "isScriptLoadedMs": [
+          20.383
+        ]
+      },
+      {
+        "arrivalMs": 18.218,
+        "ConfirmMs": [
+          16.949,
+          17.271
+        ],
+        "isScriptLoadedMs": [
+          17.509
+        ]
+      },
+      {
+        "arrivalMs": 22.769,
+        "ConfirmMs": [
+          21.483,
+          21.838
+        ],
+        "isScriptLoadedMs": [
+          22.076
+        ]
+      },
+      {
+        "arrivalMs": 26.43,
+        "ConfirmMs": [
+          25.009,
+          25.357
+        ],
+        "isScriptLoadedMs": [
+          25.621
+        ]
+      },
+      {
+        "arrivalMs": 20.191,
+        "ConfirmMs": [
+          18.71,
+          19.056
+        ],
+        "isScriptLoadedMs": [
+          19.324
+        ]
+      },
+      {
+        "arrivalMs": 22.041,
+        "ConfirmMs": [
+          20.613,
+          21.016
+        ],
+        "isScriptLoadedMs": [
+          21.276
+        ]
+      }
+    ]
+  },
+  "mainRepeat": {
+    "binarySHA256": "8c3d699a992c902ed40c7e9c9c6918b3ec1f83ccacbedfb8380dac4ed360021c",
+    "region": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "idle+12+3",
+          "static+12+3",
+          "pulse",
+          "scroll+12+3",
+          "video+12+3",
+          "draw+12+3",
+          "two+12+3",
+          "idle+12+3"
+        ]
+      },
+      {
+        "mode": "idle",
+        "trial": 1,
+        "seconds": 12.038,
+        "cpuOneCorePct": 0.33,
+        "rssMiB": [
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 2,
+        "seconds": 12.071,
+        "cpuOneCorePct": 0.25,
+        "rssMiB": [
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 3,
+        "seconds": 12.028,
+        "cpuOneCorePct": 0.42,
+        "rssMiB": [
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4,
+          232.4
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "navToFirstJpegMs": 440.31,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "mode": "static",
+        "trial": 1,
+        "seconds": 12.021,
+        "cpuOneCorePct": 1.0,
+        "rssMiB": [
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "static",
+        "trial": 2,
+        "seconds": 12.002,
+        "cpuOneCorePct": 0.92,
+        "rssMiB": [
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "static",
+        "trial": 3,
+        "seconds": 12.076,
+        "cpuOneCorePct": 0.83,
+        "rssMiB": [
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9,
+          253.9
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "syntheticStimulusToChromeWSMsNMedianP95Max": [
+          45,
+          56.38,
+          75.53,
+          79.79
+        ],
+        "noFrameBy190ms": 0,
+        "multiFrameBy190ms": 0,
+        "windowMs": 190
+      },
+      {
+        "mode": "scroll",
+        "trial": 1,
+        "seconds": 12.037,
+        "cpuOneCorePct": 2.82,
+        "rssMiB": [
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4
+        ],
+        "clients": [
+          {
+            "jpeg": 157,
+            "jpegWithHeaderBytes": 1074033,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              156,
+              78.66,
+              92.15,
+              110.55
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "scroll",
+        "trial": 2,
+        "seconds": 12.014,
+        "cpuOneCorePct": 2.75,
+        "rssMiB": [
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4
+        ],
+        "clients": [
+          {
+            "jpeg": 157,
+            "jpegWithHeaderBytes": 1079348,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              156,
+              78.74,
+              94.1,
+              110.06
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "scroll",
+        "trial": 3,
+        "seconds": 12.021,
+        "cpuOneCorePct": 2.75,
+        "rssMiB": [
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4
+        ],
+        "clients": [
+          {
+            "jpeg": 158,
+            "jpegWithHeaderBytes": 1076523,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              157,
+              78.89,
+              88.07,
+              110.71
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 1,
+        "seconds": 12.024,
+        "cpuOneCorePct": 2.41,
+        "rssMiB": [
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.4,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5
+        ],
+        "clients": [
+          {
+            "jpeg": 144,
+            "jpegWithHeaderBytes": 654772,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": [
+              143,
+              78.92,
+              157.94,
+              244.9
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 2,
+        "seconds": 12.038,
+        "cpuOneCorePct": 2.41,
+        "rssMiB": [
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5
+        ],
+        "clients": [
+          {
+            "jpeg": 145,
+            "jpegWithHeaderBytes": 670062,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              144,
+              79.01,
+              151.53,
+              222.38
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 3,
+        "seconds": 12.021,
+        "cpuOneCorePct": 2.33,
+        "rssMiB": [
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5,
+          254.5
+        ],
+        "clients": [
+          {
+            "jpeg": 141,
+            "jpegWithHeaderBytes": 684093,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              140,
+              78.9,
+              208.48,
+              248.58
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 12.003,
+        "cpuOneCorePct": 43.49,
+        "rssMiB": [
+          254.5,
+          255.1,
+          258.8,
+          259.0,
+          255.2,
+          255.5,
+          255.6,
+          255.6,
+          257.9,
+          260.5,
+          261.4,
+          261.5,
+          261.5
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 12.002,
+        "cpuOneCorePct": 74.41,
+        "rssMiB": [
+          261.5,
+          261.5,
+          261.5,
+          261.5,
+          263.9,
+          263.9,
+          263.9,
+          263.9,
+          263.9,
+          263.9,
+          261.5,
+          263.8,
+          265.1
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 12.005,
+        "cpuOneCorePct": 102.66,
+        "rssMiB": [
+          265.1,
+          266.0,
+          266.0,
+          266.0,
+          266.1,
+          268.1,
+          268.3,
+          268.3,
+          268.3,
+          268.3,
+          267.9,
+          268.0,
+          265.1
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "navToFirstJpegMs": 138.91,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "mode": "two",
+        "trial": 1,
+        "seconds": 12.05,
+        "cpuOneCorePct": 4.98,
+        "rssMiB": [
+          264.7,
+          264.7,
+          264.7,
+          264.7,
+          264.7,
+          264.7,
+          264.7,
+          264.7,
+          264.7,
+          264.7,
+          264.7,
+          268.6,
+          264.6
+        ],
+        "clients": [
+          {
+            "jpeg": 155,
+            "jpegWithHeaderBytes": 1057259,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              154,
+              79.02,
+              101.78,
+              244.79
+            ]
+          },
+          {
+            "jpeg": 155,
+            "jpegWithHeaderBytes": 1057259,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": [
+              154,
+              79.03,
+              101.64,
+              244.66
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "two",
+        "trial": 2,
+        "seconds": 12.01,
+        "cpuOneCorePct": 7.33,
+        "rssMiB": [
+          264.7,
+          268.7,
+          268.7,
+          264.7,
+          264.7,
+          264.7,
+          264.7,
+          264.7,
+          264.7,
+          264.6,
+          264.6,
+          264.6,
+          264.7
+        ],
+        "clients": [
+          {
+            "jpeg": 139,
+            "jpegWithHeaderBytes": 959139,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              138,
+              83.12,
+              133.91,
+              238.2
+            ]
+          },
+          {
+            "jpeg": 139,
+            "jpegWithHeaderBytes": 959139,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              138,
+              83.32,
+              135.05,
+              195.86
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "two",
+        "trial": 3,
+        "seconds": 12.012,
+        "cpuOneCorePct": 5.75,
+        "rssMiB": [
+          264.7,
+          264.7,
+          264.7,
+          264.6,
+          268.5,
+          264.5,
+          264.5,
+          264.5,
+          264.5,
+          264.5,
+          264.5,
+          264.5,
+          264.6
+        ],
+        "clients": [
+          {
+            "jpeg": 144,
+            "jpegWithHeaderBytes": 997398,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              143,
+              85.65,
+              113.31,
+              159.54
+            ]
+          },
+          {
+            "jpeg": 144,
+            "jpegWithHeaderBytes": 997398,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              143,
+              83.93,
+              113.54,
+              164.41
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 1,
+        "seconds": 12.008,
+        "cpuOneCorePct": 0.42,
+        "rssMiB": [
+          272.4,
+          272.4,
+          260.5,
+          260.5,
+          260.5,
+          260.5,
+          260.5,
+          260.5,
+          260.5,
+          260.5,
+          260.5,
+          260.5,
+          260.5
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 2,
+        "seconds": 12.048,
+        "cpuOneCorePct": 0.33,
+        "rssMiB": [
+          261.2,
+          261.2,
+          261.2,
+          261.2,
+          261.2,
+          261.2,
+          261.2,
+          261.2,
+          261.2,
+          261.2,
+          264.2,
+          264.2,
+          264.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 3,
+        "seconds": 12.036,
+        "cpuOneCorePct": 0.42,
+        "rssMiB": [
+          264.2,
+          264.2,
+          264.2,
+          264.2,
+          264.2,
+          264.2,
+          264.2,
+          264.2,
+          264.2,
+          264.2,
+          264.2,
+          264.2,
+          264.2
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      }
+    ],
+    "window": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "idle+12+3",
+          "static+12+3",
+          "pulse",
+          "scroll+12+3",
+          "video+12+3",
+          "draw+12+3",
+          "two+12+3",
+          "idle+12+3"
+        ]
+      },
+      {
+        "mode": "idle",
+        "trial": 1,
+        "seconds": 12.066,
+        "cpuOneCorePct": 0.17,
+        "rssMiB": [
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 2,
+        "seconds": 12.068,
+        "cpuOneCorePct": 0.08,
+        "rssMiB": [
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 3,
+        "seconds": 12.082,
+        "cpuOneCorePct": 0.17,
+        "rssMiB": [
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1,
+          212.1
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "navToFirstJpegMs": 690.58,
+        "size": [
+          775,
+          548
+        ]
+      },
+      {
+        "mode": "static",
+        "trial": 1,
+        "seconds": 12.02,
+        "cpuOneCorePct": 0.25,
+        "rssMiB": [
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "static",
+        "trial": 2,
+        "seconds": 12.077,
+        "cpuOneCorePct": 0.25,
+        "rssMiB": [
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "static",
+        "trial": 3,
+        "seconds": 12.053,
+        "cpuOneCorePct": 0.25,
+        "rssMiB": [
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5,
+          220.5
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "syntheticStimulusToChromeWSMsNMedianP95Max": [
+          45,
+          21.3,
+          27.47,
+          30.26
+        ],
+        "noFrameBy190ms": 0,
+        "multiFrameBy190ms": 0,
+        "windowMs": 190
+      },
+      {
+        "mode": "scroll",
+        "trial": 1,
+        "seconds": 12.022,
+        "cpuOneCorePct": 5.32,
+        "rssMiB": [
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1
+        ],
+        "clients": [
+          {
+            "jpeg": 165,
+            "jpegWithHeaderBytes": 3892409,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              164,
+              72.27,
+              77.33,
+              79.46
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "scroll",
+        "trial": 2,
+        "seconds": 12.02,
+        "cpuOneCorePct": 5.33,
+        "rssMiB": [
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1
+        ],
+        "clients": [
+          {
+            "jpeg": 167,
+            "jpegWithHeaderBytes": 3938901,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": [
+              166,
+              72.09,
+              75.49,
+              80.68
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "scroll",
+        "trial": 3,
+        "seconds": 12.032,
+        "cpuOneCorePct": 5.49,
+        "rssMiB": [
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1
+        ],
+        "clients": [
+          {
+            "jpeg": 166,
+            "jpegWithHeaderBytes": 3929735,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              165,
+              71.94,
+              77.07,
+              82.8
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 1,
+        "seconds": 12.04,
+        "cpuOneCorePct": 6.23,
+        "rssMiB": [
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1
+        ],
+        "clients": [
+          {
+            "jpeg": 167,
+            "jpegWithHeaderBytes": 4819724,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              166,
+              71.68,
+              76.14,
+              77.98
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 2,
+        "seconds": 12.03,
+        "cpuOneCorePct": 5.9,
+        "rssMiB": [
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1
+        ],
+        "clients": [
+          {
+            "jpeg": 168,
+            "jpegWithHeaderBytes": 4839555,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              167,
+              71.31,
+              75.79,
+              77.82
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "video",
+        "trial": 3,
+        "seconds": 12.03,
+        "cpuOneCorePct": 6.32,
+        "rssMiB": [
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1,
+          222.1
+        ],
+        "clients": [
+          {
+            "jpeg": 167,
+            "jpegWithHeaderBytes": 4820154,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              166,
+              72.05,
+              76.24,
+              80.11
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 12.008,
+        "cpuOneCorePct": 1.58,
+        "rssMiB": [
+          222.1,
+          222.1,
+          226.3,
+          226.3,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 12.002,
+        "cpuOneCorePct": 0.75,
+        "rssMiB": [
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 12.003,
+        "cpuOneCorePct": 0.5,
+        "rssMiB": [
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600
+      },
+      {
+        "navToFirstJpegMs": 90.48,
+        "size": [
+          775,
+          548
+        ]
+      },
+      {
+        "mode": "two",
+        "trial": 1,
+        "seconds": 12.029,
+        "cpuOneCorePct": 8.31,
+        "rssMiB": [
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1
+        ],
+        "clients": [
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3982053,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              71.27,
+              75.64,
+              77.37
+            ]
+          },
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3982053,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": [
+              168,
+              71.18,
+              75.01,
+              77.97
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "two",
+        "trial": 2,
+        "seconds": 12.033,
+        "cpuOneCorePct": 8.23,
+        "rssMiB": [
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1
+        ],
+        "clients": [
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3986662,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              70.92,
+              75.32,
+              79.25
+            ]
+          },
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3986662,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              71.05,
+              75.52,
+              79.81
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "two",
+        "trial": 3,
+        "seconds": 12.048,
+        "cpuOneCorePct": 8.13,
+        "rssMiB": [
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1,
+          224.1
+        ],
+        "clients": [
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3995147,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": [
+              168,
+              70.94,
+              75.43,
+              76.22
+            ]
+          },
+          {
+            "jpeg": 169,
+            "jpegWithHeaderBytes": 3995147,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": [
+              168,
+              70.89,
+              75.5,
+              76.36
+            ]
+          }
+        ],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 1,
+        "seconds": 12.01,
+        "cpuOneCorePct": 0.08,
+        "rssMiB": [
+          232.9,
+          232.9,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 2,
+        "seconds": 12.041,
+        "cpuOneCorePct": 0.17,
+        "rssMiB": [
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      },
+      {
+        "mode": "idle",
+        "trial": 3,
+        "seconds": 12.015,
+        "cpuOneCorePct": 0.0,
+        "rssMiB": [
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5,
+          221.5
+        ],
+        "clients": [],
+        "simPenEvents": 0
+      }
+    ],
+    "motion": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "moving+12+3",
+          "relay"
+        ]
+      },
+      {
+        "navToFirstJpegMs": 639.19,
+        "size": [
+          775,
+          548
+        ]
+      },
+      {
+        "mode": "moving",
+        "trial": 1,
+        "seconds": 12.079,
+        "cpuOneCorePct": 0.08,
+        "rssMiB": [
+          234.5,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 49,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 0.0,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "mode": "moving",
+        "trial": 2,
+        "seconds": 12.064,
+        "cpuOneCorePct": 0.0,
+        "rssMiB": [
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 0.08,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "mode": "moving",
+        "trial": 3,
+        "seconds": 12.056,
+        "cpuOneCorePct": 0.08,
+        "rssMiB": [
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0,
+          223.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 0,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 0.17,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "navToFirstJpegMs": 64.94,
+        "size": [
+          775,
+          548
+        ]
+      },
+      {
+        "syntheticCdpPressToPeerBeginMsNMedianP95Max": [
+          45,
+          6.36,
+          9.13,
+          14.11
+        ],
+        "noBegin": 0,
+        "multiBegin": 0
+      }
+    ],
+    "overlay": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "clear",
+          "show",
+          "draw+8+3",
+          "clear",
+          "hide",
+          "draw+8+3",
+          "clear",
+          "show",
+          "draw+8+1",
+          "clear"
+        ]
+      },
+      {
+        "navToFirstJpegMs": 442.88,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "action": "show",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 8.002,
+        "cpuOneCorePct": 40.0,
+        "rssMiB": [
+          263.7,
+          264.5,
+          268.0,
+          268.2,
+          265.4,
+          265.5,
+          265.8,
+          265.8,
+          266.0
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 6.25,
+          "other": 2.13,
+          "workers": 4.38,
+          "llvmpipe": 27.13
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 8.003,
+        "cpuOneCorePct": 60.61,
+        "rssMiB": [
+          266.0,
+          266.0,
+          266.0,
+          266.8,
+          267.0,
+          267.0,
+          267.2,
+          267.2,
+          267.3
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 6.5,
+          "other": 2.12,
+          "workers": 7.37,
+          "llvmpipe": 44.87
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 8.013,
+        "cpuOneCorePct": 80.65,
+        "rssMiB": [
+          267.3,
+          267.3,
+          267.3,
+          267.3,
+          267.4,
+          267.4,
+          267.4,
+          265.5,
+          265.7
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 6.99,
+          "other": 2.25,
+          "workers": 9.86,
+          "llvmpipe": 61.42
+        }
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "action": "hide",
+        "inkHidden": true,
+        "clearDisabled": true
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 8.01,
+        "cpuOneCorePct": 4.25,
+        "rssMiB": [
+          264.2,
+          261.2,
+          264.6,
+          264.7,
+          261.7,
+          261.7,
+          261.7,
+          261.7,
+          261.7
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 33,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 0.75,
+          "other": 1.75,
+          "workers": 0.12,
+          "llvmpipe": 1.87
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 8.008,
+        "cpuOneCorePct": 2.37,
+        "rssMiB": [
+          261.7,
+          261.7,
+          261.7,
+          261.7,
+          261.7,
+          261.7,
+          261.7,
+          261.7,
+          261.7
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 2.37,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 8.011,
+        "cpuOneCorePct": 2.37,
+        "rssMiB": [
+          261.7,
+          261.7,
+          261.7,
+          261.7,
+          261.7,
+          261.7,
+          261.7,
+          261.7,
+          261.7
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 0.0,
+          "other": 2.25,
+          "workers": 0.0,
+          "llvmpipe": 0.0
+        }
+      },
+      {
+        "action": "clear",
+        "inkHidden": true,
+        "clearDisabled": true
+      },
+      {
+        "action": "show",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 8.009,
+        "cpuOneCorePct": 49.59,
+        "rssMiB": [
+          264.3,
+          263.3,
+          268.5,
+          263.5,
+          267.2,
+          263.2,
+          263.2,
+          263.2,
+          263.2
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 32,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 400,
+        "threadCpuPct": {
+          "main": 7.87,
+          "other": 4.5,
+          "workers": 6.12,
+          "llvmpipe": 30.6
+        }
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      }
+    ],
+    "stablepress": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "clear",
+          "show",
+          "penprobe+45+ref7-deb66-stablepress"
+        ]
+      },
+      {
+        "navToFirstJpegMs": 488.39,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "action": "show",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "cdpDownToVmRegionPatchChangeMsNMedianP95Max": [
+          45,
+          46.5,
+          63.76,
+          66.41
+        ],
+        "vmSampleMsNMedianP95Max": [
+          334,
+          6.09,
+          10.08,
+          16.91
+        ],
+        "unstableBeforePress": [],
+        "noSampleBy600ms": [],
+        "bracketsMs": [
+          [
+            0,
+            52.05
+          ],
+          [
+            47.03,
+            63.76
+          ],
+          [
+            46.3,
+            60.22
+          ],
+          [
+            26.64,
+            43.25
+          ],
+          [
+            38.15,
+            52.2
+          ],
+          [
+            37.87,
+            50.41
+          ],
+          [
+            39.86,
+            51.36
+          ],
+          [
+            43.99,
+            56.91
+          ],
+          [
+            42.37,
+            55.62
+          ],
+          [
+            24.33,
+            36.22
+          ],
+          [
+            50.01,
+            64.6
+          ],
+          [
+            32.08,
+            43.8
+          ],
+          [
+            31.16,
+            43.98
+          ],
+          [
+            42.85,
+            57.99
+          ],
+          [
+            33.8,
+            46.3
+          ],
+          [
+            29.07,
+            43.23
+          ],
+          [
+            40.92,
+            53.42
+          ],
+          [
+            53.01,
+            66.41
+          ],
+          [
+            25.83,
+            39.74
+          ],
+          [
+            29.11,
+            41.56
+          ],
+          [
+            27.25,
+            38.69
+          ],
+          [
+            36.63,
+            48.56
+          ],
+          [
+            14.43,
+            27.6
+          ],
+          [
+            26.87,
+            46.5
+          ],
+          [
+            38.5,
+            49.95
+          ],
+          [
+            38.12,
+            53.36
+          ],
+          [
+            50.86,
+            62.07
+          ],
+          [
+            38.76,
+            53.16
+          ],
+          [
+            28.23,
+            39.29
+          ],
+          [
+            19.22,
+            31.07
+          ],
+          [
+            12.52,
+            31.11
+          ],
+          [
+            40.59,
+            51.36
+          ],
+          [
+            31.36,
+            43.28
+          ],
+          [
+            39.03,
+            50.27
+          ],
+          [
+            26.01,
+            37.95
+          ],
+          [
+            43.31,
+            54.71
+          ],
+          [
+            50.69,
+            61.43
+          ],
+          [
+            28.97,
+            40.03
+          ],
+          [
+            29.4,
+            40.21
+          ],
+          [
+            26.7,
+            38.04
+          ],
+          [
+            35.73,
+            47.94
+          ],
+          [
+            27.84,
+            42.03
+          ],
+          [
+            25.75,
+            37.19
+          ],
+          [
+            24.07,
+            36.34
+          ],
+          [
+            32.85,
+            45.2
+          ]
+        ]
+      }
+    ],
+    "longdraw": [
+      {
+        "browser": "159.0.8154.113",
+        "lab": "k66",
+        "modes": [
+          "clear",
+          "show",
+          "draw+12+10",
+          "clear"
+        ]
+      },
+      {
+        "navToFirstJpegMs": 374.84,
+        "size": [
+          300,
+          200
+        ]
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "action": "show",
+        "inkHidden": false,
+        "clearDisabled": true
+      },
+      {
+        "mode": "draw",
+        "trial": 1,
+        "seconds": 12.004,
+        "cpuOneCorePct": 43.58,
+        "rssMiB": [
+          262.1,
+          262.3,
+          265.6,
+          265.8,
+          263.0,
+          263.2,
+          263.3,
+          263.3,
+          263.5,
+          263.5,
+          263.9,
+          264.2,
+          264.2
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 6.08,
+          "other": 2.17,
+          "workers": 5.0,
+          "llvmpipe": 30.41
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 2,
+        "seconds": 12.003,
+        "cpuOneCorePct": 75.82,
+        "rssMiB": [
+          264.2,
+          264.2,
+          264.7,
+          264.8,
+          264.8,
+          264.9,
+          263.2,
+          263.1,
+          263.4,
+          263.8,
+          263.9,
+          264.3,
+          265.5
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 6.67,
+          "other": 1.92,
+          "workers": 9.08,
+          "llvmpipe": 58.16
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 3,
+        "seconds": 12.004,
+        "cpuOneCorePct": 102.07,
+        "rssMiB": [
+          265.5,
+          265.5,
+          267.8,
+          268.3,
+          268.4,
+          268.7,
+          268.9,
+          268.9,
+          269.2,
+          269.4,
+          269.2,
+          269.5,
+          269.7
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 6.92,
+          "other": 1.83,
+          "workers": 12.5,
+          "llvmpipe": 80.91
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 4,
+        "seconds": 12.006,
+        "cpuOneCorePct": 124.2,
+        "rssMiB": [
+          269.7,
+          269.7,
+          270.0,
+          271.6,
+          271.8,
+          271.8,
+          272.4,
+          272.2,
+          272.6,
+          272.5,
+          272.9,
+          273.3,
+          271.2
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 6.66,
+          "other": 1.83,
+          "workers": 19.33,
+          "llvmpipe": 96.46
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 5,
+        "seconds": 12.002,
+        "cpuOneCorePct": 128.75,
+        "rssMiB": [
+          273.4,
+          273.4,
+          273.1,
+          275.3,
+          276.2,
+          278.6,
+          273.8,
+          278.8,
+          278.9,
+          273.8,
+          279.3,
+          273.9,
+          279.7
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 5.92,
+          "other": 1.92,
+          "workers": 21.08,
+          "llvmpipe": 99.67
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 6,
+        "seconds": 12.005,
+        "cpuOneCorePct": 154.82,
+        "rssMiB": [
+          279.9,
+          280.1,
+          280.0,
+          280.3,
+          280.2,
+          274.5,
+          280.0,
+          279.8,
+          274.6,
+          276.1,
+          280.6,
+          280.6,
+          281.2
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 6.0,
+          "other": 1.83,
+          "workers": 25.42,
+          "llvmpipe": 121.41
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 7,
+        "seconds": 12.006,
+        "cpuOneCorePct": 151.39,
+        "rssMiB": [
+          280.8,
+          281.0,
+          273.3,
+          275.9,
+          272.9,
+          280.8,
+          282.3,
+          282.3,
+          282.3,
+          284.7,
+          284.9,
+          285.1,
+          274.5
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 5.25,
+          "other": 1.75,
+          "workers": 27.83,
+          "llvmpipe": 116.64
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 8,
+        "seconds": 12.008,
+        "cpuOneCorePct": 162.08,
+        "rssMiB": [
+          285.2,
+          285.3,
+          285.6,
+          281.4,
+          286.0,
+          275.9,
+          286.4,
+          286.1,
+          284.7,
+          280.7,
+          291.1,
+          291.6,
+          291.6
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 5.16,
+          "other": 1.83,
+          "workers": 28.98,
+          "llvmpipe": 126.35
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 9,
+        "seconds": 12.005,
+        "cpuOneCorePct": 159.46,
+        "rssMiB": [
+          291.8,
+          290.6,
+          290.6,
+          290.9,
+          291.1,
+          291.2,
+          291.5,
+          291.6,
+          291.9,
+          292.2,
+          292.2,
+          292.5,
+          282.5
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 5.0,
+          "other": 1.83,
+          "workers": 29.66,
+          "llvmpipe": 122.97
+        }
+      },
+      {
+        "mode": "draw",
+        "trial": 10,
+        "seconds": 12.004,
+        "cpuOneCorePct": 159.88,
+        "rssMiB": [
+          294.9,
+          293.3,
+          297.4,
+          292.9,
+          297.8,
+          293.0,
+          285.7,
+          290.7,
+          298.6,
+          299.0,
+          283.2,
+          286.2,
+          299.6
+        ],
+        "clients": [
+          {
+            "jpeg": 0,
+            "jpegWithHeaderBytes": 0,
+            "inkEvents": 48,
+            "gapsMsNMedianP95Max": null
+          }
+        ],
+        "simPenEvents": 600,
+        "threadCpuPct": {
+          "main": 4.75,
+          "other": 1.83,
+          "workers": 30.91,
+          "llvmpipe": 122.72
+        }
+      },
+      {
+        "action": "clear",
+        "inkHidden": false,
+        "clearDisabled": true
+      }
+    ],
+    "idleScheduler": [
+      {
+        "wallSeconds": 12.004,
+        "scheduledCpuOneCorePct": 2.4019
+      },
+      {
+        "wallSeconds": 12.002,
+        "scheduledCpuOneCorePct": 0.4179
+      },
+      {
+        "wallSeconds": 12.005,
+        "scheduledCpuOneCorePct": 0.9276
+      }
+    ],
+    "localBlink": [
+      {
+        "arrivalMs": 80.597,
+        "ConfirmMs": [
+          1.445,
+          27.522,
+          53.748,
+          79.507
+        ],
+        "isScriptLoadedMs": [
+          1.691,
+          79.808
+        ]
+      },
+      {
+        "arrivalMs": 62.411,
+        "ConfirmMs": [
+          33.534,
+          61.406
+        ],
+        "isScriptLoadedMs": [
+          61.686
+        ]
+      },
+      {
+        "arrivalMs": 56.541,
+        "ConfirmMs": [
+          2.348,
+          28.264,
+          55.213
+        ],
+        "isScriptLoadedMs": [
+          55.547
+        ]
+      },
+      {
+        "arrivalMs": 92.919,
+        "ConfirmMs": [
+          0.811,
+          34.818,
+          62.452,
+          90.998
+        ],
+        "isScriptLoadedMs": [
+          91.475
+        ]
+      },
+      {
+        "arrivalMs": 97.99,
+        "ConfirmMs": [
+          4.038,
+          31.676,
+          60.345,
+          96.181
+        ],
+        "isScriptLoadedMs": [
+          96.65
+        ]
+      },
+      {
+        "arrivalMs": 62.479,
+        "ConfirmMs": [
+          35.686,
+          61.077
+        ],
+        "isScriptLoadedMs": [
+          61.434
+        ]
+      },
+      {
+        "arrivalMs": 66.129,
+        "ConfirmMs": [
+          34.349,
+          64.531
+        ],
+        "isScriptLoadedMs": [
+          64.93
+        ]
+      },
+      {
+        "arrivalMs": 48.225,
+        "ConfirmMs": [
+          20.699,
+          47.096
+        ],
+        "isScriptLoadedMs": [
+          47.418
+        ]
+      },
+      {
+        "arrivalMs": 82.466,
+        "ConfirmMs": [
+          20.897,
+          54.563,
+          81.411
+        ],
+        "isScriptLoadedMs": [
+          81.651
+        ]
+      },
+      {
+        "arrivalMs": 51.295,
+        "ConfirmMs": [
+          19.768,
+          49.53
+        ],
+        "isScriptLoadedMs": [
+          50.282
+        ]
+      },
+      {
+        "arrivalMs": 77.488,
+        "ConfirmMs": [
+          18.836,
+          48.217,
+          76.356
+        ],
+        "isScriptLoadedMs": [
+          48.417,
+          76.774
+        ]
+      },
+      {
+        "arrivalMs": 54.527,
+        "ConfirmMs": [
+          20.84,
+          53.343
+        ],
+        "isScriptLoadedMs": [
+          53.613
+        ]
+      },
+      {
+        "arrivalMs": 49.024,
+        "ConfirmMs": [
+          19.583,
+          47.412
+        ],
+        "isScriptLoadedMs": [
+          47.72
+        ]
+      },
+      {
+        "arrivalMs": 67.791,
+        "ConfirmMs": [
+          5.315,
+          31.336,
+          66.758
+        ],
+        "isScriptLoadedMs": [
+          67.021
+        ]
+      },
+      {
+        "arrivalMs": 63.884,
+        "ConfirmMs": [
+          6.077,
+          31.861,
+          62.731
+        ],
+        "isScriptLoadedMs": [
+          63.055
+        ]
+      },
+      {
+        "arrivalMs": 77.357,
+        "ConfirmMs": [
+          19.65,
+          48.193,
+          76.118
+        ],
+        "isScriptLoadedMs": [
+          76.399
+        ]
+      },
+      {
+        "arrivalMs": 50.227,
+        "ConfirmMs": [
+          23.204,
+          49.123
+        ],
+        "isScriptLoadedMs": [
+          49.448
+        ]
+      },
+      {
+        "arrivalMs": 59.682,
+        "ConfirmMs": [
+          3.839,
+          29.751,
+          58.723
+        ],
+        "isScriptLoadedMs": [
+          58.954
+        ]
+      },
+      {
+        "arrivalMs": 48.309,
+        "ConfirmMs": [
+          19.673,
+          47.051
+        ],
+        "isScriptLoadedMs": [
+          47.441
+        ]
+      },
+      {
+        "arrivalMs": 50.148,
+        "ConfirmMs": [
+          21.257,
+          49.022
+        ],
+        "isScriptLoadedMs": [
+          49.319
+        ]
+      },
+      {
+        "arrivalMs": 66.346,
+        "ConfirmMs": [
+          5.414,
+          33.181,
+          65.176
+        ],
+        "isScriptLoadedMs": [
+          65.47
+        ]
+      },
+      {
+        "arrivalMs": 58.528,
+        "ConfirmMs": [
+          4.578,
+          30.339,
+          57.143
+        ],
+        "isScriptLoadedMs": [
+          5.211,
+          57.514
+        ]
+      },
+      {
+        "arrivalMs": 56.897,
+        "ConfirmMs": [
+          2.539,
+          29.925,
+          55.664
+        ],
+        "isScriptLoadedMs": [
+          55.967
+        ]
+      },
+      {
+        "arrivalMs": 51.288,
+        "ConfirmMs": [
+          23.877,
+          49.856
+        ],
+        "isScriptLoadedMs": [
+          50.246,
+          50.267
+        ]
+      },
+      {
+        "arrivalMs": 72.581,
+        "ConfirmMs": [
+          15.738,
+          42.224,
+          71.495
+        ],
+        "isScriptLoadedMs": [
+          71.811
+        ]
+      },
+      {
+        "arrivalMs": 44.985,
+        "ConfirmMs": [
+          17.37,
+          43.802
+        ],
+        "isScriptLoadedMs": [
+          44.193
+        ]
+      },
+      {
+        "arrivalMs": 46.627,
+        "ConfirmMs": [
+          19.764,
+          45.56
+        ],
+        "isScriptLoadedMs": [
+          45.835
+        ]
+      },
+      {
+        "arrivalMs": 52.364,
+        "ConfirmMs": [
+          23.532,
+          51.357
+        ],
+        "isScriptLoadedMs": [
+          51.621
+        ]
+      },
+      {
+        "arrivalMs": 55.89,
+        "ConfirmMs": [
+          0.519,
+          26.35,
+          54.813
+        ],
+        "isScriptLoadedMs": [
+          55.158
+        ]
+      },
+      {
+        "arrivalMs": 89.417,
+        "ConfirmMs": [
+          19.149,
+          55.289,
+          88.139
+        ],
+        "isScriptLoadedMs": [
+          88.495
+        ]
+      },
+      {
+        "arrivalMs": 75.255,
+        "ConfirmMs": [
+          17.522,
+          43.938,
+          74.156
+        ],
+        "isScriptLoadedMs": [
+          74.508
+        ]
+      },
+      {
+        "arrivalMs": 70.054,
+        "ConfirmMs": [
+          14.912,
+          42.103,
+          68.363
+        ],
+        "isScriptLoadedMs": [
+          69.279
+        ]
+      },
+      {
+        "arrivalMs": 57.919,
+        "ConfirmMs": [
+          24.701,
+          56.209
+        ],
+        "isScriptLoadedMs": [
+          56.806
+        ]
+      },
+      {
+        "arrivalMs": 69.61,
+        "ConfirmMs": [
+          15.577,
+          41.557,
+          68.498
+        ],
+        "isScriptLoadedMs": [
+          68.724
+        ]
+      },
+      {
+        "arrivalMs": 56.651,
+        "ConfirmMs": [
+          1.421,
+          27.28,
+          55.418
+        ],
+        "isScriptLoadedMs": [
+          27.68,
+          55.719
+        ]
+      },
+      {
+        "arrivalMs": 54.706,
+        "ConfirmMs": [
+          1.924,
+          27.892,
+          53.703
+        ],
+        "isScriptLoadedMs": [
+          53.96
+        ]
+      },
+      {
+        "arrivalMs": 48.024,
+        "ConfirmMs": [
+          21.334,
+          46.865
+        ],
+        "isScriptLoadedMs": [
+          47.16
+        ]
+      },
+      {
+        "arrivalMs": 76.244,
+        "ConfirmMs": [
+          20.853,
+          48.049,
+          74.721
+        ],
+        "isScriptLoadedMs": [
+          75.125
+        ]
+      },
+      {
+        "arrivalMs": 84.437,
+        "ConfirmMs": [
+          26.459,
+          56.221,
+          83.479
+        ],
+        "isScriptLoadedMs": [
+          83.706
+        ]
+      },
+      {
+        "arrivalMs": 48.347,
+        "ConfirmMs": [
+          20.607,
+          47.006
+        ],
+        "isScriptLoadedMs": [
+          47.429
+        ]
+      },
+      {
+        "arrivalMs": 55.68,
+        "ConfirmMs": [
+          19.024,
+          54.69
+        ],
+        "isScriptLoadedMs": [
+          54.945
+        ]
+      },
+      {
+        "arrivalMs": 67.022,
+        "ConfirmMs": [
+          12.483,
+          39.077,
+          65.394
+        ],
+        "isScriptLoadedMs": [
+          65.639
+        ]
+      },
+      {
+        "arrivalMs": 53.84,
+        "ConfirmMs": [
+          0.182,
+          25.679,
+          52.568
+        ],
+        "isScriptLoadedMs": [
+          52.938
+        ]
+      },
+      {
+        "arrivalMs": 45.57,
+        "ConfirmMs": [
+          14.474,
+          44.453
+        ],
+        "isScriptLoadedMs": [
+          44.77
+        ]
+      },
+      {
+        "arrivalMs": 55.217,
+        "ConfirmMs": [
+          19.045,
+          54.168
+        ],
+        "isScriptLoadedMs": [
+          54.425
+        ]
+      }
+    ]
+  }
+}
