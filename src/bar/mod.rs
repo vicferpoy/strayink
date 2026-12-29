@@ -156,6 +156,7 @@ struct Model {
 /// The values its elements are moved by, without building them again.
 struct Moved {
     origin: Live<[f32; 2]>,
+    notice: Live<[f32; 2]>,
     presence: Live<f32>,
     /// What shows the line: two frames that cut it at the edges of the surface, what is in them,
     /// and how solid it all is.
@@ -181,7 +182,7 @@ impl Moved {
         let (presence, turn, rest) = (Live::new(0.0), Live::new(0.0), Live::new(0.0));
         let (shade, cut, reveal, drawer) = (Live::new(0.0), at(), at(), at());
         let (origin, mark, fold, left, middle, end) = (at(), at(), at(), at(), at(), at());
-        Self { origin, presence, cut, reveal, drawer, shade, body, mark, eye, fold, turn, left, middle, end, rest }
+        Self { origin, notice: at(), presence, cut, reveal, drawer, shade, body, mark, eye, fold, turn, left, middle, end, rest }
     }
 }
 
@@ -341,6 +342,7 @@ impl Bar {
         let presence = self.motion.presence();
         let live = &self.live;
         live.origin.set([place.x, place.y - ARRIVE * (1.0 - presence)]);
+        live.notice.set(layout::notice(self.room, place));
         live.presence.set(presence);
         live.body.set([0.0, 0.0, place.width, place.height + place.depth]);
         // One frame cuts the line at the left and the other at the right and the bottom, and what
@@ -381,7 +383,9 @@ impl Bar {
         #[cfg(target_os = "linux")]
         if dragging() { return }
         if self.line.out() && !self.motion.line() && self.motion.drawer() == 0.0 {
-            self.line.forget();
+            if *self.handle.owner.borrow() == Owner::Neither {
+                self.line.forget();
+            }
             self.line.put_away();
             self.stale = true;
         }

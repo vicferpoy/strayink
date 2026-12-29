@@ -26,18 +26,18 @@ pub fn new(actions: Actions) -> Result<Tray, TrayError> {
     Tray::new(spec, move |event| match event {
         TrayEvent::Menu(id) => {
             if let Some((action, _)) = ITEMS.iter().find(|(_, key)| *key == id) {
-                actions.run(*action);
+                actions.run(action.clone());
             }
         }
-        TrayEvent::Activate { .. } => actions.run(Action::Open),
+        TrayEvent::Activate { token } => actions.run(Action::Open(token)),
         // The taskbar changed between light and dark.
         TrayEvent::ThemeChanged(_) => actions.window.update(|state, _| state.repaint_tray()),
         _ => {}
     })
 }
 
-const ITEMS: [(Action, &str); 6] = [
-    (Action::Open, "open"),
+static ITEMS: [(Action, &str); 6] = [
+    (Action::Open(None), "open"),
     (Action::ShowBar, "show-bar"),
     (Action::HideBar, "hide-bar"),
     (Action::ChangeSource, "change"),
@@ -51,7 +51,7 @@ pub fn menu(bar: Option<BarMode>, controls: bool) -> Vec<TrayItem> {
         let (_, id) = ITEMS.iter().find(|(other, _)| *other == action).expect("every entry is listed");
         TrayItem::Action { id: (*id).to_owned(), label, enabled: true }
     };
-    let mut menu = vec![item(Action::Open, format!("Open {NAME}"))];
+    let mut menu = vec![item(Action::Open(None), format!("Open {NAME}"))];
     if let Some(bar) = bar {
         if controls {
             menu.push(match bar {

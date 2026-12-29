@@ -5,6 +5,8 @@ pub const COMPACT: f32 = 32.0;
 pub const NARROW: f32 = 32.0;
 pub const MARK: f32 = 22.0;
 pub const FOLDED: [f32; 2] = [108.0, 38.0];
+/// The box that centers what the folded bar says by itself.
+pub const NOTICE: [f32; 2] = [240.0, 31.0];
 const HEIGHT: f32 = 56.0;
 const STACKED_HEIGHT: f32 = 88.0;
 /// The ink switch unfolded, and the group beside it.
@@ -96,6 +98,15 @@ pub fn place(room: [f32; 2], middle: f32, top: f32, unfolded: f32, depth: f32) -
     let x = folded_x + (open_x - folded_x) * unfolded;
     let y = top.clamp(0.0, (room[1] - height - depth).max(0.0));
     Place { x, y, width, height, depth, unfolded }
+}
+
+/// The notice follows the folded bar, staying inside the display as the bar moves.
+pub fn notice(room: [f32; 2], place: Place) -> [f32; 2] {
+    let [width, height] = NOTICE;
+    let below = FOLDED[1] + 7.0;
+    let y = if place.y + below + height > room[1] { -(height + 7.0) } else { below };
+    let x = ((FOLDED[0] - width) / 2.0).min(room[0] - place.x - width).max(-place.x);
+    [x, y]
 }
 
 /// The parts of the bar, from its top left corner.

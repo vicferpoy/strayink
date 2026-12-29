@@ -21,13 +21,16 @@ icon next to the clock in `src/tray.rs`. For what they show and how they move, s
   stays fixed below the scrolling controls while at least one device is connected (including while
   adding another device), vertical gaps tighten below `257` room height (`333` window height) or
   below `424` room height (`500` window height) with a connected device, and `connected::view` also
-  shrinks switch rows to `36` high in that connected case. In `src/control/pair.rs`, compact
-  `pair::code` scales the QR code between `152` and `208` from the available height and adds a
-  **Copy link** icon button beside **Over USB** (before **Done** when adding a device). **Over USB**
-  (`pair::usb`) swaps the QR panel in place for the `Computer` command and `Device` link copy rows
-  and **QR code** (`State::back` via **Done** or `Escape` returns to the connected controls when
-  adding a device, or from **Over USB** to the QR code before first connection), and on pointer
-  input in compact mode `State::reveal_pairing` scrolls `"qr"` or `"usb-instructions"` into view.
+  shrinks switch rows to `36` high in that connected case. The network pairing link refreshes from
+  the current non-loopback IPv4 route on session and network changes. Without one, `src/control/pair.rs`
+  replaces the QR code and compact **Copy link** with an offline notice, and pairing copy actions
+  report clipboard failures as well as success. When online, compact `pair::code` scales the QR code
+  between `152` and `208` from the available height and adds **Copy link** beside **Over USB**.
+  **Over USB** swaps the panel in place for the `Computer` command and `Device` link copy rows.
+  **Done** or `Escape` returns focus to whichever control opened pairing when a device is connected,
+  or back from **Over USB** before first connection, and compact pointer input scrolls the active
+  pairing view into sight. Cancelling a region drag restores the prior selection across displays and
+  moves focus back only on `Escape`.
   When `Canvas::stalled` is active, `session::details` replaces the source privacy note with
   “Can’t capture the screen. Trying again…” in `HIDDEN_INK` until a clean frame arrives or the last
   device disconnects. In `src/bar/layout.rs`, when `open_width < 860` (`layout::stacked`), the
@@ -38,7 +41,10 @@ icon next to the clock in `src/tray.rs`. For what they show and how they move, s
   whole output, and leaving the bar draggable anywhere), `Clothesline::fit_bar` uses
   `theme::SHORT_BAR` (`240` or `254` deep, cord at `42` in `src/snapshots/theme.rs`).
 - **Linux window sessions (`src/linux/control.rs`) omit the overlay and the bar, keep the control
-  window open when a device connects, and omit Show bar and Hide bar from the tray menu.** For a
+  window open when a device connects, and omit Show bar and Hide bar from the tray menu.** Choosing
+  or returning to `Screen` or `Region` queries KWin 6.6+ and the private temporary directory
+  asynchronously before showing the chooser action, and cancelling or finishing a portal attempt
+  returns focus to the selected mode tab. For a
   portal window choice, `choose_portal` hides the control window before opening the portal session
   so Strayink's windows stay unmapped through the first verified frame, without running
   `kwin::checking()`. Across all active Linux sessions (window, screen and region), **Show
@@ -57,8 +63,8 @@ icon next to the clock in `src/tray.rs`. For what they show and how they move, s
   movable, resizable control window, `Strayink presentation`, overlay, bar and bar photo viewer draw
   `kwin::marker()`. Desktop menus and external thumbnails outside the KWin script's popup and effect
   checks belong to other processes and are not excluded from monitor capture.
-- **On Wayland, a second launch brings the control window forward when started from a desktop
-  launcher or the tray icon.** From a terminal without an activation token, the desktop may only
+- **On Wayland, activating the tray icon when the tray supplies an activation token, or launching a
+  second copy from a desktop launcher, brings the control window forward.** From a terminal without an activation token, the desktop may only
   mark it in the taskbar. Linux release builds require `zenity` or `kdialog` on `PATH` for fatal
   startup `MessageDialog` alerts in `src/failure.rs`.
 
@@ -87,11 +93,13 @@ icon next to the clock in `src/tray.rs`. For what they show and how they move, s
 - `Clothesline` is a piece that another view embeds, in the window and in the bar. The view implements
   `Embeds` and gives it a `Host`.
 - Every way to delete a print uses the same `remove`. A departing print takes no input and puts no weight
-  on the cord. Keep its motion until rest, so that Undo can reverse it.
+  on the cord. Keep its motion until rest, so that Undo can reverse it. Deletion Undo is cleared
+  only when neither host has the line open, so switching between the window and the bar keeps it.
 - `Clothesline::pose` repeats where `line.rs` puts a print. Change them together.
 - The photo viewer (`viewer.rs`) has no snapshots of its own: its host sends it what to show and hears
-  what is done in it. The hosts are `src/control/shelf.rs`, inside the window, and `src/bar/viewing.rs`,
-  in another window over the whole display.
+  what is done in it, including `Shift+Delete` to return to the line and ask before clearing all.
+  The hosts are `src/control/shelf.rs`, inside the window, and `src/bar/viewing.rs`, in another
+  window over the whole display.
 - From the bar, a picture passes between two windows in order, so that it is never missing or seen twice:
-  the viewer draws over the print and is presented, the bar takes the paper away and is presented, and only
-  then does the picture move. Coming back is the same backwards.
+  the viewer draws over the print and is presented, the bar takes the paper away and drops hover, is
+  presented, and only then does the picture move. Coming back is the same backwards.

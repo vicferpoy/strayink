@@ -6,6 +6,7 @@ on:
     paths: &tested
       - src/linux/**
       - src/ink.rs
+      - src/paint.rs
       - src/screen.rs
       - crates/strayink-capture/**
       - src/server.rs

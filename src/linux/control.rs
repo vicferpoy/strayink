@@ -23,6 +23,7 @@ pub(super) fn resize_edges(root: El) -> El {
 
 pub(super) struct Desktop {
     pub pending: Option<Permit>,
+    kwin_available: Option<bool>,
     previews_open: bool,
     pub error: Option<&'static str>,
     pub(super) compact: std::cell::Cell<bool>,
@@ -65,7 +66,7 @@ impl Desktop {
                 if received.await.is_err() { break }
             }
         });
-        (app, Self { native, pending: None, previews_open: false, error: None, compact: Default::default(),
+        (app, Self { native, pending: None, kwin_available: Some(false), previews_open: false, error: None, compact: Default::default(),
             presentation: None, audience: None, reopen: None, shown: None, background: None })
     }
 
@@ -147,7 +148,7 @@ impl State {
             .child(kwin::marker())
             .child(style::label(message, style::PROSE, style::PAPER))
             .child(style::button("cancel", copy::CANCEL_A11Y, copy::CANCEL, None, style::Weight::Plain)
-                .no_window_drag().on_press(|state: &mut State| state.cancel_portal()));
+                .no_window_drag().on_press(|state: &mut State, tx: &mut Tx| state.cancel_portal(Some(tx))));
         resize_edges(panel)
     }
 
@@ -156,13 +157,27 @@ impl State {
         self.control.actions.bar.redraw_surfaces();
     }
 
-    pub(super) fn cancel_portal(&mut self) {
-        if let Some(permit) = self.linux.pending.take() {
+    pub(super) fn cancel_portal(&mut self, tx: Option<&mut Tx>) {
+        if let Some(permit) = &self.linux.pending {
             permit.revoke();
-            self.pickers.dismiss();
-            self.linux.error = Some(copy::CANCELED);
-            self.handle.open();
+            self.finish_portal(Some(copy::CANCELED), tx);
         }
+    }
+
+    fn finish_portal(&mut self, error: Option<&'static str>, tx: Option<&mut Tx>) {
+        self.linux.pending = None;
+        self.pickers.dismiss();
+        self.linux.error = error;
+        // The script may have failed because the compositor changed. The
+        // selected tab stays available even if its chooser button disappears.
+        if self.page == Page::Choose { self.check_kwin(self.mode) }
+        let focus = |state: &mut State, tx: &mut Tx| {
+            if state.page == Page::Choose && state.linux.pending.is_none() {
+                tx.focus_when_shown(state.mode.name(), tx.by_keys());
+            }
+        };
+        if let Some(tx) = tx { focus(self, tx) } else { self.handle.update(focus) }
+        self.handle.open();
     }
 
     pub(crate) fn region_control(&self, permit: Permit, visible: bool) {
@@ -248,19 +263,33 @@ impl State {
             .child(style::label(copy::CALL_SHORT, style::SMALL, style::SECONDARY).wrap())
     }
 
+    pub(super) fn check_kwin(&mut self, mode: Mode) {
+        if mode == Mode::Window || self.linux.pending.is_some() || self.linux.kwin_available.is_none() { return }
+        self.linux.kwin_available = None;
+        let handle = self.handle.clone();
+        self.control.runtime.spawn(async move {
+            let available = kwin::available().await;
+            handle.update_if(move |state, _| {
+                state.linux.kwin_available = Some(available);
+                state.mode != Mode::Window
+            });
+        });
+    }
+
     pub(super) fn linux_privacy(&self) -> &'static str {
-        match self.mode {
-            Mode::Screen if kwin::available() => self.mode.privacy(),
-            Mode::Region if kwin::available() => copy::REGION_PRIVACY,
-            Mode::Screen => copy::SCREEN_UNAVAILABLE,
-            Mode::Region => copy::REGION_UNAVAILABLE,
-            Mode::Window => copy::PORTAL_PRIVACY,
+        match (self.mode, self.linux.kwin_available) {
+            (Mode::Window, _) => copy::PORTAL_PRIVACY,
+            (_, None) => copy::CHECKING,
+            (Mode::Screen, Some(true)) => self.mode.privacy(),
+            (Mode::Region, Some(true)) => copy::REGION_PRIVACY,
+            (Mode::Screen, Some(false)) => copy::SCREEN_UNAVAILABLE,
+            (Mode::Region, Some(false)) => copy::REGION_UNAVAILABLE,
         }
     }
 
     pub(super) fn linux_choice(&self) -> El {
         if self.mode != Mode::Window {
-            if !kwin::available() { return el() }
+            if self.linux.kwin_available != Some(true) { return el() }
             let (label, a11y) = if self.mode == Mode::Screen {
                 (copy::BUTTON_CHOOSE_SCREEN, copy::BUTTON_CHOOSE_SCREEN_A11Y)
             } else {
@@ -279,6 +308,7 @@ impl State {
 
     fn choose_portal(&mut self, tx: &mut Tx) {
         if self.linux.pending.is_some() { return }
+        if self.mode != Mode::Window && self.linux.kwin_available != Some(true) { return }
         let Some(permit) = kwin::choose() else {
             self.linux.error = Some(copy::FINISH_SYSTEM_UI);
             return;
@@ -288,18 +318,19 @@ impl State {
         if self.control.sharing.presentation_permit().is_some_and(|p| p.excluded()) {
             self.control.actions.run(crate::actions::Action::StopSharing);
             self.status = Status::Idle;
-            self.pair(false);
+            self.pair(None);
         }
         self.linux.close();
         self.retire_line();
         self.linux.error = None;
         self.linux.previews_open = false;
         self.linux.pending = Some(permit.clone());
-        tx.after_presented(move |state: &mut State, outcome, _| {
+        tx.after_presented(move |state: &mut State, outcome, tx| {
             if !state.linux.pending.as_ref().is_some_and(|p| p.same(&permit)) { return }
             if !outcome.is_presented() {
                 state.linux.error = Some(copy::LOST);
                 state.linux.pending = None;
+                tx.focus_when_shown(state.mode.name(), tx.by_keys());
                 return;
             }
             state.linux.native.borrow_and_update();
@@ -317,33 +348,33 @@ impl State {
             if request.monitor.is_none() { state.hide() }
             state.control.runtime.spawn(async move {
                 let result = request.record().await;
-                handle.update(move |state, _| {
+                handle.update(move |state, tx| {
                     if state.linux.pending.as_ref().is_some_and(|p| p.same(&permit)) {
-                        state.pickers.dismiss();
-                        state.linux.pending = None;
-                        state.linux.error = result.err().map(portal::Failure::message);
-                        state.handle.open();
+                        state.finish_portal(result.err().map(portal::Failure::message), Some(tx));
                     }
                 });
             });
         });
     }
 
-    pub(super) fn sync_linux(&mut self, status: &Status, tx: &mut Tx) {
+    pub(super) fn sync_linux(&mut self, status: &Status, tx: &mut Tx) -> bool {
         match status {
-            Status::Sharing(shared) if !self.is_shared(shared.source) => {
+            Status::Sharing(shared) if !matches!(&self.status, Status::Sharing(old) if old.share == shared.share) => {
                 self.linux.pending = None;
                 self.linux.error = None;
                 self.lost = None;
-                self.pair(false);
+                self.retired = false;
+                self.pair(None);
                 self.go(Page::Session, tx);
                 self.handle.open();
+                return true;
             }
             Status::Idle | Status::Lost(_) if self.status.area().is_some() => {
                 self.linux.close();
-                self.cancel_portal();
+                self.cancel_portal(Some(tx));
             }
             _ => {}
         }
+        false
     }
 }

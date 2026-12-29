@@ -23,7 +23,7 @@ use super::theme::{self, Setting};
 use super::viewer::{Event, Plane, Pose, Scene};
 use super::{Snapshot, Snapshots, art, line};
 use crate::control::style;
-use crate::spring::smooth;
+use crate::spring::{Spring, smooth};
 
 /// What a snapshot's buttons do with it.
 #[derive(Clone, Copy, PartialEq)]
@@ -84,6 +84,11 @@ pub struct Print {
     pub drop: Live<[f32; 2]>,
     /// How far it is tipped, in radians.
     pub angle: Live<f32>,
+    /// Scale and straightening share one spring so a flight can start partway through either.
+    lift: Spring,
+    target: f32,
+    pub scale: Live<f32>,
+    pub straighten: Live<f32>,
 }
 
 impl Print {
@@ -95,9 +100,28 @@ impl Print {
             slot: Live::new([0.0; 2]),
             drop: Live::new([0.0; 2]),
             angle: Live::new(0.0),
+            lift: Spring::default(),
+            target: 0.0,
+            scale: Live::new(1.0),
+            straighten: Live::new(0.0),
             fall: Live::new([0.0; 2]),
             opacity: Live::new(1.0),
         }
+    }
+
+    fn lifting(&self) -> bool {
+        (self.lift.at - self.target).abs() > 0.001 || self.lift.velocity.abs() > 0.02
+    }
+
+    fn show_lift(&self, blend: f32) {
+        let lift = self.lift.shown(blend);
+        self.scale.set(1.0 + lift * (theme::LIFT - 1.0));
+        self.straighten.set(-resting_tilt(self.shot.id) * lift);
+    }
+
+    fn settle_lift(&mut self) {
+        self.lift = Spring::rest(self.target);
+        self.show_lift(1.0);
     }
 
     fn publish(&mut self, pose: rope::Pose) {
@@ -248,8 +272,12 @@ impl Clothesline {
     /// The line itself, `width` points by the deepest it reaches, which says `empty` while nothing
     /// hangs from it.
     pub fn view<S: Embeds>(&self, empty: &'static str, cx: &mut Cx<S>) -> El {
-        self.reduced.set(cx.is_reduced_motion());
+        self.set_reduced(cx.is_reduced_motion());
         line::view::<S>(self, empty)
+    }
+
+    pub fn set_reduced(&self, reduced: bool) {
+        self.reduced.set(reduced);
     }
 
     /// Takes the line back.
@@ -280,6 +308,9 @@ impl Clothesline {
     /// things are.
     pub fn show_at(&mut self, blend: f32) {
         self.rope.show_at(blend);
+        for print in self.prints.values() {
+            print.show_lift(blend);
+        }
     }
 
     /// Starts letting the line out, `width` wide, at its newest end.
@@ -361,6 +392,7 @@ impl Clothesline {
             rope::Print { id: shot.id, left, width, height, rest: resting_tilt(shot.id) }
         });
         self.rope.hang(self.width, max, prints);
+        self.saw_newest();
         if self.reduced.get() {
             self.settle();
         }
@@ -370,17 +402,26 @@ impl Clothesline {
     pub fn step(&mut self) {
         if self.out {
             self.rope.step();
+            for print in self.prints.values_mut().filter(|print| print.lifting()) {
+                print.lift.step(print.target, (theme::SETTLE.stiffness(), theme::SETTLE.damping()));
+                if !print.lifting() {
+                    print.lift = Spring::rest(print.target);
+                }
+            }
         }
     }
 
     pub fn is_moving(&self) -> bool {
-        self.out && self.rope.is_moving()
+        self.out && (self.rope.is_moving() || self.prints.values().any(Print::lifting))
     }
 
     /// Lands where it was going, at rest.
     pub fn settle(&mut self) {
         if self.out {
             self.rope.settle();
+            for print in self.prints.values_mut() {
+                print.settle_lift();
+            }
             // Always draw the exact final shape, even if the last step was imperceptible.
             self.last_wire = None;
         }
@@ -393,7 +434,7 @@ impl Clothesline {
         }
     }
 
-    /// Forgets what was removed: the bar only offers Undo while its line is out.
+    /// Undo lasts until the line closes, including a move between hosts.
     pub fn forget(&self) {
         self.snapshots.forget_removed();
     }
@@ -442,10 +483,15 @@ impl Clothesline {
         for index in visible.chain(cursor) {
             let shot = &self.shots[index];
             let pose = self.rope.pose(index);
+            let target = if self.is_hot(shot.id) { 1.0 } else { 0.0 };
             let print = self.prints.entry(shot.id).or_insert_with(|| {
                 changed = true;
                 Print::new(shot)
             });
+            print.target = target;
+            if self.reduced.get() || self.away == Some(shot.id) {
+                print.settle_lift();
+            }
             print.publish(pose);
         }
         for (id, pose) in self.rope.leaving() {
@@ -533,8 +579,14 @@ impl Clothesline {
         if self.index(id).is_none() {
             return;
         }
-        (self.viewing, self.selected, self.hovered, self.confirming) = (Some(id), id, None, false);
+        (self.viewing, self.selected, self.confirming) = (Some(id), id, false);
         self.open_picture();
+    }
+
+    /// Keep a hovered print straight and enlarged until the viewer has taken its pose.
+    pub fn take_paper(&mut self) {
+        self.away = self.viewing;
+        self.hovered = None;
     }
 
     /// Where a print is as it shows, from the top left corner of the line.
@@ -544,8 +596,12 @@ impl Clothesline {
         let [width, height] = print_size(shot.width, shot.height);
         let at = self.rope.pose(index);
         let swing = resting_tilt(id) + at.swing;
-        // One that is in use is straightened and larger.
-        let (angle, scale) = if self.is_hot(id) { (at.swing, theme::LIFT) } else { (swing, 1.0) };
+        // Take off from the last frame. On return the hidden paper is already at its target.
+        let (angle, scale) = match self.prints.get(&id) {
+            Some(print) if self.away != Some(id) => (swing + print.straighten.get(), print.scale.get()),
+            _ if self.is_hot(id) => (at.swing, theme::LIFT),
+            _ => (swing, 1.0),
+        };
         let top = self.setting.cord + theme::PRINT_Y + self.railed;
         let pivot = [at.left + width / 2.0, top + at.drop - theme::PIVOT];
         let below = |angle: f32, far: f32| [pivot[0] - far * angle.sin(), pivot[1] + far * angle.cos()];
@@ -665,7 +721,11 @@ impl Clothesline {
             Event::Saving => self.saving = true,
             Event::Saved(id, saved) => self.saved(id, saved),
             Event::Delete => deleted = self.remove_viewed(),
-            Event::Undo => self.undo_viewed(),
+            Event::Undo if !self.confirming => match self.viewing {
+                Some(_) => self.undo_viewed(),
+                None => self.undo(),
+            },
+            Event::Reopened => self.ask(false),
             _ => {}
         }
         // The paper that is away is the one of what is shown.
@@ -677,7 +737,12 @@ impl Clothesline {
 
     /// Gets the line ready for the picture to come back, `keys` if the keyboard was used: the print
     /// is in sight and still.
-    pub fn close_viewer(&mut self, keys: bool) {
+    pub fn close_viewer(&mut self, keys: bool, confirm_clear: bool) {
+        if confirm_clear {
+            self.shift_delete();
+        } else {
+            self.ask(false);
+        }
         let Some(id) = self.viewing else { return };
         self.cursor = keys.then_some(id);
         self.hovered = None;
@@ -776,7 +841,7 @@ impl Clothesline {
                 self.selected = newest;
                 self.run_to(self.rope.max());
             }
-            false if self.rope.max() > 0.0 => self.arrived += arrived.len(),
+            false if !self.at_newest() => self.arrived += arrived.len(),
             false => {}
         }
         true
@@ -864,10 +929,10 @@ impl Clothesline {
             return false;
         }
         self.hovered = over.then_some(id);
-        if !self.calm || self.reduced() {
+        if !self.calm {
             return false;
         }
-        if over {
+        if over && !self.reduced() {
             self.rope.knock(id, theme::HOVERED);
         }
         true
@@ -894,8 +959,17 @@ impl Clothesline {
         self.confirming = ask && !self.shots.is_empty();
     }
 
+    /// A second press can reach either the returning photo or the line itself.
+    fn shift_delete(&mut self) {
+        match self.confirming {
+            true => self.clear(),
+            false => self.ask(true),
+        }
+    }
+
     pub fn clear(&mut self) {
         self.snapshots.clear();
+        (self.viewing, self.away, self.full_id) = (None, None, None);
         (self.hovered, self.cursor, self.confirming, self.arrived) = (None, None, false, 0);
         self.changed();
     }
@@ -995,10 +1069,7 @@ impl Clothesline {
             // Cancel is the one that is highlighted.
             Key::Enter if self.confirming => self.confirming = false,
             // Asked for with the keyboard, it takes the same keys again.
-            Key::Delete if event.mods.shift && !repeat => match self.confirming {
-                true => self.clear(),
-                false => self.ask(true),
-            },
+            Key::Delete if event.mods.shift && !repeat => self.shift_delete(),
             _ if self.confirming => {}
             Key::Enter => return self.cursor,
             Key::Left => self.walk(-1),

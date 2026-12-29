@@ -5,7 +5,12 @@ on:
     branches: [main]
     paths: &compiled
       - src/**
-      - crates/strayink-capture/**
+      - crates/**
+      - web/**
+      - assets/**/*.svg
+      - assets/**/*.png
+      - assets/**/*.ttf
+      - assets/**/*.woff2
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml

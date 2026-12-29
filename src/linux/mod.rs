@@ -72,9 +72,20 @@ impl Permit {
             Ordering::AcqRel, Ordering::Acquire).is_ok()
     }
 
+    // Hold the stop watch's read lock only for the two local KWin state
+    // changes. Revocation and each change must have a definite order.
+    fn while_live(&self, change: impl FnOnce()) -> bool {
+        let stopped = self.end.borrow();
+        if *stopped || failed() { return false }
+        change();
+        true
+    }
+
     pub fn revoke(&self) {
-        self.state.store(Protection::Revoked as u8, Ordering::Release);
-        self.end.send_replace(true);
+        self.end.send_modify(|stopped| {
+            self.state.store(Protection::Revoked as u8, Ordering::Release);
+            *stopped = true;
+        });
     }
 
     pub fn allowed(&self) -> bool {

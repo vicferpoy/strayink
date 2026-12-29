@@ -1,0 +1,28 @@
+[package]
+name = "strayink-macos-capture"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "../../LICENSE"
+
+[dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "std", "CFArray", "CFCGTypes", "CFDictionary", "CFNumber", "CFString",
+] }
+objc2-core-media = { version = "0.3", default-features = false, features = [
+    "std", "CMSampleBuffer", "CMTime", "objc2", "objc2-core-video",
+] }
+objc2-core-video = { version = "0.3", default-features = false, features = [
+    "std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std", "NSArray", "NSEnumerator", "NSError", "NSString", "objc2-core-foundation",
+] }
+objc2-screen-capture-kit = { version = "0.3", default-features = false, features = [
+    "std", "block2", "dispatch2", "libc", "objc2-core-foundation", "objc2-core-graphics",
+    "objc2-core-media", "SCError", "SCShareableContent", "SCStream",
+] }
+scopeguard = "1"

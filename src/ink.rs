@@ -1,6 +1,6 @@
 //! The drawing model: the strokes, the history of their changes and the commands that make them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -231,7 +231,7 @@ pub enum Command {
     Visibility { visible: bool },
     /// What is shared is something else now, of this size in points, so the drawing and its history
     /// are dropped. Only the computer sends it.
-    Share { screen: [f32; 2] },
+    Share { share: u32, screen: [f32; 2] },
     /// What is shared now has this size in points, or nothing is shared. Only the computer sends it.
     Screen { screen: Option<[f32; 2]> },
 }
@@ -265,6 +265,8 @@ fn is_text(text: &str) -> bool {
 }
 
 pub struct Ink {
+    /// Changes only when a new source starts, even if it is the same size as the last one.
+    pub share: u32,
     /// Size in points of what is shared, if something is.
     screen: Option<[f32; 2]>,
     /// From bottom to top.
@@ -272,8 +274,8 @@ pub struct Ink {
     /// The steps that undo and redo perform, the next one last.
     undo: Vec<Step>,
     redo: Vec<Step>,
-    current: Option<Stroke>,
-    path: Path,
+    /// One stroke per connection. Stroke IDs alone can collide between tablets.
+    current: BTreeMap<u64, (Stroke, Path)>,
     /// While unset the overlay paints nothing, so nobody at the computer notices the drawing.
     visible: bool,
     layers: Layers,
@@ -282,7 +284,7 @@ pub struct Ink {
 impl Ink {
     pub fn new(layers: Layers) -> Self {
         let (strokes, undo, redo) = Default::default();
-        Self { screen: None, strokes, undo, redo, current: None, path: Path::default(), visible: true, layers }
+        Self { share: 0, screen: None, strokes, undo, redo, current: BTreeMap::new(), visible: true, layers }
     }
 
     pub fn screen(&self) -> Option<[f32; 2]> {
@@ -302,21 +304,30 @@ impl Ink {
         self.visible
     }
 
+    pub fn drawing(&self, pen: u64) -> bool {
+        self.current.contains_key(&pen)
+    }
+
+    pub fn active(&self) -> Vec<(u64, Stroke)> {
+        self.current.iter().map(|(&pen, (stroke, _))| (pen, stroke.clone())).collect()
+    }
+
     /// Changes the drawing. web/app.js follows the same rules in `apply`.
-    pub fn apply(&mut self, command: Command) {
+    pub fn apply(&mut self, pen: u64, command: Command) {
         match command {
             Command::Begin { id, tool, color, width, opacity, fill } => {
-                self.finish_current();
+                self.finish_current(pen);
                 let number = (tool == Tool::Number).then(|| self.next_number());
                 let points = Vec::new();
-                self.current = Some(Stroke {
+                let stroke = Stroke {
                     id, tool, color, width, opacity, fill, number, points, text: None, rendered: None,
                     transform: Transform::IDENTITY, group: 0, bold: false, background: false,
-                });
+                };
+                self.current.insert(pen, (stroke, Path::default()));
             }
             Command::Points { points } => {
                 let screen = self.painted();
-                if let Some(stroke) = &mut self.current {
+                if let Some((stroke, path)) = self.current.get_mut(&pen) {
                     let start = stroke.points.len();
                     stroke.points.extend(points);
                     // A shape keeps the two corners it is dragged between.
@@ -324,19 +335,22 @@ impl Ink {
                         stroke.points.drain(1..stroke.points.len() - 1);
                     }
                     if let Some(screen) = screen {
-                        self.path.draw(stroke, screen, start, &self.layers);
+                        path.draw(pen, stroke, screen, start, &self.layers);
                     }
                 }
             }
-            Command::End => self.finish_current(),
-            Command::Cancel => self.clear_current(),
+            Command::End => self.finish_current(pen),
+            Command::Cancel => {
+                self.current.remove(&pen);
+                self.layers.clear_current(pen);
+            }
             Command::Text { id, color, size, at: [x, y], text } => {
                 let (tool, fill, points) = (Tool::Text, Fill::Outline, vec![[x, y, 0.5]]);
                 let (width, opacity, number, text) = (size, 1.0, None, Some(text));
                 self.add(Stroke {
                     id, tool, color, width, opacity, fill, number, points, text, rendered: None,
                     transform: Transform::IDENTITY, group: 0, bold: false, background: false,
-                });
+                }, None);
             }
             Command::Edit { changes, .. } => {
                 // A stale or ambiguous selection must not edit just part of a group.
@@ -364,21 +378,22 @@ impl Ink {
                 }
             }
             Command::Undo => {
-                self.finish_current();
+                self.finish_current(pen);
                 if let Some(step) = self.undo.pop() {
                     let back = self.perform(step);
                     self.redo.push(back);
                 }
             }
             Command::Redo => {
-                self.finish_current();
+                self.finish_current(pen);
                 if let Some(step) = self.redo.pop() {
                     let back = self.perform(step);
                     self.undo.push(back);
                 }
             }
             Command::Clear => {
-                self.clear_current();
+                self.current.clear();
+                self.layers.clear_pens();
                 if !self.strokes.is_empty() {
                     self.change(Step::Remove((0..self.strokes.len()).collect()));
                 }
@@ -395,14 +410,20 @@ impl Ink {
                 }
                 self.paint_all();
             }
-            Command::Screen { screen } => {
-                self.screen = screen;
+            Command::Screen { screen: Some(screen) } => {
+                self.screen = Some(screen);
                 self.layers.point(None);
                 self.paint_all();
             }
-            Command::Share { screen } => {
-                self.screen = Some(screen);
-                self.current = None;
+            Command::Share { .. } | Command::Screen { screen: None } => {
+                self.screen = if let Command::Share { screen, share } = command {
+                    self.share = share;
+                    Some(screen)
+                } else {
+                    None
+                };
+                self.current.clear();
+                self.layers.clear_pens();
                 self.strokes.clear();
                 self.undo.clear();
                 self.redo.clear();
@@ -469,28 +490,23 @@ impl Ink {
         1 + self.strokes.iter().filter_map(|stroke| stroke.number).max().unwrap_or(0)
     }
 
-    fn finish_current(&mut self) {
-        let Some(mut stroke) = self.current.take() else { return };
+    fn finish_current(&mut self, pen: u64) {
+        let Some((mut stroke, _)) = self.current.remove(&pen) else { return };
         if stroke.draws() {
             if stroke.tool == Tool::Number {
                 stroke.number = Some(self.next_number());
             }
-            self.add(stroke);
+            self.add(stroke, Some(pen));
+        } else {
+            self.layers.clear_current(pen);
         }
-        self.clear_current();
-    }
-
-    fn clear_current(&mut self) {
-        self.current = None;
-        self.path.clear();
-        self.layers.clear_current();
     }
 
     /// Puts a finished stroke on top, as a step of the history.
-    fn add(&mut self, mut stroke: Stroke) {
+    fn add(&mut self, mut stroke: Stroke, pen: Option<u64>) {
         if let Some(screen) = self.painted() {
             let rendered = stroke.render(screen);
-            self.layers.add(rendered, stroke.tool != Tool::Text);
+            self.layers.add(rendered, pen);
         }
         self.strokes.push(stroke);
         self.undo.push(Step::Remove(vec![self.strokes.len() - 1]));
@@ -511,11 +527,12 @@ impl Ink {
             None => Vec::new(),
         };
         self.layers.show_finished(|finished| std::mem::swap(finished, &mut next));
-        if let (Some(stroke), Some(screen)) = (&self.current, screen) {
-            self.path.draw(stroke, screen, 0, &self.layers);
+        if let Some(screen) = screen {
+            for (&pen, (stroke, path)) in &mut self.current {
+                path.draw(pen, stroke, screen, 0, &self.layers);
+            }
         } else {
-            self.path.clear();
-            self.layers.clear_current();
+            self.layers.clear_pens();
         }
     }
 }

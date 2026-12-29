@@ -53,7 +53,7 @@ pub struct Snapshots {
 impl Snapshots {
     /// Keeps a picture with its drawing and returns how many were taken so far. Encoding takes a
     /// while, so don't call it on a thread that has to stay responsive.
-    pub fn add(&self, image: RgbaImage, kind: Kind) -> Result<u64, Box<dyn Error>> {
+    pub fn add(&self, image: RgbaImage, kind: Kind, current: impl FnOnce() -> bool) -> Result<u64, Box<dyn Error>> {
         // To the second: several are often taken in one minute, one after another.
         let time = chrono::Local::now().format("%H:%M:%S").to_string();
         let png = screen::png(&image)?;
@@ -65,6 +65,7 @@ impl Snapshots {
         let preview = Pixels::from_rgba(preview_width, preview_height, preview.into_raw());
 
         let mut inner = self.lock();
+        if !current() { return Err("the share ended while saving the snapshot".into()) }
         let id = inner.taken;
         inner.taken += 1;
         inner.kept.push(Arc::new(Snapshot { id, width, height, kind, time, png, preview }));

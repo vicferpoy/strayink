@@ -11,6 +11,7 @@ use rune::{AppHandle, Cx, El, Key, KeyEvent, Live, Mods, Transition, Tx, el, row
 use super::drawer::{self, Depth, Moves};
 use super::style;
 use super::{HEADER, State};
+use crate::bar::Owner;
 use crate::snapshots::viewer::{self, Event, Shows, Viewer};
 use crate::snapshots::{Change, Clothesline, Embeds, Host, Snapshots, Stamp, WINDOW};
 
@@ -100,6 +101,10 @@ impl Shelf {
 
     /// The line itself, behind the page. `empty` is what it says while nothing hangs from it.
     pub fn view(&self, empty: &'static str, cx: &mut Cx<State>) -> Option<El> {
+        // Opening starts the drawer before the line gets its first view.
+        if !self.line.out() {
+            self.line.set_reduced(cx.is_reduced_motion());
+        }
         self.line.out().then(|| {
             let line = el()
                 .key(FOCUS)
@@ -166,10 +171,11 @@ impl Embeds for State {
         shelf.line.view_picture(id);
         let Some(scene) = shelf.line.scene() else { return };
         shelf.sent = shelf.line.stamp();
+        shelf.viewer.set_reduced(shelf.line.reduced());
         shelf.viewer.show(scene, keys);
         shelf.viewer.start(tx);
         // The paper goes in the same frame as the copy over it shows.
-        shelf.line.away = Some(id);
+        shelf.line.take_paper();
         self.moved(tx);
     }
 
@@ -269,9 +275,17 @@ impl State {
         shelf.line.retract();
         shelf.depth.set_open(false);
         shelf.depth.settle();
-        shelf.line.put_away();
         (shelf.clock, shelf.usable) = (None, false);
         self.control.actions.bar.window_done();
+        self.put_away_line();
+    }
+
+    fn put_away_line(&mut self) {
+        // The bar may have taken the line while it was closing here.
+        if *self.control.actions.bar.owner().borrow() == Owner::Neither {
+            self.shelf.line.forget();
+        }
+        self.shelf.line.put_away();
     }
 
     fn drop_photo(&mut self) {
@@ -310,10 +324,10 @@ impl State {
     fn publish(&mut self) -> bool {
         let shelf = &mut self.shelf;
         if !shelf.depth.open() && !shelf.depth.moving() && shelf.line.out() {
-            shelf.line.put_away();
             shelf.extras.set(0.0);
             shelf.usable = false;
             shelf.moves.set(0.0);
+            self.put_away_line();
             return true;
         }
         let depth = shelf.depth.shown();
@@ -394,12 +408,15 @@ impl State {
         let shelf = &mut self.shelf;
         let mut deleted = None;
         match event {
-            Event::Close { keys } => {
-                shelf.line.close_viewer(keys);
+            Event::Close { keys, confirm_clear } => {
+                shelf.line.close_viewer(keys, confirm_clear);
                 if let Some(scene) = shelf.line.scene() {
                     shelf.viewer.close(scene.origin, tx);
+                    shelf.focus_after = Some((FOCUS, false));
+                } else if confirm_clear {
+                    shelf.viewer.dismiss(tx);
+                    shelf.focus_after = Some(("undo", keys));
                 }
-                shelf.focus_after = Some((FOCUS, false));
             }
             Event::Landed => {
                 shelf.viewer.clear();
@@ -418,6 +435,8 @@ impl State {
                 if matches!(event, Event::Delete) && shelf.line.viewing().is_none() {
                     shelf.viewer.dismiss(tx);
                     shelf.focus_after = Some(("undo", tx.by_keys()));
+                } else if matches!(event, Event::Undo) && shelf.line.viewing().is_none() {
+                    shelf.focus_after = Some((FOCUS, false));
                 }
             }
         }

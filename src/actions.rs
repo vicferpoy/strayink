@@ -13,7 +13,7 @@ use crate::bar;
 /// How long the app has to quit by itself before the process is ended.
 const QUIT_GRACE: Duration = Duration::from_secs(3);
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     /// Shows or hides the drawing on this computer.
     ToggleInk,
@@ -30,8 +30,8 @@ pub enum Action {
     HideBar,
     /// Leaves nothing in sight but the icon next to the clock.
     Minimize,
-    /// Brings the window back.
-    Open,
+    /// Brings the window back with the tray's activation token, if it supplied one.
+    Open(Option<String>),
     Quit,
 }
 
@@ -55,20 +55,20 @@ impl Actions {
             Action::StopSharing => self.sharing.stop(),
             Action::ChangeSource => self.window.update(|state, tx| {
                 state.change(tx);
-                state.show();
+                state.show(None);
             }),
             Action::Snapshots => self.bar.toggle_snapshots(),
             Action::Connect => {
                 self.canvas.clear_lost();
                 self.window.update(|state, tx| {
                     state.connect(tx);
-                    state.show();
+                    state.show(None);
                 });
             }
             Action::ShowBar => self.sharing.set_bar(BarMode::Shown),
             Action::HideBar => self.sharing.set_bar(BarMode::Hidden),
             Action::Minimize => self.window.update(|state, tx| state.minimize(tx)),
-            Action::Open => self.window.update(|state, _| state.show()),
+            Action::Open(token) => self.window.update(move |state, _| state.show(token)),
             Action::Quit => {
                 // Tell tablets before quitting, so even a forced exit leaves them knowing why.
                 self.canvas.quit();

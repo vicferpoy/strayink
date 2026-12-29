@@ -4,6 +4,8 @@
 const SIZE = "strayink.text-size";
 const DEFAULT_SIZE = 28;
 const CHARACTERS = 500;
+/** The computer counts every line, including blank lines and those added by `layOut`. */
+export const TEXT_LINES = 500;
 
 const byId = (id) => document.getElementById(id);
 
@@ -24,7 +26,7 @@ function clean(value) {
   return /[^\s\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(text) ? text : "";
 }
 
-/** Whether `text` is longer than the computer takes. It counts characters, not their line breaks. */
+/** The character limit excludes line breaks. `layOut` checks the line limit as it wraps. */
 export const tooLong = (text) => [...text.replaceAll("\n", "")].length > CHARACTERS;
 
 /** Builds the panel. What closing it does with its text is up to whoever opens it. */

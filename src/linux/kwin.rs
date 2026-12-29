@@ -48,9 +48,7 @@ impl Capture {
     fn install(&mut self, permit: Permit) -> bool {
         if self.active.is_some() || self.control_drag.is_some()
             || !self.pending.as_ref().is_some_and(|p| p.same(&permit)) { return false }
-        self.pending = None;
-        self.active = Some(permit);
-        true
+        permit.while_live(|| self.active = self.pending.take())
     }
 }
 
@@ -126,10 +124,29 @@ pub fn marker() -> rune::El {
 
 pub fn checking() -> bool { CHECKING.load(Ordering::Acquire) }
 
-pub fn available() -> bool {
+fn plasma() -> bool {
     !ashpd::is_sandboxed()
         && std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
         && std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|s| s.split(':').any(|name| name == "KDE"))
+}
+
+// The chooser only reads the version. A click must check the current owner
+// again on the script's own connection before making any changes.
+pub async fn available() -> bool {
+    plasma() && super::temp::directory().is_some()
+        && matches!(timeout(CHECK, supported_owner()).await, Ok(Ok(_)))
+}
+
+async fn supported_owner() -> Result<(Connection, String), Box<dyn std::error::Error + Send + Sync>> {
+    let bus = Connection::session().await?;
+    let owner = DBusProxy::new(&bus).await?.get_name_owner(KWIN.try_into()?).await?.to_string();
+    let info: String = Proxy::new(&bus, owner.as_str(), "/KWin", KWIN).await?
+        .call("supportInformation", &()).await?;
+    let version = info.lines().find_map(|line| line.strip_prefix("KWin version: ")).unwrap_or_default();
+    if !version.strip_prefix("6.").and_then(|v| v.split('.').next()?.parse::<u32>().ok()).is_some_and(|v| v >= 6) {
+        return Err(std::io::Error::from(std::io::ErrorKind::Unsupported).into());
+    }
+    Ok((bus, owner))
 }
 
 // A watch receiver can skip replies. Keep evidence of every absence since a
@@ -165,6 +182,7 @@ enum Phase { Loading, Armed, Stopping, Released }
 
 struct Witness {
     owner: String,
+    permit: Permit,
     pulse: watch::Sender<Pulse>,
     preview: watch::Sender<i32>,
     phase: watch::Sender<Phase>,
@@ -179,8 +197,7 @@ impl Witness {
         if header.sender().map(|name| name.as_str()) != Some(self.owner.as_str()) { return false }
         self.phase.send_if_modified(|phase| {
             if *phase != Phase::Loading { return false }
-            *phase = Phase::Armed;
-            true
+            self.permit.while_live(|| *phase = Phase::Armed)
         })
     }
 
@@ -232,7 +249,7 @@ impl Guard {
     pub async fn install(
         control: rune::AppHandle<crate::control::State>, permit: Permit,
     ) -> Result<Self, Failure> {
-        if !available() { return Err(Failure::Script) }
+        if !plasma() { return Err(Failure::Script) }
         timeout(Duration::from_secs(6), Self::load(control, permit)).await.map_err(|_| Failure::Script)?
             .map_err(|_| Failure::Script)
     }
@@ -246,8 +263,7 @@ impl Guard {
     async fn load(
         control: rune::AppHandle<crate::control::State>, permit: Permit,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let bus = Connection::session().await?;
-        let owner = DBusProxy::new(&bus).await?.get_name_owner(KWIN.try_into()?).await?.to_string();
+        let (bus, owner) = supported_owner().await?;
         // A timed-out unload is not proof of teardown. Never overlap two
         // scripts on the same compositor, even on a rapid cancel and retry.
         let retiring = CAPTURE.lock().unwrap().retiring.clone();
@@ -256,17 +272,13 @@ impl Guard {
                 .call("isScriptLoaded", &(&name,)).await?;
             if loaded { return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists).into()) }
         }
-        let info: String = Proxy::new(&bus, owner.as_str(), "/KWin", KWIN).await?
-            .call("supportInformation", &()).await?;
-        let version = info.lines().find_map(|line| line.strip_prefix("KWin version: ")).unwrap_or_default();
-        if !version.strip_prefix("6.").and_then(|v| v.split('.').next()?.parse::<u32>().ok()).is_some_and(|v| v >= 6) {
-            return Err(std::io::Error::from(std::io::ErrorKind::Unsupported).into());
-        }
         let (pulse, rx) = watch::channel(Pulse::default());
         let (preview, revision) = watch::channel(0);
         let (demand, wanted) = watch::channel(0);
         let phase = watch::Sender::new(Phase::Loading);
-        bus.object_server().at("/app/strayink", Witness { owner: owner.clone(), pulse, preview, phase: phase.clone(), wanted }).await?;
+        bus.object_server().at("/app/strayink", Witness {
+            owner: owner.clone(), permit: permit.clone(), pulse, preview, phase: phase.clone(), wanted,
+        }).await?;
         let pid = std::process::id();
         let address = bus.unique_name().ok_or(std::io::ErrorKind::NotConnected).map_err(std::io::Error::from)?.as_str();
         let name = format!("strayink-{pid}-{}", address.replace([':', '.'], "_"));
@@ -404,8 +416,28 @@ fn external_dialog_invalidates_pending_and_active_monitors_until_the_last_callba
     assert!(!capture.lock().unwrap().install(pending.clone()));
     assert!(!pending.verified_monitor());
 
+    // Cancel revokes directly, without removing the choice from Capture.
+    let canceled = capture.lock().unwrap().choose().unwrap();
+    canceled.revoke();
+    assert!(!capture.lock().unwrap().install(canceled));
+
+    let call = zbus::Message::method_call("/app/strayink", "Arm").sender(":1.23").build(&()).unwrap();
+    let witness = |permit: &Permit| Witness {
+        owner: ":1.23".to_owned(), permit: permit.clone(),
+        pulse: watch::Sender::new(Pulse::default()), preview: watch::Sender::new(0),
+        phase: watch::Sender::new(Phase::Loading), wanted: watch::channel(0).1,
+    };
+    let loading = capture.lock().unwrap().choose().unwrap();
+    let late = witness(&loading);
+    assert!(capture.lock().unwrap().install(loading.clone()));
+    loading.revoke();
+    assert!(!late.arm(call.header()));
+    assert!(*late.phase.borrow() == Phase::Loading);
+    capture.lock().unwrap().active.take();
+
     let permit = capture.lock().unwrap().choose().unwrap();
     assert!(capture.lock().unwrap().install(permit.clone()));
+    assert!(witness(&permit).arm(call.header()));
     assert!(permit.verified_monitor());
     let dialog = Dialog::begin(&capture);
     assert!(!permit.allowed());

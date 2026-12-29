@@ -96,8 +96,6 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)).map_err(PortTaken)?;
     let token = new_token()?;
-    let host = server::lan_address().unwrap_or(Ipv4Addr::LOCALHOST);
-    let url = format!("http://{host}:{PORT}/#{token}");
     let usb_url = format!("http://localhost:{PORT}/#{token}");
     let usb_command = format!("adb reverse tcp:{PORT} tcp:{PORT}");
 
@@ -148,12 +146,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         #[cfg(not(target_os = "linux"))]
         let stalled = canvas.stalled().clone();
         #[cfg(not(target_os = "linux"))]
-        let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), sharing.status(), stalled);
+        let screen = Screen::spawn(runtime.clone(), tablets.subscribe(), sharing.clone(), stalled);
         let window = app.handle();
         let actions = Actions { canvas: canvas.clone(), sharing: sharing.clone(), window, bar: bar::Handle::default() };
         bar::install(&mut app, &runtime, actions.clone(), tablets.subscribe(), snapshots.clone());
         let control = Control {
-            url,
+            token: token.clone(),
             usb_url,
             usb_command,
             canvas: canvas.clone(),
@@ -167,10 +165,14 @@ fn run() -> Result<(), Box<dyn Error>> {
         };
         let app = control::install(app, control);
         let window = app.handle();
-        let copy: server::CopyImage = Arc::new(move |image, done| {
+        let copy: server::CopyImage = Arc::new(move |image, export, done| {
             window.update(move |_, tx| {
                 // A stalled window may wake after the tablet's request has timed out.
                 if done.is_closed() {
+                    return;
+                }
+                if !export.current() {
+                    done.send(false).ok();
                     return;
                 }
                 let content = ClipboardContent::new("").with_image(image);

@@ -211,15 +211,12 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
   margin-block: 10px;
   padding: 4px;
 }
-.collapsed :is(.row, .cluster) { display: contents; }
-.collapsed .sep, .collapsed button:not(#expand, #undo, #visibility, #freeze, #zoom) { display: none !important; }
+.collapsed > .cluster { display: contents; }
+.collapsed .row, .collapsed .sep, .collapsed button:not(#expand, #undo, #visibility, #freeze, #zoom) { display: none !important; }
 .collapsed #expand { display: flex !important; }
 #dock.collapsed #expand { inline-size: auto; gap: 12px; padding-inline: 14px; }
 #expand .dot { width: 20px; height: 20px; outline: 2px solid var(--paper); outline-offset: 2px; }
-/* One order for either hand, so the dividers of undo stay between its neighbors. */
-.collapsed #undo { order: 1; position: relative; margin-inline: 14px; }
-.collapsed #visibility { order: 2; }
-.collapsed #freeze { order: 3; }
+.collapsed #undo { position: relative; margin-inline: 14px; }
 .collapsed #undo::before, .collapsed #undo::after {
   content: "";
   position: absolute;
@@ -273,7 +270,7 @@ body:has(#shapes-panel:popover-open) #shapes .caret { transform: rotate(180deg);
 }
 
 @media (width < 460px) {
-  #dock.collapsed #zoom { order: 4; position: static; }
+  #dock.collapsed #zoom { position: static; }
 }
 
 /* ---- Panels --------------------------------------------------------------- */

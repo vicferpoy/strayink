@@ -13,28 +13,30 @@ For strokes and messages, see [drawing.md](drawing.md).
 - **Each tablet zooms its own view.** `area` in `web/app.js` is where the whole screen falls on the
   canvas. Trace through it, and send positions relative to the screen.
 - **Freeze frame is local.** Close only `/screen` and keep the clean background and its size. Ink stays
-  shared. Defer window resizes until resuming, when a new socket gets a whole picture. A change of
-  source, a stop or a lost connection ends the freeze.
+  shared. Defer window resizes until resuming, when a new `/screen` socket for the current `share`
+  gets a whole picture. A change of source, a stop or a lost connection ends the freeze.
 - **Commit finished ink through `live` and rebuild the ink layers once on return or first input.**
   In Chrome, `visible` is desynchronized, and updating only a dirty box after returning to the tab
   or on first contact, or painting a shape directly onto `finished`, can leave pixels outside the
-  box black or clip earlier ink. `restorePicture` re-presents the full canvas on foreground return
-  and first contact, and `recoverStroke` runs one full `redraw()` on the first added stroke,
-  switching from `"any"` to `"local"` when a peer sent that stroke so the tab still recovers on its
-  own first local stroke or note (`contextrestored` on `canvas`, `finished` or `live` re-arms
-  `recoverStroke` and repaints those ink layers, without recovering `background` or providing
-  general GPU recovery). Outside that recovery pass, `add` traces any missing final samples (always
-  re-tracing shapes and markers) into the stroke's `bounds` on `live` and copies that box onto
-  `finished`, presenting the full canvas after shapes and markers in case the preview shrank, and
-  paints directly onto `finished` only when an incoming note arrives while `current` still owns
-  `live` or when `live` has lost its context.
+  box black or clip earlier ink. Active pens stack in connection order. The top active stroke owns
+  `live`, and any earlier active strokes paint onto `composed` in `present`. `restorePicture`
+  re-presents the full canvas on foreground return and first contact, and `recoverStroke` runs one
+  full `redraw()` on the first added stroke, switching from `"any"` to `"local"` when a peer sent
+  that stroke so the tab still recovers on its own first local stroke or note (`contextrestored` on
+  `canvas`, `finished` or `live` re-arms `recoverStroke` and repaints those ink layers, without
+  recovering `background` or providing general GPU recovery). Outside that recovery pass, `add`
+  traces any missing final samples (always re-tracing shapes and markers) into the stroke's `bounds`
+  on `live` and copies that box onto `finished`, presenting the full canvas after shapes and markers
+  in case the preview shrank, and paints directly onto `finished` only when another active stroke
+  still owns `live` or when `live` has lost its context.
 
 ## Nothing may stay over the canvas
 
 It would lose its low latency.
 
 - The toolbar takes its own space, also in portrait, where `park` in `web/app.js` moves it down to the
-  picture.
+  picture. Folding puts the kept controls in one fixed order for both hands and every width, and
+  expanding restores the arranged layout.
 - Panels, notices and hints lie over the canvas only for a moment. A pen that touches the screen removes
   them at once and draws (`toolbar.contact()`). No animation may delay it, one that is leaving takes no
   input, and only `transform` and `opacity` move.
@@ -46,7 +48,11 @@ It would lose its low latency.
 - `web/selection.js` measures the finished ink in screen points and the handles in CSS pixels. A
   marquee takes marks whose centers lie inside it. Picking a member includes the whole group.
 - Paint the frame only in `present`, after the ink. A drag previews locally from the original strokes,
-  commits once on lift and rolls back on cancellation, including when a second finger starts a pinch.
+  commits once on lift and rolls back on cancellation, including when a second finger starts a
+  pinch or a peer change updates the drawing.
+- Picking or scrubbing in the color panel stages one recolor for the selection and commits it when
+  the panel closes, including on canvas contact. Losing the connection or share, or a peer change
+  to which strokes are selected, discards the staged color.
 - Editing borrows the text field. Apply updates that note and Cancel or dismissal leaves it alone.
   Restore the previous draft and size either way. Open the keyboard on click or touchend, after the
   browser has dismissed popovers for the lift.

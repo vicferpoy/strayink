@@ -8,7 +8,7 @@ use rune::{
     OverlaySpec, Tx,
 };
 
-use super::{Bar, Handle};
+use super::{Bar, Handle, Owner};
 use crate::screen;
 use crate::snapshots::Embeds;
 use crate::snapshots::viewer::{self, Event, Scene, Viewer};
@@ -96,7 +96,7 @@ impl Bar {
         if number != self.openings || self.line.viewing().is_none() {
             return;
         }
-        self.line.away = self.line.viewing();
+        self.line.take_paper();
         self.stale = true;
         self.animate(tx);
         let (Some(bar), Some(viewer)) = (self.handle.overlay.get(), self.viewer.clone()) else { return };
@@ -106,12 +106,18 @@ impl Bar {
     /// What was done in the viewer.
     fn heard(&mut self, event: Event, tx: &mut Tx) {
         let Some(overlay) = self.viewer.clone() else { return };
+        // Between landing and the bar's next frame, the viewer can still receive the line's keys.
+        let returning = self.line.viewing().is_some();
+        if !returning && matches!(event, Event::Close { .. } | Event::Undo)
+            && (!self.motion.line() || *self.handle.owner().borrow() != Owner::Bar) { return }
         let mut deleted = None;
         match event {
-            Event::Close { keys } => {
-                self.line.close_viewer(keys);
+            Event::Close { keys, confirm_clear } => {
+                self.line.close_viewer(keys, confirm_clear);
                 if let Some(scene) = self.scene() {
                     overlay.update(move |viewer, tx| viewer.close(scene.origin, tx));
+                } else if confirm_clear && returning {
+                    overlay.update(|viewer, tx| viewer.dismiss(tx));
                 }
             }
             Event::Landed => self.land(),
@@ -155,18 +161,35 @@ impl Bar {
         self.motion.wake();
         let Some(viewer) = self.viewer.clone() else { return };
         let number = self.openings;
-        let done = move |bar: &mut Bar| {
+        let owner = self.handle.owner();
+        let done = move |bar: &mut Bar, presented: bool| {
             // Unless it was opened again meanwhile.
             if number == bar.openings {
                 #[cfg(target_os = "linux")]
                 if super::dragging() { return }
                 put_away(&viewer);
                 bar.line.free_full();
+                // Hiding the viewer need not return focus to the window holding the line's keys.
+                if !presented { return }
+                let handle = bar.handle.clone();
+                viewer.after_hidden(move |_, _| {
+                    handle.update(move |bar, tx| {
+                        tx.live_only();
+                        #[cfg(target_os = "linux")]
+                        if super::dragging() { return }
+                        if number == bar.openings && bar.motion.line() && !bar.line.saving
+                            && matches!(owner.has_changed(), Ok(false)) && *owner.borrow() == Owner::Bar
+                            && let Some(keys) = bar.handle.keys.get()
+                        {
+                            keys.request_keys();
+                        }
+                    });
+                });
             }
         };
         match self.handle.overlay.get() {
-            Some(bar) => bar.after_presented(move |bar, _, _| done(bar)),
-            None => done(self),
+            Some(bar) => bar.after_presented(move |bar, outcome, _| done(bar, outcome.is_presented())),
+            None => done(self, false),
         }
     }
 
