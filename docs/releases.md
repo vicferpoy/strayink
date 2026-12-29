@@ -42,12 +42,14 @@ or rejecting the `release` deployment in GitHub are the only manual steps.
 
 ## Publish and recovery
 
-- After approval, the publish job verifies the authorized `main` run, refuses a stale `main` if
-  the branch moved, checks `release.bundle`, `notes.md` and `dist/` checksums, may create a
-  temporary `release/v<version>` branch and draft release with `GITHUB_TOKEN` to upload and verify
-  every asset, then atomically advances `main` and `v<version>`, removes `release/v<version>` and
-  publishes the release.
-- For interrupted publication or transient runner failures, rerun failed jobs from the same
-  workflow run. If `main` moved or the candidate needs changes, reject the deployment, land the
-  fix on `main` and start a new run. Never overwrite or replace an existing tag or published
-  release.
+- After approval, the publish job verifies the authorized `main` run and checks `release.bundle`,
+  `notes.md` and `dist/` checksums. If `main` moved while waiting for approval, it stops without
+  touching refs or releases. Otherwise it uses `GITHUB_TOKEN` to push a temporary
+  `release/v<version>` branch, create a draft release, upload and verify every asset, atomically
+  advance `main` and `v<version>` while removing `release/v<version>`, and publish the release.
+- Rerun failed jobs of the same workflow run for a temporary outage or failed upload. For an
+  obsolete candidate or one needing fixes, start over on the new `main`. If `main` moved during
+  upload after approval, atomic promotion refuses the ref update and can leave the verified draft
+  and `release/v<version>` branch behind, which a fresh run for that version will refuse. Inspect
+  them and remove only those belonging to the abandoned candidate before reusing the version. Never
+  replace an unrelated branch, tag or published release.
