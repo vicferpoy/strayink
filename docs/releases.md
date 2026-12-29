@@ -8,8 +8,8 @@ or rejecting the `release` deployment in GitHub are the only manual steps.
 
 - Keep user-facing changes under `## Unreleased` in `CHANGELOG.md`. Open **Actions → Release
   packages → Run workflow** on `main` and enter a bare `X.Y.Z` `version` higher than `Cargo.toml`,
-  such as `0.3.0` without `v`. Leave `include_linux` off unless attaching both Linux testing `.deb`
-  packages after physical GPU checks on this candidate.
+  such as `0.3.0` without `v`. Leave `include_linux` off unless opting in to attach both
+  experimental Linux Wayland `.deb` packages to the release.
 - Leaving `version` blank with `include_linux` off builds packages only (with a
   `~testYYYYMMDDHHMMSS` UTC Debian suffix), as do `release/v*` pushes and the `release` event
   fallback when `SHA256SUMS.txt` is absent. Entering a `version` outside `main` rehearses the
@@ -32,13 +32,12 @@ or rejecting the `release` deployment in GitHub are the only manual steps.
 - Recommended smoke checks on `dist/` downloads include opening Strayink on a clean machine,
   pairing a device, drawing with a pen, saving a snapshot and testing an upgrade in place after
   quitting Strayink, keeping pairing links and QR codes out of logs and screenshots.
-- Required when `include_linux` is enabled — verify `SHA256SUMS.txt` and test
-  `strayink_<version>_amd64.deb` from `dist/` on a physical `x86_64` Linux PC with a real GPU
-  across launch, Wayland **Window** sharing and KDE Plasma **Screen** sharing before approving.
-  Each path must either stream clean frames or fail visibly without sending an unsafe frame. Keep
-  Linux framed as testing, and claim GPU support in release notes only when clean captured frames
-  are verified on that machine. Approving with `include_linux` enabled certifies those checks for
-  this candidate.
+- Linux `.deb` packages are experimental with unverified GPU capture, so release notes make no GPU
+  support claims and remind users to check the shared picture before sharing sensitive material.
+  Testing `strayink_<version>_amd64.deb` (verified against `SHA256SUMS.txt`) on a physical
+  `x86_64` Linux PC with a real GPU across launch, Wayland **Window** sharing and KDE Plasma
+  **Screen** sharing — checking that each path streams clean frames or fails visibly without
+  sending an unsafe frame — is recommended and not required for publication.
 
 ## Publish and recovery
 

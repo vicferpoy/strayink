@@ -138,9 +138,7 @@ def stage(version, linux, commit):
         else:
             print("Review the release-candidate artifact before approving deployment to release.\n", file=summary)
         if linux:
-            print("**Includes both Linux testing packages.** Approval certifies launch, Wayland Window and KDE "
-                  "Plasma Screen checks on a physical x86_64 PC with a real GPU. The amd64 candidate must share "
-                  "clean frames or fail visibly before transmitting any unsafe frame.\n", file=summary)
+            print("**Includes both experimental Linux packages.** GPU capture is unverified.\n", file=summary)
         print((CANDIDATE / "notes.md").read_text(encoding="utf-8"), file=summary)
         print("~~~\n" + sums + "~~~", file=summary)
 
@@ -150,6 +148,10 @@ def api(path, *args):
     return json.loads(subprocess.check_output(["gh", "api", endpoint, *args]))
 
 
+def asset_label(name):
+    return f"{name} (experimental)" if name.endswith(".deb") else ""
+
+
 def verify_assets(release, expected, commit, notes):
     if release["target_commitish"] != commit or release["body"].strip() != notes.strip():
         raise SystemExit("A different release already exists for this version.")
@@ -157,6 +159,8 @@ def verify_assets(release, expected, commit, notes):
         name = asset["name"]
         if name not in expected or asset["state"] != "uploaded" or asset["digest"] != expected[name]:
             raise SystemExit(f"Unexpected or damaged release asset: {name}")
+        if (asset.get("label") or "") != asset_label(name):
+            raise SystemExit(f"Unexpected release label for {name}")
     return expected.keys() - {asset["name"] for asset in release["assets"]}
 
 
@@ -200,7 +204,11 @@ def publish(version, linux, commit):
         raise SystemExit("Refusing to modify a published release.")
     endpoint = f"releases/{release['id']}"
     if missing:
-        subprocess.check_call(["gh", "release", "upload", tag, *(dist / name for name in sorted(missing))])
+        files = []
+        for name in sorted(missing):
+            label = asset_label(name)
+            files.append(f"{dist / name}#{label}" if label else dist / name)
+        subprocess.check_call(["gh", "release", "upload", tag, *files])
     draft = api(endpoint)
     if not draft["draft"] or draft["tag_name"] != tag or verify_assets(draft, expected, commit, notes):
         raise SystemExit("Incomplete draft. Retry the failed job.")

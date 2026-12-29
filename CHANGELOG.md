@@ -4,10 +4,11 @@
 
 ### Added
 
-- On Linux Wayland (in testing from source or a CI `.deb`), share an application **Window** through
-  the desktop portal and PipeWire, or enable a temporary KWin script on unsandboxed KDE Plasma 6.6+
-  Wayland to share a **Screen** or **Region** with on-screen ink and automatic pauses during known
-  desktop previews. Show live ink in calls across all three modes with **Strayink presentation**.
+- On Linux Wayland (experimental, from source or a `.deb` build, with unverified GPU capture),
+  share an application **Window** through the desktop portal and PipeWire, or enable a temporary
+  KWin script on unsandboxed KDE Plasma 6.6+ Wayland to share a **Screen** or **Region** with
+  on-screen ink and automatic pauses during known desktop previews. Show live ink in calls across
+  all three modes with **Strayink presentation**.
 - Fit narrow or short displays across Windows, macOS and Linux, with a `480 × 328` logical-point
   minimum window, a single-column session layout, a two-row unfolded bar and a compact snapshots
   drawer.

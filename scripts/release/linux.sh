@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the native Debian testing package and verify its launcher and contents.
+# Build the native experimental Debian package and verify its launcher and contents.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 binary=${STRAYINK_BINARY:-${CARGO_TARGET_DIR:-target}/release/strayink}
@@ -25,8 +25,8 @@ cat > "$desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Strayink
-GenericName=Window and screen annotation (testing)
-Comment=Annotate Wayland app windows from a phone or tablet browser (testing build)
+GenericName=Window and screen annotation (experimental)
+Comment=Annotate Wayland app windows from a phone or tablet browser (experimental, unverified GPU capture)
 Exec=strayink
 StartupNotify=true
 Icon=app.strayink
@@ -45,16 +45,18 @@ Architecture: $arch
 Maintainer: Strayink <vicferpoy@users.noreply.github.com>
 Homepage: https://github.com/vicferpoy/strayink
 Depends: ${deps#shlibs:Depends=}, libwayland-client0, libxkbcommon0, libvulkan1, libx11-6, libxcursor1, libxrandr2, libxi6, libxkbcommon-x11-0, xdg-desktop-portal, pipewire, zenity | kdialog
-Description: Annotate Wayland app windows from a phone or tablet browser (testing build)
- Testing build for Linux Wayland desktops. Shares an application window via
- the desktop portal and PipeWire to a browser on your phone or tablet, with a
- separate presentation window for calls and snapshots and no overlay on the
- source window. Full-screen and region sharing with an on-screen ink overlay
- are available only in unsandboxed KDE Plasma 6.6+ Wayland sessions through an
- explicit opt-in KWin script that hides Strayink windows in monitor captures
- (including screen-shared calls) and can pause the picture during desktop
- previews, while external thumbnails, desktop menus and direct window picks
- can still appear in captures. Native X11 sessions are not supported.
+Description: Annotate Wayland app windows from a phone or tablet browser (experimental)
+ Experimental build for Linux Wayland desktops with unverified GPU capture.
+ Check the shared picture on your device before sharing sensitive material.
+ Shares an application window via the desktop portal and PipeWire to a browser
+ on your phone or tablet, with a separate presentation window for calls and
+ snapshots and no overlay on the source window. Full-screen and region sharing
+ with an on-screen ink overlay are available only in unsandboxed KDE Plasma
+ 6.6+ Wayland sessions through an explicit opt-in KWin script that hides
+ Strayink windows in monitor captures (including screen-shared calls) and can
+ pause the picture during desktop previews, while external thumbnails, desktop
+ menus and direct window picks can still appear in captures. Native X11
+ sessions are not supported.
 EOF
 mkdir -p target/packages
 package="strayink_${version}_${arch}.deb"

@@ -11,7 +11,7 @@ on:
         description: 'Version (e.g. 0.3.0). Leave blank for packages only. Outside main this is a rehearsal.'
         type: string
       include_linux:
-        description: 'Attach Linux testing packages. Approval confirms physical GPU checks on the amd64 build.'
+        description: 'Attach experimental Linux Wayland .deb packages (GPU capture unverified).'
         type: boolean
         default: false
 
@@ -91,7 +91,7 @@ jobs:
           git checkout --detach "$CANDIDATE"
           test "$(git rev-parse HEAD^)" = "$GITHUB_SHA"
           scripts/test-changed.sh "$GITHUB_SHA"
-      - name: Build and verify the Linux testing package
+      - name: Build and verify the experimental Linux package
         if: runner.os == 'Linux'
         run: |
           cargo build --release --locked
@@ -171,7 +171,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish v${{ inputs.version }}${{ inputs.include_linux && ' with Linux testing packages' || '' }}
+    name: Publish v${{ inputs.version }}${{ inputs.include_linux && ' with experimental Linux packages' || '' }}
     needs: [notices, review]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version != ''
     runs-on: ubuntu-latest

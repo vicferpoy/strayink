@@ -101,45 +101,49 @@ class ReleaseTest(unittest.TestCase):
     def test_changed_download_or_moved_main_blocks_promotion(self):
         self.api.return_value = [self.approval]
         sha = self.candidate()
-        release.stage(self.version, True, sha)
-        self.assertEqual(len(list((CANDIDATE / "dist").glob("*.deb"))), 2)
+        release.stage(self.version, False, sha)
+        self.assertEqual({file.suffix for file in (CANDIDATE / "dist").iterdir()}, {".txt", ".msi", ".exe", ".dmg"})
         git("push", "-q", "origin", "HEAD:main")
         with self.assertRaisesRegex(SystemExit, "main moved"):
-            release.publish(self.version, True, sha)
+            release.publish(self.version, False, sha)
         (CANDIDATE / "dist/NOTICES.txt").write_bytes(b"changed")
         with self.assertRaisesRegex(SystemExit, "changed since review"):
-            release.publish(self.version, True, sha)
+            release.publish(self.version, False, sha)
         self.assertEqual(git("ls-remote", "--tags", "origin"), "")
 
     def test_retry_after_upload_and_after_promotion(self):
         sha = self.candidate()
-        release.stage(self.version, False, sha)
+        release.stage(self.version, True, sha)
         dist = CANDIDATE / "dist"
-        self.assertEqual({file.suffix for file in dist.iterdir()}, {".txt", ".msi", ".exe", ".dmg"})
         tag = f"v{self.version}"
         draft = {"id": 5, "tag_name": tag, "target_commitish": sha, "draft": True, "assets": [],
                  "body": (CANDIDATE / "notes.md").read_text(encoding="utf-8")}
         self.api.side_effect = [[self.approval], [], draft, ConnectionError()]
         with self.assertRaises(ConnectionError):
-            release.publish(self.version, False, sha)
+            release.publish(self.version, True, sha)
         self.assertEqual(git("--git-dir=remote.git", "rev-parse", "main"), self.base)
         self.assertEqual(git("ls-remote", "--tags", "origin"), "")
-        for path in self.upload.call_args.args[0][4:]:
-            draft["assets"].append({"name": path.name, "state": "uploaded",
+        for arg in self.upload.call_args.args[0][4:]:
+            filename, _, label = str(arg).partition("#")
+            path = Path(filename)
+            draft["assets"].append({"name": path.name, "state": "uploaded", "label": label,
                                     "digest": "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()})
-        self.assertEqual(len(draft["assets"]), 5)
+        self.assertEqual({a["name"] for a in draft["assets"]}, {file.name for file in dist.iterdir()})
+        self.assertEqual({a["label"] for a in draft["assets"] if a["label"]}, {
+            f"strayink_{self.version}_amd64.deb (experimental)", f"strayink_{self.version}_arm64.deb (experimental)",
+        })
 
         damaged = dict(draft, assets=[dict(draft["assets"][0], digest="sha256:wrong")])
         self.api.side_effect = [[self.approval], [damaged]]
         with self.assertRaisesRegex(SystemExit, "damaged release asset"):
-            release.publish(self.version, False, sha)
+            release.publish(self.version, True, sha)
         self.assertEqual(git("--git-dir=remote.git", "rev-parse", "main"), self.base)
 
         self.api.side_effect = [[self.approval], [draft], draft, ConnectionError()]
         with self.assertRaises(ConnectionError):
-            release.publish(self.version, False, sha)
+            release.publish(self.version, True, sha)
         self.assertEqual(git("--git-dir=remote.git", "show-ref").splitlines(),
                          [f"{sha} refs/heads/main", f"{sha} refs/tags/{tag}"])
         self.api.side_effect = [[self.approval], [draft], draft, dict(draft, draft=False, html_url="published")]
-        self.assertEqual(release.publish(self.version, False, sha), "published")
+        self.assertEqual(release.publish(self.version, True, sha), "published")
         self.upload.assert_called_once()

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  Draw live on Windows, macOS or Linux Wayland (in testing) from the browser on your phone or tablet.<br>
+  Draw live on Windows, macOS or Linux Wayland (experimental) from the browser on your phone or tablet.<br>
   Circle a button, show where it belongs and share a snapshot.
 </p>
 
@@ -32,13 +32,14 @@ https://github.com/user-attachments/assets/f4191645-ebe1-4d22-9068-736478e36ab7
 - **Mac with Apple silicon** — Open the disk image, drag Strayink to Applications and allow
   [Screen Recording](https://support.apple.com/guide/mac-help/control-access-to-screen-recording-on-mac-mchld6aa7d23/mac)
   when prompted.
-- **Linux Wayland (in testing)** — Build from source below, or install a 64-bit Debian or Ubuntu
-  testing `.deb` (`amd64` or `arm64`, check with `dpkg --print-architecture`, built on Ubuntu
-  24.04 for `libc6` 2.39+ and `libpipewire-0.3-0t64`, quit Strayink first when updating). When a
-  [release](https://github.com/vicferpoy/strayink/releases) includes optional testing `.deb`
-  assets, download the `.deb` and `SHA256SUMS.txt` into an empty folder and run
-  `sha256sum --check --ignore-missing ./SHA256SUMS.txt`. For a CI build from any revision, sign in
-  to GitHub, open a successful
+- **Linux Wayland (experimental)** — Build from source below, or install an experimental 64-bit
+  Debian or Ubuntu `.deb` (`amd64` or `arm64`, check with `dpkg --print-architecture`, built on
+  Ubuntu 24.04 for `libc6` 2.39+ and `libpipewire-0.3-0t64`, quit Strayink first when updating).
+  GPU capture on Linux is unverified, so check the shared picture on your device before sharing
+  sensitive material. When a [release](https://github.com/vicferpoy/strayink/releases) includes
+  optional experimental `.deb` assets, download the `.deb` and `SHA256SUMS.txt` into an empty
+  folder and run `sha256sum --check --ignore-missing ./SHA256SUMS.txt`. For a CI build from any
+  revision, sign in to GitHub, open a successful
   [**Release packages**](https://github.com/vicferpoy/strayink/actions/workflows/packages.yml) run,
   download `Strayink-LinuxX64` or `Strayink-LinuxARM64`, extract only that archive with its
   `.deb.sha256` sidecar into an empty folder and run `sha256sum --check ./strayink_*.deb.sha256`.
@@ -60,7 +61,7 @@ Install [Git](https://git-scm.com) and [Rust](https://rustup.rs), along with the
 - **macOS** — Xcode Command Line Tools (`xcode-select --install`), plus
   [Screen Recording permission](https://support.apple.com/guide/mac-help/control-access-to-screen-recording-on-mac-mchld6aa7d23/mac)
   in **System Settings → Privacy & Security** for the app or terminal that launches Strayink.
-- **Linux Wayland (in testing)** — On 64-bit Debian or Ubuntu (`amd64` or `arm64`), install
+- **Linux Wayland (experimental)** — On 64-bit Debian or Ubuntu (`amd64` or `arm64`), install
   `build-essential`, `pkg-config`, `libpipewire-0.3-dev`, `libclang-dev`, `libxkbcommon-dev`,
   `libwayland-dev` and `libxcb1-dev`. Running a release build also needs a Wayland session,
   `libvulkan1`, `pipewire`, `xdg-desktop-portal` with a screencast backend, and `zenity` or
@@ -113,9 +114,13 @@ device.
 
 </details>
 
-### Linux Wayland (in testing)
+<a name="linux-wayland-in-testing"></a>
 
-Requires a native Wayland session (no X11). Wayland asks permission each time you share.
+### Linux Wayland (experimental)
+
+Experimental support with unverified GPU capture. Check the shared picture on your device before
+sharing sensitive material. Requires a native Wayland session (no X11), and Wayland asks
+permission each time you share.
 
 | Mode | Requirement | On your computer |
 |---|---|---|
