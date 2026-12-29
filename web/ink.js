@@ -11,6 +11,7 @@ const CLOSED = ["rectangle", "rounded", "ellipse", "triangle", "diamond", "star"
 const ELLIPSE_SIDES = 96;
 const QUADRATIC_STEPS = 12;
 const BRUSH_STEP = 2;
+const NEON_WIDTHS = [5, 2.5, 1];
 const TINT_ALPHA = 0.24;
 /** How far from the ink the eraser still touches it, in points. */
 const ERASER_REACH = 4;
@@ -501,9 +502,9 @@ function geometry(stroke, screen, box, start) {
         0,
       );
       return [
-        constant(color, 0.16 * opacity, 5 * width),
-        constant(color, 0.7 * opacity, 2.5 * width),
-        constant(core, opacity, width),
+        constant(color, 0.16 * opacity, NEON_WIDTHS[0] * width),
+        constant(color, 0.7 * opacity, NEON_WIDTHS[1] * width),
+        constant(core, opacity, NEON_WIDTHS[2] * width),
       ];
     }
     case "number":
@@ -635,6 +636,12 @@ function fillFaded(context, areas, alpha, box) {
   context.restore();
 }
 
+/** Like brush_reach in src/paint.rs, including one point for antialiasing. */
+function brushReach(tool, width) {
+  const radius = tool === "neon" ? NEON_WIDTHS[0] / 2 : tool === "pen" ? 0.85 : 0.5;
+  return radius * width + 1;
+}
+
 /**
  * The box, in points, that can look different since a brush stroke had only `count` samples: its
  * new samples and the end it had.
@@ -658,8 +665,8 @@ export function changed({ tool, width, points }, count, screen) {
       tip += Math.hypot((points[from][0] - points[from - 1][0]) * sw, (points[from][1] - points[from - 1][1]) * sh);
     }
   }
-  // The angle of a nib takes the samples around it. The widest layer is the glow of neon.
-  return boxAround(points, 2.5 * width + 1, sw, sh, Math.max(from - 2, 0));
+  // The angle of a nib takes the samples around it.
+  return boxAround(points, brushReach(tool, width), sw, sh, Math.max(from - 2, 0));
 }
 
 /**
@@ -792,7 +799,8 @@ export function bounds(stroke, screen) {
     box = [box[0] - 1, box[1] - 1, box[2] + 1, box[3] + 1];
   } else {
     // Arrowheads reach the furthest from the samples, 3.25 widths. Markers have a size of their own.
-    const reach = stroke.tool === "number" ? 100 : 3.5 * stroke.width + 1;
+    const reach = isBrush(stroke.tool) ? brushReach(stroke.tool, stroke.width)
+      : stroke.tool === "number" ? 100 : 3.5 * stroke.width + 1;
     box = boxAround(stroke.points, reach, screen[0], screen[1]);
   }
   boxes.set(stroke, { points: stroke.points, length: stroke.points.length, box });
