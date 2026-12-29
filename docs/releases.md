@@ -1,40 +1,53 @@
 # Preparing a release
 
-1. Start a branch named `release/v<version>` from `main`. Set the version in `Cargo.toml`, refresh
-   the Strayink entry in `Cargo.lock` and update the download links in the README. Move the
-   user-facing changes in the changelog under the version, leaving `Unreleased` in place.
-2. Push the branch. **Release packages** builds the Mac disk image, the Windows per-user MSI and
-   standalone EXE, and the `amd64` and `arm64` Debian Wayland testing `.deb` packages
-   (`scripts/release/linux.sh` on Ubuntu 24.04) on hosted runners. Development and manual runs add
-   a `~testYYYYMMDDHHMMSS` UTC Debian version suffix, while `release/v<version>` pushes and
-   published releases use the `Cargo.toml` version. The workflow also runs on publication if the
-   release has no checksum file, or manually from Actions. It has read access and cannot publish a
-   release or create a tag.
-3. Download the `Strayink-Windows` and `Strayink-macOS` artifacts from the same successful run into
-   an empty folder (and `Strayink-LinuxX64` or `Strayink-LinuxARM64` only when attaching a
-   verified Linux testing package). Check the run's commit against the version being released. The
-   Windows artifact includes `NOTICES.txt` for the portable EXE, and the installed Windows app, Mac
-   bundle and Debian package include it too.
-4. Try the packages on a clean machine. Open Strayink, pair a device, draw and save a snapshot.
-   Keep the pairing link and QR code out of logs and screenshots. Test updates by quitting
-   Strayink and installing the next package in the same location.
-5. Write the release notes in `notes.md` alongside the downloads. Include the highlights,
-   installation steps, signing status and platform limits. From that folder, set `version` to
-   the Cargo version and `commit` to the full build SHA, then prepare the draft.
+The `release` GitHub environment is restricted to `main` with `vicferpoy` as a required reviewer
+and self-review allowed for this single-maintainer repository. Starting the workflow and approving
+or rejecting the `release` deployment in GitHub are the only manual steps.
 
-```sh
-shasum -a 256 *.dmg *.msi *.exe NOTICES.txt > SHA256SUMS.txt
-gh release create "v$version" --repo vicferpoy/strayink --target "$commit" \
-  --draft --title "Strayink $version" --notes-file notes.md \
-  *.dmg *.msi *.exe NOTICES.txt SHA256SUMS.txt
-```
+## Start a run
 
-Check the five attachments and the target commit in the draft. Before attaching either Linux
-testing `.deb` to a release, test the `amd64` `.deb` on a physical `x86_64` Linux PC with a real
-GPU across launch, Wayland **Window** sharing and KDE Plasma **Screen** sharing. Each path must
-either stream clean frames or fail visibly without sending an unsafe frame, and release notes may
-claim GPU support only when clean captured frames are verified there. When attaching one or both
-testing `.deb` packages, verify their `.deb.sha256` sidecars first, place only the `.deb` files in
-the release folder and add `*.deb` to both `shasum -a 256` and `gh release create`, keeping the
-normal README download links unchanged. The README download links work once the release is
-published. Coordinate the README merge with publication.
+- Keep user-facing changes under `## Unreleased` in `CHANGELOG.md`. Open **Actions → Release
+  packages → Run workflow** on `main` and enter a bare `X.Y.Z` `version` higher than `Cargo.toml`,
+  such as `0.3.0` without `v`. Leave `include_linux` off unless attaching both Linux testing `.deb`
+  packages after physical GPU checks on this candidate.
+- Leaving `version` blank with `include_linux` off builds packages only (with a
+  `~testYYYYMMDDHHMMSS` UTC Debian suffix), as do `release/v*` pushes and the `release` event
+  fallback when `SHA256SUMS.txt` is absent. Entering a `version` outside `main` rehearses the
+  candidate and uploads review artifacts without requesting deployment or publishing.
+- A versioned run moves `## Unreleased` under the new version, renders `scripts/release/notes.md`
+  (falling back to a comparison link when `Unreleased` is empty), updates `Cargo.toml`,
+  `Cargo.lock` and `README.md`, and tests and packages that commit across Windows x64, Apple
+  silicon macOS and `amd64` and `arm64` Ubuntu 24.04 (`NOTICES.txt` embedded in the MSI, Mac
+  bundle and `.deb` packages and placed beside the portable EXE). Windows checks include a clean
+  MSI install, an upgrade from the previous published MSI and uninstall. The run posts a summary
+  and uploads `release-candidate` (`notes.md`, `release.bundle` and `dist/` with `SHA256SUMS.txt`,
+  adding both `.deb` files only when `include_linux` is enabled while leaving the normal
+  `README.md` download links unchanged).
+
+## Review and approve
+
+- Before deciding in **Review deployments → release → Approve and deploy** (or rejecting to leave
+  `main`, tags and Releases untouched), inspect the run summary and `release-candidate`
+  (`notes.md`, `SHA256SUMS.txt` and `release.bundle`).
+- Recommended smoke checks on `dist/` downloads include opening Strayink on a clean machine,
+  pairing a device, drawing with a pen, saving a snapshot and testing an upgrade in place after
+  quitting Strayink, keeping pairing links and QR codes out of logs and screenshots.
+- Required when `include_linux` is enabled — verify `SHA256SUMS.txt` and test
+  `strayink_<version>_amd64.deb` from `dist/` on a physical `x86_64` Linux PC with a real GPU
+  across launch, Wayland **Window** sharing and KDE Plasma **Screen** sharing before approving.
+  Each path must either stream clean frames or fail visibly without sending an unsafe frame. Keep
+  Linux framed as testing, and claim GPU support in release notes only when clean captured frames
+  are verified on that machine. Approving with `include_linux` enabled certifies those checks for
+  this candidate.
+
+## Publish and recovery
+
+- After approval, the publish job verifies the authorized `main` run, refuses a stale `main` if
+  the branch moved, checks `release.bundle`, `notes.md` and `dist/` checksums, may create a
+  temporary `release/v<version>` branch and draft release with `GITHUB_TOKEN` to upload and verify
+  every asset, then atomically advances `main` and `v<version>`, removes `release/v<version>` and
+  publishes the release.
+- For interrupted publication or transient runner failures, rerun failed jobs from the same
+  workflow run. If `main` moved or the candidate needs changes, reject the deployment, land the
+  fix on `main` and start a new run. Never overwrite or replace an existing tag or published
+  release.

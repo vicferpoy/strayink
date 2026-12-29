@@ -1,4 +1,4 @@
-param([switch]$SmokeTest)
+param([switch]$SmokeTest, [switch]$UpgradeTest)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $version = (cargo metadata --no-deps --locked --format-version 1 | ConvertFrom-Json).packages[0].version
@@ -12,18 +12,29 @@ Copy-Item target\NOTICES.txt $out
 
 # Install and remove the app only on a fresh hosted runner.
 if (!$SmokeTest) { return }
-function Invoke-Installer($action) {
-    $result = Start-Process msiexec.exe -ArgumentList "$action `"$base.msi`" /qn /norestart" -PassThru -Wait
+function Invoke-Installer($action, $msi = "$base.msi") {
+    $result = Start-Process msiexec.exe -ArgumentList "$action `"$msi`" /qn /norestart" -PassThru -Wait
     if ($result.ExitCode -ne 0) { throw "Windows Installer failed with code $($result.ExitCode)" }
 }
 
 $folder = "$env:LOCALAPPDATA\Programs\Strayink"
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Strayink.lnk'
-Invoke-Installer /i
-try {
+function Test-InstalledFiles {
     if (!(Test-Path $shortcut)) { throw 'Start menu shortcut is missing' }
     if ((Get-FileHash "$folder\strayink.exe").Hash -ne (Get-FileHash "$base.exe").Hash) { throw 'Installed binary differs' }
     if ((Get-FileHash "$folder\NOTICES.txt").Hash -ne (Get-FileHash "$out\NOTICES.txt").Hash) { throw 'Installed notices differ' }
+}
+if ($UpgradeTest) {
+    Invoke-Installer /i (Resolve-Path target\previous.msi).Path
+    if (!(Test-Path "$folder\strayink.exe")) { throw 'Previous installation is missing' }
+    Invoke-Installer /i
+    try { Test-InstalledFiles } finally { Invoke-Installer /x }
+    if ((Test-Path $shortcut) -or (Test-Path $folder)) { throw 'Uninstall after upgrade left files behind' }
+    Write-Host 'Upgrade from the previous release passed.'
+}
+Invoke-Installer /i
+try {
+    Test-InstalledFiles
     $app = Start-Process "$folder\strayink.exe" -PassThru
     try {
         $ready = $false

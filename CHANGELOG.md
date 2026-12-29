@@ -21,6 +21,14 @@
 
 - Restore the shared picture and ink in Chrome on Android after returning from another app, and
   keep earlier ink intact when finishing a shape.
+- Keep simultaneous pens separate in connection order and keep undo, redo and edits consistent
+  when several devices draw together.
+- Drop frames, ink and pending copies or snapshots from an earlier share when switching sources,
+  even when the new source has the same size.
+- Keep Strayink's overlays, region picker and snapshot viewer out of shared pictures on macOS,
+  including windows opened during a session.
+- Return from the snapshot viewer to ask before clearing all snapshots with `Shift+Delete`, and
+  preserve deletion **Undo** while closing the viewer or switching between the window and the bar.
 
 ## 0.2.0
 

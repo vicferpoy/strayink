@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 binary=${STRAYINK_BINARY:-${CARGO_TARGET_DIR:-target}/release/strayink}
 version=$(sed -nE 's/^version = "([^"]+)".*/\1/p' Cargo.toml)
-case "${GITHUB_EVENT_NAME:-}:${GITHUB_REF:-}" in
-  release:*|push:refs/heads/release/v"$version") ;;
+case "${GITHUB_EVENT_NAME:-}:${GITHUB_REF:-}:${RELEASE_VERSION:-}" in
+  release:*|push:refs/heads/release/v"$version":*|workflow_dispatch:*:"$version") ;;
   *) version+="~test$(date -u +%Y%m%d%H%M%S)" ;;
 esac
 dpkg --validate-version "$version"

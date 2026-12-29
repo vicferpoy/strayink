@@ -26,6 +26,9 @@ on:
       - assets/logo/icon.rc
       - assets/logo/icon.ico
       - scripts/test-changed.sh
+      - scripts/release/*.py
+      - scripts/release/notes.md
+      - .github/workflows/packages.yml
       - .github/workflows/test.yml
   pull_request:
     paths: *tested
