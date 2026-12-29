@@ -380,30 +380,27 @@ impl Drop for Guard {
     }
 }
 
-/// Extra tripwire during setup. Exclusion is always required independently. Scan every row
+/// Extra tripwire during setup. Exclusion is always required independently. Scan one row
 /// for the alternating bands, allowing for channel conversion and fractional scaling.
-pub fn marked(pixels: &[u8], width: usize, bgra: bool) -> bool {
-    pixels.chunks_exact(width * 4).any(|line| {
-        let mut previous = 0;
-        let mut runs = 0;
-        for pixel in line.as_chunks::<4>().0 {
-            let (r, g, b) = if bgra { (pixel[2], pixel[1], pixel[0]) } else { (pixel[0], pixel[1], pixel[2]) };
-            let band = match (r, g, b) {
-                (210.., ..=75, 190..) => 1,
-                (..=75, 190.., 190..) => 2,
-                _ => 0,
-            };
-            if band != previous {
-                runs = if band == 0 { 0 } else { runs + 1 };
-                previous = band;
-                if runs >= 8 { return true }
-            }
+pub fn marked(line: &[u8], bgra: bool) -> bool {
+    let mut previous = 0;
+    let mut runs = 0;
+    for pixel in line.as_chunks::<4>().0 {
+        let (r, g, b) = if bgra { (pixel[2], pixel[1], pixel[0]) } else { (pixel[0], pixel[1], pixel[2]) };
+        let band = match (r, g, b) {
+            (210.., ..=75, 190..) => 1,
+            (..=75, 190.., 190..) => 2,
+            _ => 0,
+        };
+        if band != previous {
+            runs = if band == 0 { 0 } else { runs + 1 };
+            previous = band;
+            if runs >= 8 { return true }
         }
-        false
-    })
+    }
+    false
 }
 
-#[cfg(test)]
 #[test]
 fn external_dialog_invalidates_pending_and_active_monitors_until_the_last_callback_drops() {
     let capture = Mutex::new(Capture::default());
@@ -447,7 +444,6 @@ fn external_dialog_invalidates_pending_and_active_monitors_until_the_last_callba
     assert!(capture.lock().unwrap().choose().is_some());
 }
 
-#[cfg(test)]
 #[test]
 fn a_missing_drag_end_releases_only_the_ui_and_never_revives_a_permit() {
     let mut capture = Capture::default();
@@ -468,7 +464,6 @@ fn a_missing_drag_end_releases_only_the_ui_and_never_revives_a_permit() {
     assert!(capture.install(next));
 }
 
-#[cfg(test)]
 #[test]
 fn coalesced_confirmations_preserve_absence_and_poison() {
     let (tx, mut rx) = watch::channel(Pulse::default());
@@ -487,7 +482,6 @@ fn coalesced_confirmations_preserve_absence_and_poison() {
     assert_eq!(rx.borrow().check(next, true), Err(Failure::Exclusion));
 }
 
-#[cfg(test)]
 #[test]
 fn one_request_releases_a_parked_reply_and_its_successor() {
     use futures_lite::future::{block_on, poll_once};
