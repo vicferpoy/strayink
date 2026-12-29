@@ -24,8 +24,10 @@
 
 ## Recording
 
-- Record only while a tablet is connected and something is shared. With no tablet the app uses no CPU,
-  except to follow a shared window. The page keeps `/screen` open only while something is shared.
+- Stream frames only while a device is connected and something is shared. When no device is
+  connected, capture stays idle or paused after any initial source verification, leaving only
+  window tracking on Windows and macOS or idle KWin heartbeats on a granted Linux screen or region.
+  The page keeps `/screen` open only while something is shared.
 - On Windows and macOS, a fixed region is cropped on the GPU, and a shared window records its whole
   display because reopening capture on each move would take 210–350 ms on Windows.
 - On Linux Wayland (`src/linux/portal.rs`, `src/linux/pipewire.rs`), Strayink opens one
@@ -63,15 +65,15 @@
   Region run only after explicit user opt-in loads a temporary per-session KWin script
   (`src/linux/kwin.rs` and `src/linux/kwin.js`). The script starts its 2 s D-Bus watchdog first
   and calls `Arm` (`Witness::arm`) before connecting `workspace` signals or changing flags, so the
-  watchdog is already active and a cancelled setup changes nothing. Once armed, it records which
-  Strayink windows had `excludeFromCapture` false and sets it by PID and resource class. That omits
-  them from monitor captures while leaving `Strayink presentation` selectable as a window in a
-  second `ScreenCast` session.
+  watchdog is already active and cancelling before `Arm` changes no flags. Once armed, it records
+  which Strayink windows had `excludeFromCapture` false and sets it by PID and resource class. That
+  omits them from monitor captures while leaving `Strayink presentation` selectable as a window in
+  a second `ScreenCast` session.
 - `Guard::load` checks `isScriptLoaded` for `CAPTURE.retiring` on the same KWin owner to prevent
   overlapping scripts, and sets `load_requested` before `loadScript` (cleared only on an explicit
   negative ID). When `Guard` drops with `load_requested`, it records `(owner, name)` in
   `CAPTURE.retiring` and bounds teardown to 1 s. Before `Arm`, it rejects any late `Arm` and calls
-  `unloadScript` directly; after `Arm`, it waits for `kwin.js` to restore only the exclusions it
+  `unloadScript` directly. After `Arm`, it waits for `kwin.js` to restore only the exclusions it
   changed and send `Released` before unloading. If `Released` times out, the script stays loaded so
   its watchdog restores those flags and unloads itself once the capture's unique D-Bus connection
   closes.
@@ -127,12 +129,13 @@
 - On Linux, `Permit::revoke` invalidates live and queued frames immediately, including in-flight
   WebSocket diffs and `Copy` or `Snapshot`. Portal closure and desktop lock or sleep
   (`src/linux/lock.rs`) end any capture session, and display changes, KWin owner change or lost
-  script protection end monitor or region sessions (including open choices). Opening **Save as…**
-  or starting a snapshot drag (`src/snapshots/clothesline.rs`, `src/linux/kwin.rs`) revokes any
-  active or pending permit synchronously and blocks new portal choices until the save dialog closes
-  or the drag ends (or a stalled drag from the window or bar expires after 120 s and unmaps its
-  origin), because external portal dialogs and compositor drag surfaces do not belong to Strayink's
-  PID.
+  script protection end monitor or region sessions (including open choices). External portal
+  dialogs and compositor drag surfaces do not belong to Strayink's PID. Opening **Save as…** or
+  starting a snapshot drag (`src/snapshots/clothesline.rs`, `src/linux/kwin.rs`) calls
+  `Capture::interrupt` synchronously, revoking any unconfirmed pending choice or active monitor or
+  region capture while leaving an authorized `Window` session running. New portal choices stay
+  blocked until the save dialog closes or the drag ends, or until a stalled drag from the window or
+  bar expires after 120 s and unmaps its origin.
 - A fixed region is cropped during the GPU copy on Windows and macOS, or from validated frame rows
   on Linux. Keep the newest surface only, cap readback at `MAX_FPS` and keep its BGRA order through
   JPEG encoding. A switch between BGRA and RGBA needs a full refresh, even if the bytes match.
@@ -161,11 +164,14 @@
   each snapshot drag, `temp::can_promise` rechecks that directory and sweeps stale
   `rune-drag-promises` subdirectories older than 24 h (a staged PNG can remain in that private
   directory after quitting until a drag more than 24 h later sweeps it).
-- When it quits, `/ink` closes with code 4001 and the page stops retrying, while a killed process
-  cannot send that close frame. On Linux, `linux::kwin::shutdown` signals `QUITTING` and waits up to
-  the 2 s `CHECK` timeout for `Guard::drop` to clear `CAPTURE.active` before `run` in `src/main.rs`
-  drops the runtime. If teardown times out or Strayink exits abruptly, losing the capture's unique
-  D-Bus connection leaves cleanup to the script's watchdog once KWin responds.
+- When it quits, `/ink` closes with code 4001 and the page stops retrying. `Action::Quit` notifies
+  `/ink` before requesting window teardown, while a killed process cannot send that close frame. On
+  Linux, `src/main.rs` calls `rune::orderly_exit()` so Rune returns from the event loop instead of
+  exiting immediately. That lets `run` notify `/ink` and await `linux::kwin::shutdown`, which
+  signals `QUITTING` and waits up to the 2 s `CHECK` timeout for `Guard::drop` to clear
+  `CAPTURE.active` before dropping the runtime. If teardown times out or Strayink exits abruptly,
+  losing the capture's unique D-Bus connection leaves cleanup to the script's watchdog once KWin
+  responds.
 - `run` returns what ends the app, also when the server ends by itself, and `src/failure.rs` shows it in a
   message. Release builds use `panic = "abort"`. The panic hook calls `failure::report` before a panic on
   any thread ends the process.

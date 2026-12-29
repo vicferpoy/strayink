@@ -4,11 +4,23 @@
 
 ### Added
 
-- On Linux Wayland (testing preview from source or a testing `.deb` package), share an application
-  window via the desktop portal and PipeWire and show live annotations in calls with **Strayink
-  presentation**. On unsandboxed KDE Plasma 6.6+ Wayland, an opt-in KWin script also enables
-  full-screen and region sharing while hiding Strayink's windows in monitor captures (use **Copy**
-  to paste frames into calls).
+- On Linux Wayland (in testing from source or a CI `.deb`), share an application **Window** through
+  the desktop portal and PipeWire, or enable a temporary KWin script on unsandboxed KDE Plasma 6.6+
+  Wayland to share a **Screen** or **Region** with on-screen ink and automatic pauses during known
+  desktop previews. Show live ink in calls across all three modes with **Strayink presentation**.
+- Fit narrow or short displays across Windows, macOS and Linux, with a `480 × 328` logical-point
+  minimum window, a single-column session layout, a two-row unfolded bar and a compact snapshots
+  drawer.
+
+### Changed
+
+- Lower capture latency on KDE Plasma and speed up drawing by caching finished strokes and
+  repainting only changed stroke bounds.
+
+### Fixed
+
+- Restore the shared picture and ink in Chrome on Android after returning from another app, and
+  keep earlier ink intact when finishing a shape.
 
 ## 0.2.0
 

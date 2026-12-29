@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  Draw live on your Mac or Windows PC from the browser on your phone or tablet.<br>
+  Draw live on Windows, macOS or Linux Wayland (in testing) from the browser on your phone or tablet.<br>
   Circle a button, show where it belongs and share a snapshot.
 </p>
 
@@ -32,10 +32,18 @@ https://github.com/user-attachments/assets/f4191645-ebe1-4d22-9068-736478e36ab7
 - **Mac with Apple silicon** — Open the disk image, drag Strayink to Applications and allow
   [Screen Recording](https://support.apple.com/guide/mac-help/control-access-to-screen-recording-on-mac-mchld6aa7d23/mac)
   when prompted.
-- **Linux Wayland (testing preview)** — Build from source below, or from a folder containing only
-  the testing `.deb` for your architecture on 64-bit Debian or Ubuntu, run
-  `sudo apt install ./strayink_*.deb` (packages built on Ubuntu 24.04 require `glibc` 2.39 or
-  newer and `libpipewire-0.3-0t64`).
+- **Linux Wayland (in testing)** — No Linux package is in Releases yet. Build from source below,
+  or sign in to GitHub, open a successful
+  [**Release packages**](https://github.com/vicferpoy/strayink/actions/workflows/packages.yml) run
+  for the revision you want and download `Strayink-LinuxX64` (`amd64`) or `Strayink-LinuxARM64`
+  (`arm64`, check with `dpkg --print-architecture`). Extract only that archive into an empty folder
+  with its `.deb.sha256` sidecar, then verify and install on 64-bit Debian or Ubuntu with `libc6`
+  2.39+ and `libpipewire-0.3-0t64` (built on Ubuntu 24.04, quit Strayink first when updating).
+
+  ```sh
+  sha256sum --check ./strayink_*.deb.sha256
+  sudo apt install ./strayink_*.deb
+  ```
 
 The Windows builds are unsigned and the Mac app isn't notarized. Your system may warn you or
 block the first launch. See the [release notes and checksums](https://github.com/vicferpoy/strayink/releases/tag/v0.2.0).
@@ -49,14 +57,13 @@ Install [Git](https://git-scm.com) and [Rust](https://rustup.rs), along with the
 - **macOS** — Xcode Command Line Tools (`xcode-select --install`), plus
   [Screen Recording permission](https://support.apple.com/guide/mac-help/control-access-to-screen-recording-on-mac-mchld6aa7d23/mac)
   in **System Settings → Privacy & Security** for the app or terminal that launches Strayink.
-- **Linux (Wayland testing preview)** — On 64-bit Debian or Ubuntu (`amd64` or `arm64`, built in CI
-  on Ubuntu 24.04), install `build-essential`, `pkg-config`, `libpipewire-0.3-dev`,
-  `libclang-dev`, `libxkbcommon-dev`, `libwayland-dev` and `libxcb1-dev`. Running a release build requires a Wayland desktop session, a
-  working Vulkan driver (`libvulkan1`), `xdg-desktop-portal` with your desktop's screencast
-  backend, `pipewire`, and either `zenity` or `kdialog` on `PATH` for startup error dialogs. To
-  build a local testing `.deb`, run `cargo build --release --locked`, generate `target/NOTICES.txt`
-  with `scripts/release/notices.sh` (requires `python3` and `cargo-about`), then install `dpkg-dev`
-  and `desktop-file-utils` and run `scripts/release/linux.sh`.
+- **Linux Wayland (in testing)** — On 64-bit Debian or Ubuntu (`amd64` or `arm64`), install
+  `build-essential`, `pkg-config`, `libpipewire-0.3-dev`, `libclang-dev`, `libxkbcommon-dev`,
+  `libwayland-dev` and `libxcb1-dev`. Running a release build also needs a Wayland session,
+  `libvulkan1`, `pipewire`, `xdg-desktop-portal` with a screencast backend, and `zenity` or
+  `kdialog` on `PATH` for startup error dialogs. To package a local `.deb`, build with
+  `cargo build --release --locked`, run `scripts/release/notices.sh` (needs `python3` and
+  `cargo-about`), install `dpkg-dev` and `desktop-file-utils`, and run `scripts/release/linux.sh`.
 
 ```sh
 git clone https://github.com/vicferpoy/strayink.git
@@ -76,34 +83,14 @@ Pick a **Screen**, **Window** or **Region**, scan the QR code with your phone or
 same network and open the link in its browser — nothing to install on your device. On Windows and
 macOS, a shared window is followed as it moves and resizes, and anything covering it is shared too.
 
-Draw with a pen or finger while clicks on the computer pass straight through the ink. Once
-connected on Windows or macOS, the window steps aside for a small draggable bar and an icon by the
-clock (in the menu bar on macOS). Switching to another source clears the ink. Use the bar, window
-or icon menu to **Stop sharing**, and choose **Quit Strayink** from that icon to exit completely.
-
-On the Linux testing preview, sharing requires a native Wayland desktop session (native X11
-sessions are not supported). **Window** sharing requests a single application window through the
-desktop portal chooser and PipeWire (tested in virtual machines on GNOME 46 and 51 and KDE Plasma
-6.6.7 and 6.7.4), with no overlay or bar over the source window. Ink appears on your device, in snapshots and in the
-separate borderless **Strayink presentation** window (dragged by its picture, resized from its
-edges or closed with `Esc`). **Screen** and **Region** on Linux are available only in unsandboxed
-KDE Plasma 6.6+ Wayland when you explicitly enable the temporary KWin script, which hides
-Strayink's own windows from monitor captures before opening the system screen chooser. Multiple
-non-overlapping displays are supported when exact position and dimensions identify the chosen
-screen. A Strayink window still shows if you pick that window directly in another app, and desktop
-menus drawn outside Strayink's process (such as the tray menu) can still appear in a shared screen
-or region. For **Region**, grant the full screen in the system dialog and drag the rectangle on
-that display so frames are cropped locally before anything goes to your device. Stop sharing first
-before switching away from a Linux screen or region. When the last connected device leaves, Linux
-pauses frame capture (leaving **Strayink presentation** blank until a device returns) while keeping
-your chosen source and ink, and sends a fresh frame when a device reconnects — the portal grant,
-its system sharing indicator and any KWin script stay active until **Stop sharing** or quit.
-Revoking permission or locking or sleeping the desktop stops sharing immediately, and changing
-display layout or losing KWin protection stops any screen or region share. Opening **Save as…** or
-dragging a snapshot out stops any active screen or region share before external desktop UI opens,
-and blocks starting a new share until the save dialog closes or the drag finishes. Launching Strayink again from your desktop
-launcher or tray icon reopens the existing window (a terminal launch without an activation token
-may only highlight it in the taskbar).
+Draw with a pen or finger while clicks on the computer pass straight through the on-screen ink. On
+Windows and macOS (and on KDE Plasma **Screen** or **Region** shares with a tray icon), connecting
+hides the main window and leaves a small draggable bar at the top of the shared screen plus an icon
+by the clock (in the menu bar on macOS). Click **Change** to browse tabs without interrupting your
+session. Switching sources clears the ink, and on a Linux **Screen** or **Region** share opening
+the system chooser stops sharing right away even if canceled. Use the bar, window or tray menu to
+**Stop sharing**, and choose **Quit Strayink** from the tray menu to exit (without a tray icon and
+with no system chooser waiting, closing the window quits).
 
 <details>
 <summary><strong>Connect over USB on Android</strong></summary>
@@ -120,6 +107,41 @@ adb reverse tcp:7420 tcp:7420
 
 Click **Over USB** in Strayink to copy this command and the `localhost` link to open on your
 device.
+
+</details>
+
+### Linux Wayland (in testing)
+
+Requires a native Wayland session (no X11). Wayland asks permission each time you share.
+
+| Mode | Requirement | On your computer |
+|---|---|---|
+| **Window** | Wayland portal with single-window capture and hidden cursor, such as GNOME or KDE Plasma (use on GNOME) | Control window stays open, no source overlay or bar. Ink shows on your device, in snapshots and in **Strayink presentation** |
+| **Screen**, **Region** | Unsandboxed KDE Plasma 6.6+ Wayland via **Choose screen with KWin** or **Choose region with KWin** | On-screen ink and bar while a temporary KWin script hides Strayink's windows in monitor captures (not guaranteed for every version or plugin) |
+
+- **Region and monitors** — Grant the monitor in the system dialog and drag the crop locally before
+  anything is sent. Multiple non-overlapping monitors need exact portal position and size.
+- **Pauses and limits** — On Plasma **Screen** or **Region**, known desktop previews and switchers
+  pause the picture until closed while devices keep drawing. External menus, uncovered effects and
+  direct Strayink window picks can still appear.
+- **Changing and exporting** — **Change** browses tabs safely, while opening the system chooser
+  from **Screen** or **Region** stops sharing and clears ink even if canceled. **Save as…** or
+  snapshot drags also stop **Screen** or **Region** (or an unconfirmed choice), keep **Window**
+  active, and block new shares until done.
+- **Disconnects and revocation** — When the last device leaves, capture pauses (**Strayink
+  presentation** blanks) while keeping your source, ink, portal grant and KWin script until **Stop
+  sharing** or quit. Revoking permission or locking or sleeping stops sharing, and display changes
+  or lost KWin protection end **Screen** or **Region**.
+
+<details>
+<summary><strong>Linux troubleshooting</strong></summary>
+
+- **Startup** — Needs a Wayland login and working Vulkan. Port `7420` must be free at launch (a
+  running Strayink already uses `7420`).
+- **Chooser or KWin** — Needs `pipewire` and `xdg-desktop-portal` with a screencast backend. On
+  Plasma, close open previews if verification waits, and run unsandboxed with a private temp
+  folder.
+- **Wi-Fi** — Allow local TCP `7420` in your firewall, or use **Over USB** above.
 
 </details>
 
@@ -144,7 +166,7 @@ device.
   (**Draw with finger** in **More** restores finger drawing). The toolbar folds, flips sides and
   adapts to phones.
 - **Shared ink.** Connect more devices with **Add device** so strokes, undo and clear stay in sync
-  everywhere. Toggle **Ink** to hide the computer's overlay while devices keep drawing.
+  everywhere. Toggle **Ink** to hide ink on the computer while devices keep drawing.
 - **Freeze frame.** Tap pause to keep drawing on the same picture while the computer moves on.
   Only your view freezes. Ink stays shared, and **Copy** and **Snapshot** use the frozen picture.
   Tap play to return to the live view with your ink intact.
@@ -159,8 +181,10 @@ device.
   <img src="docs/media/desktop.png" alt="Strayink's window on the computer showing Screen selection below three snapshots hanging on the clothesline" width="600">
 </p>
 
-**Copy** puts the shared picture with ink on the computer's clipboard, even when ink is hidden.
-**Snapshot** hangs a print on a clothesline from the bar or window without clearing the ink.
+**Copy** puts the shared picture with ink on the computer's clipboard, even when ink is hidden (on
+GNOME and other Wayland desktops that block background clipboard updates, focus the Strayink window
+first). **Snapshot** hangs a print on a clothesline from the bar or window without clearing the
+ink.
 
 Copy, save, delete, drag a print into another app or click to view full size. Snapshots stay in
 memory until you quit (on Linux, dragging a print to an app that takes a file stages a temporary
@@ -202,11 +226,18 @@ On Windows and macOS, keep your device connected and share your **entire screen*
 app. Draw a test stroke. If it doesn't show up in the preview, tap **Copy** and paste the image
 into the chat on your computer.
 
-On Linux, when sharing a **Window**, click **Show presentation window** and share **Strayink
-presentation** in the meeting app so people in the call see the window with live ink and no
-controls. Sharing the app window or your screen directly won't include the ink. When sharing a
-**Screen** or **Region** on KDE Plasma with the KWin script active, KWin hides live ink from the
-meeting app's screen share too, so tap **Copy** on your device and paste frames into chat.
+On Linux Wayland, sharing the original window or a KWin-protected monitor directly in a call leaves
+out your live ink. Follow these steps in **Window**, **Screen** or **Region**.
+
+- Connect your device and keep **Ink on computer** turned on. If the Strayink window hid on
+  connection, reopen it from the Strayink logo on the floating bar, **Open Strayink** in the tray
+  menu or your desktop app launcher.
+- Click **Show presentation window** and share only **Strayink presentation** as a window in the
+  meeting app (drag its picture, resize its edges or press `Esc` to close). On a Plasma **Screen**
+  or **Region** share, place it on another monitor or behind the meeting app to avoid double ink
+  locally.
+- Draw a test stroke and check the call preview, or tap **Copy** to paste annotated frames into
+  chat (focus the Strayink window first if your desktop blocks background clipboard updates).
 
 ## Contributing
 
