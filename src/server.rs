@@ -504,14 +504,14 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
                     session.canvas.apply(tablet.id, share, command);
                     true
                 }
-                Ok(Incoming::Request(request)) => {
-                    away = match request {
-                        Request::Away => true,
-                        Request::Back => false,
-                        Request::Hello { .. } | Request::Ping { .. } => away,
-                    };
-                    answer(&mut socket, request).await
-                }
+                Ok(Incoming::Request(request)) => match request {
+                    Request::Away | Request::Back => {
+                        away = matches!(request, Request::Away);
+                        true
+                    }
+                    Request::Ping { sent } => send(&mut socket, &Reply::Pong { sent }).await,
+                    Request::Hello { .. } => true,
+                },
                 Err(error) => {
                     eprintln!("ignored a malformed message: {error}");
                     true
@@ -536,13 +536,6 @@ async fn serve_ink(mut socket: WebSocket, session: Session) {
             tablet.lost = !(closed || away);
             return;
         }
-    }
-}
-
-async fn answer(socket: &mut WebSocket, request: Request) -> bool {
-    match request {
-        Request::Hello { .. } | Request::Away | Request::Back => true,
-        Request::Ping { sent } => send(socket, &Reply::Pong { sent }).await,
     }
 }
 

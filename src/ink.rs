@@ -48,7 +48,6 @@ pub enum Tool {
 }
 
 impl Tool {
-    /// Whether it follows the path of the pen. The other tools are shapes dragged between two points.
     pub fn is_brush(self) -> bool {
         use Tool::*;
         matches!(self, Pen | Fineliner | Marker | Highlighter | Brush | Calligraphy | Dashed | Neon)

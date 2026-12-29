@@ -471,13 +471,9 @@ fn layers(stroke: &Stroke, points: &[Pressed]) -> Vec<Layer> {
         | Tool::Check
         | Tool::Cross => {
             let lines = outline(tool, first, last, width);
-            let fills = matches!(
-                tool,
-                Tool::Rectangle | Tool::Rounded | Tool::Ellipse | Tool::Triangle | Tool::Diamond | Tool::Star | Tool::Bubble
-            );
-            let inside = (fills && fill != Fill::Outline).then(|| {
+            let inside = lines.first().filter(|line| line.closed && fill != Fill::Outline).map(|line| {
                 let alpha = if fill == Fill::Tint { TINT_ALPHA } else { 1.0 };
-                Layer::areas(color, alpha, vec![Area::Polygon(lines[0].points.clone())])
+                Layer::areas(color, alpha, vec![Area::Polygon(line.points.clone())])
             });
             inside.into_iter().chain([Layer::lines(color, 1.0, lines, width)]).collect()
         }
