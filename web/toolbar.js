@@ -216,6 +216,8 @@ export function createToolbar(actions) {
   let shape = "arrow";
   let color = QUICK[0];
   let hsv = toHsv(color, 0);
+  /** An explicit choice can match the first stroke and still change the rest of the selection. */
+  let staged = false;
   let sampling = false;
   let noticeTimer = 0;
   const phone = matchMedia(PHONE);
@@ -230,6 +232,7 @@ export function createToolbar(actions) {
 
   const dock = byId("dock");
   const panels = [...document.querySelectorAll(".panel")];
+  const colorPanel = byId("color-panel");
   const openPanel = () => panels.find((panel) => panel.matches(":popover-open"));
   const closePanel = () => openPanel()?.hidePopover();
   const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -355,7 +358,10 @@ export function createToolbar(actions) {
     color = next;
     if (!keepHsv) hsv = toHsv(color, hsv[0]);
     if (tool === "eraser") tool = brush;
-    if (state.selected.length && !held && !openPanel()) actions.recolor(color);
+    if (state.selected.length) {
+      if (colorPanel.matches(":popover-open")) staged = true;
+      else actions.recolor(color);
+    }
     renderStyle();
   }
 
@@ -473,6 +479,12 @@ export function createToolbar(actions) {
       press(byId("bold"), Boolean(note.bold));
       press(byId("background"), Boolean(note.background));
     }
+    // A peer edit can rebuild the selection while the same marks are still being recolored.
+    if (count !== previous.length || selected.some((stroke, i) => stroke.id !== previous[i].id)) {
+      discardColor();
+      if (colorPanel.matches(":popover-open")) colorPanel.hidePopover();
+    }
+    if (staged) return;
     if (!previous.length && count) drawingColor = color;
     if (count || previous.length) {
       color = count ? selected[0].color : drawingColor;
@@ -542,12 +554,7 @@ export function createToolbar(actions) {
       byId("latency").textContent = latency === null ? "" : `${latency} ms`;
       byId("latency").ariaLabel = latency === null ? "" : `${latency} milliseconds round trip`;
     }
-    if (!connected && connected !== previous.connected) {
-      closePanel();
-      cancelSampling();
-      notify("");
-      hideTip();
-    }
+    if (!connected && connected !== previous.connected) dismiss();
   }
 
   // ---- Panels --------------------------------------------------------------
@@ -564,9 +571,10 @@ export function createToolbar(actions) {
     button.style.setProperty("--swatch", hex(value));
     button.ariaLabel = NAMES[value] ? `${NAMES[value]}, ${hex(value)}` : hex(value);
     button.addEventListener("click", () => {
-      // Closing first cancels a drag still going on, which would otherwise undo the choice.
-      closePanel();
+      // Replace the draft before closing so only the swatch becomes an undo step.
+      cancelDrag();
       selectColor(value);
+      closePanel();
     });
     return button;
   }
@@ -611,7 +619,8 @@ export function createToolbar(actions) {
         panelLeft = performance.now();
         cancelDrag();
         // A whole scrub is a single color change on the selected ink.
-        if (panel.id === "color-panel" && state.selected.length && color !== state.selected[0].color) {
+        if (panel === colorPanel && staged) {
+          staged = false;
           actions.recolor(color);
         }
         // Only a new note can become a draft waiting for a tap.
@@ -717,6 +726,11 @@ export function createToolbar(actions) {
       closePanel();
       if (state.selected.length && button.id !== "expand") actions.done();
       const collapsed = dock.classList.toggle("collapsed");
+      if (collapsed) {
+        // The folded controls have one order for both hands and every screen size.
+        byId("visibility").after(byId("freeze"));
+        dock.append(history, capture, view);
+      } else arrange();
       settle();
       // The button that was pressed is gone, so the keyboard goes on from the one that undoes it.
       if (detail === 0) byId(collapsed ? "expand" : phone.matches ? "more" : "collapse").focus();
@@ -733,6 +747,7 @@ export function createToolbar(actions) {
   /** So narrow that the actions take two lines. */
   const tight = matchMedia("(width < 360px)");
   function arrange() {
+    if (dock.classList.contains("collapsed")) return;
     const order = (items) => (settings.right ? items.toReversed() : items);
     // On a phone undo and redo go with the actions, so that each half fits in a row.
     const [drawing, acting] = phone.matches
@@ -828,9 +843,19 @@ export function createToolbar(actions) {
 
   function cancelDrag() {
     if (!held) return;
-    ({ tool, color, hsv } = held);
+    ({ tool, color, hsv, staged } = held);
+    if (!staged && state.selected.length && color !== state.selected[0].color) {
+      color = state.selected[0].color;
+      hsv = toHsv(color, hsv[0]);
+    }
     endDrag();
     renderStyle();
+  }
+
+  function discardColor() {
+    cancelDrag();
+    staged = false;
+    cancelSampling();
   }
 
   /**
@@ -845,7 +870,7 @@ export function createToolbar(actions) {
       element.setPointerCapture(event.pointerId);
       // A drag alone doesn't take the focus, and the hex field would keep showing the old color.
       element.focus({ preventScroll: true });
-      held = { pointer: event.pointerId, element, tool, color, hsv };
+      held = { pointer: event.pointerId, element, tool, color, hsv, staged };
       at(event);
     });
     element.addEventListener("pointermove", (event) => {
@@ -964,8 +989,9 @@ export function createToolbar(actions) {
     }, true);
   }
 
-  /** Gets panels, notices and hints out of the way. */
-  function dismiss() {
+  /** A contact accepts a color. Losing the drawing or connection discards it. */
+  function dismiss(contact = false) {
+    if (!contact) discardColor();
     hideTip();
     closePanel();
     // A touch beside the picture samples and places nothing, so its hint stays until something does.
@@ -979,7 +1005,7 @@ export function createToolbar(actions) {
   function moveAside() {
     const open = openPanel();
     const note = open?.id === "text-panel" && Boolean(text.note().text);
-    dismiss();
+    dismiss(true);
     if (note) return "note";
     return open ? "other" : null;
   }

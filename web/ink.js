@@ -1,6 +1,7 @@
 // Geometry and painting of a stroke. src/paint.rs follows the same rules, in the same order and
 // with the same names, so both can be compared line by line. Everything is computed in points of the
 // computer screen and only converted to pixels to paint it.
+import { TEXT_LINES } from "./text.js";
 
 const BRUSHES = ["pen", "fineliner", "marker", "highlighter", "brush", "calligraphy", "dashed", "neon"];
 /** Brushes that can be painted piece by piece while they are drawn, as long as they are opaque. */
@@ -360,6 +361,8 @@ function wrap(typed, fits) {
  * Only the page that places a text does this: the breaks it adds are part of the text from then on.
  */
 export function layOut(text, size, [x, y], [width, height], bold) {
+  const typed = text.split("\n");
+  if (typed.length > TEXT_LINES) return null;
   const context = rule(size, bold);
   const measure = (part) => {
     const { width, actualBoundingBoxRight } = context.measureText(part);
@@ -372,9 +375,9 @@ export function layOut(text, size, [x, y], [width, height], bold) {
   // Lines get longer only as far as it takes for the note to fit, past what is comfortable only if it
   // fits no other way, as on a wide and low screen.
   for (let most = Math.max(after, Math.min(NOTE_NARROWEST * size, comfortable)); ; most = Math.min(most * 1.1, room)) {
-    const lines = text.split("\n").flatMap((typed) => wrap(typed, (part) => measure(part) <= most));
+    const lines = typed.flatMap((words) => wrap(words, (part) => measure(part) <= most));
     const [used, tall] = [Math.max(...lines.map(measure)), lines.length * line];
-    if (used <= room && tall <= height - 2 * NOTE_MARGIN) {
+    if (lines.length <= TEXT_LINES && used <= room && tall <= height - 2 * NOTE_MARGIN) {
       const left = Math.max(Math.min(x * width, width - NOTE_MARGIN - used), NOTE_MARGIN);
       const top = Math.max(Math.min(y * height - line / 2, height - NOTE_MARGIN - tall), NOTE_MARGIN);
       // In the precision the computer keeps, as samples are.
@@ -736,6 +739,22 @@ function inside(point, polygon) {
   return crossings % 2 === 1;
 }
 
+/** The highlighter's rectangle and bevel as drawn by `flat_line` in src/paint.rs. */
+function flatCorners([x, y], [u, v], radius) {
+  const scale = radius / (Math.hypot(u - x, v - y) || 1);
+  const nx = (y - v) * scale, ny = (u - x) * scale;
+  return [[x + nx, y + ny], [u + nx, v + ny], [u - nx, v - ny], [x - nx, y - ny]];
+}
+
+function hitsFlatSegment(points, index, radius, touches) {
+  const start = points[index - 1], end = points[index];
+  const corners = flatCorners(start, end, radius);
+  if (touches(corners)) return true;
+  if (index === 1 || side(points[index - 2], start, end) === 0) return false;
+  const before = flatCorners(points[index - 2], start, radius);
+  return touches([start, before[1], corners[0]]) || touches([start, before[2], corners[3]]);
+}
+
 /** The layers of strokes and the boxes around them, reused across redraws, exports and erasing. */
 let erasable = new WeakMap();
 let boxes = new WeakMap();
@@ -778,12 +797,20 @@ export function inkBox(stroke, screen, angle = 0) {
     r = Math.max(r, u + d);
     b = Math.max(b, v + d);
   }
-  for (const { areas, lines, width } of cachedLayers(stroke, screen)) {
+  for (const { areas, lines, width, flat } of cachedLayers(stroke, screen)) {
     for (const { center, radius, polygon } of areas) {
       if (polygon) for (const point of polygon) include(point, 0);
       else include(center, radius);
     }
-    for (const line of lines) for (const point of line.points) include(point, width / 2);
+    for (const { points } of lines) {
+      if (!flat) {
+        for (const point of points) include(point, width / 2);
+      } else {
+        for (let i = 1; i < points.length; i++) {
+          for (const corner of flatCorners(points[i - 1], points[i], width / 2)) include(corner, 0);
+        }
+      }
+    }
   }
   return [l, t, r, b];
 }
@@ -820,11 +847,17 @@ export function hits(stroke, from, to, screen, reach = ERASER_REACH) {
   const a = [ax, ay], b = [bx, by];
   const near = (path, closed, reach) =>
     path.some((point, index) => (index || closed) && apart(a, b, path.at(index - 1), point) <= reach);
-  return cachedLayers(stroke, screen).some(({ areas, lines, width }) =>
-    areas.some(({ center, radius, polygon }) =>
-      polygon
-        ? inside(a, polygon) || near(polygon, true, reach)
-        : toSegment(center, a, b) <= radius + reach,
-    ) || lines.some(({ points, closed }) => near(points, closed, width / 2 + reach)),
-  );
+  const touches = (polygon) => inside(a, polygon) || near(polygon, true, reach);
+  return cachedLayers(stroke, screen).some(({ areas, lines, width, flat }) => {
+    if (areas.some(({ center, radius, polygon }) =>
+      polygon ? touches(polygon) : toSegment(center, a, b) <= radius + reach,
+    )) return true;
+    const radius = width / 2;
+    return lines.some(({ points, closed }) => {
+      if (!flat) return near(points, closed, radius + reach);
+      // Distance alone gives each segment round ends. Only build the corners of nearby segments.
+      return points.some((point, i) => i > 0 && apart(a, b, points[i - 1], point) <= radius + reach
+        && hitsFlatSegment(points, i, radius, touches));
+    });
+  });
 }
