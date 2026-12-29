@@ -7,8 +7,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
         println!("cargo:rustc-link-arg-bins=/STACK:8388608");
     }
-    // Only Windows hosts have the resource compiler. Type-checking the Windows build from another
-    // system, as CI does, goes without the icon.
+    // Cross-target checks can run without a Windows resource compiler.
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
         embed_resource::compile("assets/logo/icon.rc", embed_resource::NONE)
