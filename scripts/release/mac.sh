@@ -36,6 +36,8 @@ plist="$app/Contents/Info.plist"
 plutil -lint "$plist"
 test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.vicferpoy.strayink
 test "$(plutil -extract CFBundleExecutable raw "$plist")" = strayink
+test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$version"
+test "$(plutil -extract CFBundleVersion raw "$plist")" = "$version"
 test "$(lipo -archs "$app/Contents/MacOS/strayink")" = arm64
 test "$(readlink "$build/volume/Applications")" = /Applications
 test ! -e "$build/volume/strayink.bundle.json"

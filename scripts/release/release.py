@@ -77,15 +77,29 @@ def digest(path):
 
 def downloads(version, linux):
     prefix = f"Strayink-v{version}"
-    names = [f"{prefix}-macos-arm64.dmg", f"{prefix}-windows-x64.msi",
-             f"{prefix}-windows-x64.exe", "NOTICES.txt"]
+    files = {
+        f"{prefix}-macos-arm64.dmg": "macOS",
+        f"{prefix}-windows-x64.msi": "Windows",
+        f"{prefix}-windows-x64.exe": "Windows",
+        "NOTICES.txt": "Windows",
+    }
     if linux:
-        names += [f"strayink_{version}_{arch}.deb" for arch in ("amd64", "arm64")]
-    return names
+        files[f"strayink_{version}_amd64.deb"] = "LinuxX64"
+        files[f"strayink_{version}_arm64.deb"] = "LinuxARM64"
+    return files
 
 
 def checksums(directory, names):
     return "".join(f"{digest(directory / name)}  {name}\n" for name in names)
+
+
+def verify_commit(commit):
+    base = os.environ["GITHUB_SHA"]
+    head = git("bundle", "unbundle", str(CANDIDATE / "release.bundle"))
+    if head != f"{commit} HEAD" or git("rev-list", "--parents", "-1", commit).split() != [commit, base]:
+        raise SystemExit("The release bundle does not match the candidate commit and its base.")
+    if set(git("diff", "--name-only", base, commit).splitlines()) != set(FILES):
+        raise SystemExit("The release commit changed unexpected files.")
 
 
 def stage(version, linux, commit):
@@ -95,24 +109,26 @@ def stage(version, linux, commit):
     dist.mkdir(parents=True)
     for name in ("notes.md", "release.bundle"):
         shutil.copyfile(notices / name, CANDIDATE / name)
-    for system in ("Windows", "macOS", "LinuxX64", "LinuxARM64"):
+    verify_commit(commit)
+    builds_by_file = downloads(version, linux=True)
+    for system in set(builds_by_file.values()):
         folder = builds / f"Strayink-{system}"
         if (folder / "commit.txt").read_text().strip() != commit:
             raise SystemExit(f"{system} built a different commit.")
-    for arch, system in (("amd64", "LinuxX64"), ("arm64", "LinuxARM64")):
-        package = f"strayink_{version}_{arch}.deb"
-        folder = builds / f"Strayink-{system}"
-        if (folder / f"{package}.sha256").read_text() != checksums(folder, [package]):
-            raise SystemExit(f"Invalid checksum for {package}")
     if (builds / "Strayink-Windows/NOTICES.txt").read_bytes() != (notices / "NOTICES.txt").read_bytes():
         raise SystemExit("Windows notices do not match the release.")
 
     names = downloads(version, linux)
-    for name in names:
-        source, = builds.glob(f"Strayink-*/{name}")
+    for name, system in builds_by_file.items():
+        source = builds / f"Strayink-{system}" / name
         if not source.stat().st_size:
             raise SystemExit(f"Empty download: {name}")
-        shutil.copyfile(source, dist / name)
+        if source.suffix == ".deb":
+            sidecar = source.with_suffix(".deb.sha256")
+            if sidecar.read_text() != checksums(source.parent, [name]):
+                raise SystemExit(f"Invalid checksum for {name}")
+        if name in names:
+            shutil.copyfile(source, dist / name)
     sums = checksums(dist, names)
     (dist / "SHA256SUMS.txt").write_text(sums)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
@@ -145,27 +161,22 @@ def verify_assets(release, expected, commit, notes):
 
 
 def publish(version, linux, commit):
-    # A missing environment is automatically recreated without protection by Actions.
     if os.environ["GITHUB_REF"] != "refs/heads/main" or os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
         raise SystemExit("Publication requires a manual run from main.")
+    # A missing environment is automatically recreated without protection by Actions.
     reviews = api(f"actions/runs/{os.environ['GITHUB_RUN_ID']}/approvals")
     if not any(review["state"] == "approved" and review["user"]["login"] == os.environ["GITHUB_REPOSITORY_OWNER"]
                and any(env["name"] == "release" for env in review["environments"])
                for review in reviews):
         raise SystemExit("Missing approval for the release environment.")
-    base = os.environ["GITHUB_SHA"]
-    git("bundle", "unbundle", str(CANDIDATE / "release.bundle"))
-    if git("rev-list", "--parents", "-1", commit).split() != [commit, base] or set(
-        git("diff", "--name-only", base, commit).splitlines()
-    ) != set(FILES):
-        raise SystemExit("The candidate does not match the reviewed base and release files.")
-
+    verify_commit(commit)
     dist = CANDIDATE / "dist"
     names = downloads(version, linux)
     if (dist / "SHA256SUMS.txt").read_text() != checksums(dist, names):
         raise SystemExit("The downloads have changed since review.")
     expected = {name: "sha256:" + digest(dist / name) for name in [*names, "SHA256SUMS.txt"]}
     tag = f"v{version}"
+    base = os.environ["GITHUB_SHA"]
     main, branch, ref = "refs/heads/main", f"refs/heads/release/{tag}", f"refs/tags/{tag}"
     refs = {name: sha for sha, name in (line.split() for line in git(
         "ls-remote", "--refs", "origin", main, branch, ref
@@ -179,7 +190,7 @@ def publish(version, linux, commit):
     if release is None:
         # GitHub must know the commit before it can be the target of a draft.
         if not promoted and branch not in refs:
-            git("push", "origin", f"{commit}:{branch}")
+            git("push", f"--force-with-lease={branch}:", "origin", f"{commit}:{branch}")
         release = api("releases", "-f", f"tag_name={tag}", "-f", f"target_commitish={commit}",
                       "-f", f"name=Strayink {version}", "-f", f"body={notes}", "-F", "draft=true")
     missing = verify_assets(release, expected, commit, notes)

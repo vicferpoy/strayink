@@ -171,6 +171,7 @@ jobs:
           if-no-files-found: error
 
   publish:
+    name: Publish v${{ inputs.version }}${{ inputs.include_linux && ' with Linux testing packages' || '' }}
     needs: [notices, review]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version != ''
     runs-on: ubuntu-latest

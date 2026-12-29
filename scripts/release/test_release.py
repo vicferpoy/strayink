@@ -80,6 +80,12 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "Missing approval"):
             release.publish(self.version, False, self.base)
 
+    def test_rehearsal_never_publishes_even_with_approval(self):
+        os.environ["GITHUB_REF"] = "refs/heads/preview"
+        self.api.return_value = [self.approval]
+        with self.assertRaisesRegex(SystemExit, "from main"):
+            release.publish(self.version, False, self.base)
+
     def test_stale_build_or_bad_sidecar_blocks_review(self):
         sha = self.candidate()
         marker = Path("target/builds/Strayink-Windows/commit.txt")
@@ -122,6 +128,12 @@ class ReleaseTest(unittest.TestCase):
             draft["assets"].append({"name": path.name, "state": "uploaded",
                                     "digest": "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()})
         self.assertEqual(len(draft["assets"]), 5)
+
+        damaged = dict(draft, assets=[dict(draft["assets"][0], digest="sha256:wrong")])
+        self.api.side_effect = [[self.approval], [damaged]]
+        with self.assertRaisesRegex(SystemExit, "damaged release asset"):
+            release.publish(self.version, False, sha)
+        self.assertEqual(git("--git-dir=remote.git", "rev-parse", "main"), self.base)
 
         self.api.side_effect = [[self.approval], [draft], draft, ConnectionError()]
         with self.assertRaises(ConnectionError):
