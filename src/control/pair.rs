@@ -22,25 +22,9 @@ pub fn code(state: &State, [x, width]: [f32; 2], height: f32) -> El {
         true => ("Connection lost. Your device reconnects by itself, or scan the code again.", style::HIDDEN_INK),
         false => ("On the same network, scan with your phone or tablet.", style::PAPER),
     };
-    // What is under the code: the sentence, the ways and, while the ink is hidden, its warning.
-    // A lost connection takes one more line of the sentence.
-    let tail = if state.hidden { 117.0 } else { 96.0 } + if state.dropped { 26.0 } else { 0.0 };
-    let over = |depth: f32| mix(22.0, 12.0, drawer::portion(depth));
-    let side = move |depth: f32| QR_SIZE.min(height - depth - over(depth) - tail - 24.0);
-    let top = move |depth: f32| depth + session::center(height, depth) - (side(depth) + over(depth) + tail) / 2.0;
-    let moves = &state.shelf.moves;
-    let (at, offset) = moves.place(move |depth| [x + (width - side(depth)) / 2.0, top(depth)]);
-    let (size, scale) = moves.size(side);
-    let code = qr(&state.control.url)
-        .key("qr")
-        .size(size, size)
-        .label("QR code to connect");
-    let (below, under) = moves.place(move |depth| [x, top(depth) + side(depth) + over(depth)]);
     let text = col()
-        .absolute(below[0], below[1])
         .w(width)
         .items_center()
-        .live_offset(&under)
         .child(
             style::label(words, style::LEAD, color)
                 .role("status")
@@ -57,13 +41,30 @@ pub fn code(state: &State, [x, width]: [f32; 2], height: f32) -> El {
                 .child(style::glyph(&style::INK_HIDDEN, 17.0, style::HIDDEN_INK))
                 .child(style::label("Ink hidden on this computer", style::PROSE, style::HIDDEN_INK))
         }));
+    let code = qr(&state.control.url).key("qr").label("QR code to connect");
+    if state.compact() {
+        let side = (height - 258.0).clamp(152.0, QR_SIZE);
+        return col().items_center().gap(12.0).child(code.size(side, side)).child(text);
+    }
+    // What is under the code: the sentence, the ways and, while the ink is hidden, its warning.
+    // A lost connection takes one more line of the sentence.
+    let tail = if state.hidden { 117.0 } else { 96.0 } + if state.dropped { 26.0 } else { 0.0 };
+    let over = |depth: f32| mix(22.0, 12.0, drawer::portion(depth));
+    let side = move |depth: f32| QR_SIZE.min(height - depth - over(depth) - tail - 24.0);
+    let top = move |depth: f32| depth + session::center(height, depth) - (side(depth) + over(depth) + tail) / 2.0;
+    let moves = &state.shelf.moves;
+    let (at, offset) = moves.place(move |depth| [x + (width - side(depth)) / 2.0, top(depth)]);
+    let (size, scale) = moves.size(side);
+    let code = code.size(size, size);
+    let (below, under) = moves.place(move |depth| [x, top(depth) + side(depth) + over(depth)]);
+    let text = text.absolute(below[0], below[1]).live_offset(&under);
     el().child(el().absolute(at[0], at[1]).size(size, size).origin(0.0, 0.0).live_offset(&offset).live_scale(&scale).child(code))
         .child(text)
 }
 
 pub fn usb(state: &State) -> El {
     col()
-        .child(style::label("Needs USB debugging", style::LEAD, style::PAPER))
+        .child(style::label("Needs USB debugging", style::LEAD, style::PAPER).key("usb-instructions"))
         .child(value(state, "Computer", "usb-command", "Copy computer command", &state.control.usb_command))
         .child(value(state, "Device", "usb-url", "Copy link", &state.control.usb_url))
         .child(ways(state, "qr-code", "QR code").mt(14.0))
@@ -76,6 +77,13 @@ fn ways(state: &State, key: &str, other: &str) -> El {
             .help("Esc")
             .on_press(|state: &mut State, tx: &mut Tx| state.back(tx))
     });
+    let link = (state.compact() && !state.usb).then(|| {
+        let copied = state.copied == Some("link");
+        let symbol = if copied { &style::CHECK } else { &style::COPY };
+        style::icon_button("link", "Copy link", symbol, 21.0)
+            .help(if copied { "Copied" } else { "Copy link" })
+            .on_press(|state: &mut State, tx: &mut Tx| state.copy("link", state.control.url.clone(), tx))
+    });
     row()
         .key("ways")
         .justify_center()
@@ -84,7 +92,9 @@ fn ways(state: &State, key: &str, other: &str) -> El {
             state.copied = None;
             // The same place on the other side.
             tx.focus(if state.usb { "qr-code" } else { "usb" }, tx.by_keys());
+            state.reveal_pairing(tx);
         }))
+        .children(link)
         .children(done)
 }
 

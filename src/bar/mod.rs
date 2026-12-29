@@ -576,7 +576,7 @@ impl Bar {
         self.motion.set_shown(true);
         // Something elsewhere changed it, and what changed still has to move.
         tx.animated();
-        self.line.fit(layout::open_width(room));
+        self.line.fit_bar(layout::open_width(room), layout::short(room));
         if self.line.changed() {
             self.motion.wake();
         }

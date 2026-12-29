@@ -9,18 +9,26 @@ use crate::source::Rect;
 pub(super) struct Feed {
     pub(super) layout: watch::Sender<()>,
     permit: Option<Permit>,
+    preview: Option<rune::Pixels>,
+    stalled: Option<watch::Sender<bool>>,
     pictures: watch::Sender<Option<Arc<Picture>>>,
 }
 
 impl Default for Feed {
     fn default() -> Self {
-        Self { layout: watch::Sender::new(()), permit: None, pictures: watch::Sender::new(None) }
+        Self { layout: watch::Sender::new(()), permit: None, preview: None, stalled: None, pictures: watch::Sender::new(None) }
     }
 }
 
 impl Feed {
+    fn recovered(&mut self) {
+        if let Some(stalled) = self.stalled.take() { stalled.send_replace(false); }
+    }
+
     pub(super) fn clear(&mut self) {
+        self.recovered();
         if let Some(permit) = self.permit.take() { permit.revoke() }
+        self.preview = None;
         self.pictures.send_replace(None);
     }
 
@@ -34,17 +42,40 @@ impl Sharing {
         self.overlay.clone()
     }
 
+    pub fn presentation_permit(&self) -> Option<Permit> {
+        self.lock().feed.permit.clone().filter(Permit::allowed)
+    }
+
+    // Keep an existing pause notice until a clean frame actually arrives.
+    // A delayed click must not flush a replacement share.
+    pub fn prepare_presentation(&self, permit: &Permit) -> bool {
+        let screens = self.lock();
+        if !screens.feed.owns(permit) || !permit.excluded() || !permit.allowed() { return false }
+        permit.discard_frames();
+        screens.feed.pictures.send_replace(None);
+        permit.presentation.send_replace(Some(permit.epoch()));
+        true
+    }
+
+    pub fn preview(&self) -> Option<rune::Pixels> {
+        let screens = self.lock();
+        screens.feed.permit.as_ref().filter(|p| p.allowed())?;
+        screens.feed.preview.clone()
+    }
+
     pub fn pictures(&self) -> watch::Receiver<Option<Arc<Picture>>> {
         self.lock().feed.pictures.subscribe()
     }
 
-    pub fn window(&self, permit: &Permit, title: String, size: [u32; 2]) {
+    pub fn window(&self, permit: &Permit, title: String, frame: &crate::linux::Frame) {
+        let preview = frame.thumbnail();
         let mut screens = self.lock();
         if !permit.allowed() { return }
         screens.feed.clear();
         screens.starts += 1;
         screens.feed.permit = Some(permit.clone());
-        let [width, height] = size;
+        screens.feed.preview = Some(preview);
+        let [width, height] = frame.source_size;
         let area = Area {
             display: 0, origin: (0, 0), rect: Rect { x: 0, y: 0, width, height }, scale: 1.0, whole: true,
         };
@@ -59,7 +90,8 @@ impl Sharing {
     }
 
     pub fn monitor(&self, permit: &Permit, layout: &watch::Receiver<()>,
-                   displays: &[rune::Display], display: &rune::Display, crop: Option<Rect>) -> bool {
+                   displays: &[rune::Display], display: &rune::Display, crop: Option<Rect>, frame: &crate::linux::Frame) -> bool {
+        let preview = frame.thumbnail();
         let mut screens = self.lock();
         if layout.has_changed().unwrap_or(true) || screens.displays != displays
             || !screens.displays.contains(display) || !permit.verified_monitor() { return false }
@@ -74,6 +106,7 @@ impl Sharing {
         screens.feed.clear();
         screens.starts += 1;
         screens.feed.permit = Some(permit.clone());
+        screens.feed.preview = Some(preview);
         self.canvas.share(area.size());
         self.place(&screens, area);
         self.show_outline(&screens);
@@ -85,13 +118,24 @@ impl Sharing {
     // Called synchronously on the last disconnect, even if a quick reconnect coalesces
     // both tablet-count notifications. The source and drawing remain selected.
     pub fn discard_frames(&self) {
-        let screens = self.lock();
+        let mut screens = self.lock();
         if let Some(permit) = &screens.feed.permit { permit.discard_frames() }
         screens.feed.pictures.send_replace(None);
+        screens.feed.recovered();
+    }
+
+    pub fn stalled(&self, permit: &Permit, epoch: u64) {
+        let mut screens = self.lock();
+        if !screens.feed.owns(permit) || !permit.allowed() || permit.epoch() != epoch { return }
+        if screens.feed.stalled.is_none() {
+            let stalled = self.canvas.stalled().clone();
+            stalled.send_replace(true);
+            screens.feed.stalled = Some(stalled);
+        }
     }
 
     pub fn publish(&self, permit: &Permit, picture: Arc<Picture>) {
-        let screens = self.lock();
+        let mut screens = self.lock();
         if !screens.feed.owns(permit) || !picture.allowed() || !picture.authorized_by(permit) { return }
         let [width, height] = picture.size();
         self.status.send_if_modified(|status| {
@@ -102,6 +146,7 @@ impl Sharing {
             true
         });
         screens.feed.pictures.send_replace(Some(picture));
+        screens.feed.recovered();
     }
 
     pub fn lost(&self, permit: &Permit, reason: &'static str) {

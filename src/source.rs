@@ -1,7 +1,6 @@
 //! What can be shared (a display, an application window or a region of a display) and where
 //! each one is.
 
-#[cfg(not(target_os = "linux"))]
 use xcap::image::{RgbaImage, imageops};
 #[cfg(not(target_os = "linux"))]
 use xcap::{Monitor, Window};
@@ -10,7 +9,6 @@ use xcap::{Monitor, Window};
 #[cfg(not(target_os = "linux"))]
 const MIN_WINDOW: (u32, u32) = (160, 100);
 /// The largest size of a thumbnail in the list of sources.
-#[cfg(not(target_os = "linux"))]
 const THUMBNAIL: (u32, u32) = (640, 400);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -21,7 +19,6 @@ pub struct Rect {
     pub height: u32,
 }
 
-#[cfg(any(not(target_os = "linux"), test))]
 impl Rect {
     pub fn intersection(self, other: Rect) -> Option<Rect> {
         let left = self.x.max(other.x);
@@ -212,8 +209,7 @@ fn bounds(window: &Window) -> Option<Rect> {
     Some(Rect { x, y, width: window.width().ok()?, height: window.height().ok()? })
 }
 
-#[cfg(not(target_os = "linux"))]
-fn thumbnail(image: &RgbaImage) -> RgbaImage {
+pub fn thumbnail(image: &impl xcap::image::GenericImageView<Pixel = xcap::image::Rgba<u8>>) -> RgbaImage {
     let (width, height) = image.dimensions();
     let shrink = (width as f32 / THUMBNAIL.0 as f32).max(height as f32 / THUMBNAIL.1 as f32).max(1.0);
     let side = |pixels: u32| ((pixels as f32 / shrink) as u32).max(1);

@@ -149,6 +149,20 @@ fn output<'a>(displays: &'a [rune::Display], id: Option<&str>, position: Option<
     Ok(target)
 }
 
+// KWin counts both edges of a preview pause. Both counters only advance,
+// so even a coalesced open/close forces a new PipeWire token and a flush
+// without revoking the last clean picture held under the permit epoch.
+#[derive(Clone, Copy)]
+struct PreviewRevision(i32);
+
+impl PreviewRevision {
+    fn blocked(self) -> bool { self.0 % 2 != 0 }
+
+    fn request(self, wanted: bool, epoch: u64) -> (bool, u64) {
+        (wanted && !self.blocked(), epoch + self.0 as u64)
+    }
+}
+
 // KWin negotiates a changed source size only after enqueueing a frame in the previous
 // format. Even a new timestamp cannot prove the first sample after a pause is usable.
 // Keep the epoch here too: a rapid reconnect can coalesce the two tablet-count updates.
@@ -156,11 +170,20 @@ fn output<'a>(displays: &'a [rune::Display], id: Option<&str>, position: Option<
 enum Warmup {
     #[default]
     Initial,
+    Flushing(u64),
     Primed(u64),
     Ready(u64),
 }
 
 impl Warmup {
+    // A preview cycle changes the reader token without revoking the last clean
+    // picture. Keep a completed marker check only for the same permit epoch.
+    fn flush(&mut self, epoch: u64) -> bool {
+        let verified = matches!(*self, Self::Ready(previous) if previous == epoch);
+        *self = Self::Flushing(epoch);
+        verified
+    }
+
     fn accept(&mut self, epoch: u64) -> bool {
         if matches!(*self, Self::Primed(previous) | Self::Ready(previous) if previous == epoch) {
             *self = Self::Ready(epoch);
@@ -185,6 +208,10 @@ pub struct Choice {
     pub windows: watch::Receiver<Option<rune::WindowHandle>>,
     pub presentation: Option<rune::WindowHandle>,
 }
+
+// Keep ownership through Guard::drop and portal teardown. A replacement must
+// not open even a window chooser while a monitor session is still unwinding.
+static MONITOR: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 impl Choice {
     // Rune destroys a Wayland toplevel on hide. Wait for actual teardown, not a visibility
@@ -250,8 +277,28 @@ impl Choice {
         Ok(rect)
     }
 
+    async fn present(&self, guard: &Guard, request: u64) -> Result<i32, Failure> {
+        let monitor = self.monitor.as_ref().ok_or(Failure::Exclusion)?;
+        let previous = guard.verify(false).await?;
+        let (shown, presented) = tokio::sync::oneshot::channel();
+        let permit = self.permit.clone();
+        monitor.control.update(move |state, _| state.open_presentation(permit, request, shown));
+        if !matches!(timeout(Duration::from_secs(8), presented).await, Ok(Ok(true))) {
+            return Err(Failure::Exclusion);
+        }
+        let current = guard.verify(true).await?;
+        if current <= previous { return Err(Failure::Exclusion) }
+        Ok(current)
+    }
+
     pub async fn record(mut self) -> Result<(), Failure> {
         let permit = self.permit.clone();
+        let slot = tokio::select! {
+            biased;
+            _ = permit.stopped() => return Ok(()),
+            slot = MONITOR.lock() => slot,
+        };
+        let _monitor = self.monitor.is_some().then_some(slot);
         if !native(&self.sharing.displays()) { return Err(Failure::Source) }
         let mut lock = timeout(Duration::from_secs(5), super::lock::Lock::subscribe()).await
             .ok().flatten().ok_or(Failure::Revoked)?;
@@ -283,7 +330,7 @@ impl Choice {
                 self.show_control(monitor).await?;
                 self.windows.borrow_and_update();
             }
-            let guard = Guard::install(monitor.control.clone(), permit.clone(), self.tablets.clone()).await?;
+            let guard = Guard::install(monitor.control.clone(), permit.clone()).await?;
             guard.verify(true).await?;
             Some(guard)
         } else { None };
@@ -304,10 +351,7 @@ impl Choice {
             _ = permit.stopped() => Err(Failure::ExternalWindow),
             result = async {
                 let Some(guard) = &guard else { return std::future::pending().await };
-                loop {
-                    tokio::time::sleep(Duration::from_millis(500)).await;
-                    guard.verify(false).await?;
-                }
+                guard.watch().await
             } => result,
             result = self.capture(&portal, &session, guard.as_ref(), layout) => result,
         };
@@ -359,10 +403,17 @@ impl Choice {
             if guard.is_none() && !self.unmapped() { return Err(Failure::Source) }
             // PipeWire owns a single replaceable raw buffer. Only after a fresh exclusion
             // check do we turn those bytes into a Picture usable by Copy or a socket.
+            if let Some(guard) = guard { guard.mark(true) }
             let (output, mut frames) = watch::channel(Mutex::new(None));
-            let (active, recording) = watch::channel((true, self.permit.epoch()));
-            let mut reader = tokio::task::spawn_blocking(move || pipewire::read(fd, node, serial, output, recording));
-            let pool = xcap::FrameBufferPool::new(3);
+            let mut previews = guard.map(|g| g.preview.clone());
+            let mut revision = PreviewRevision(previews.as_mut().map_or(0, |rx| *rx.borrow_and_update()));
+            let (active, recording) = watch::channel(revision.request(true, self.permit.epoch()));
+            let published = self.sharing.pictures();
+            let monitor = guard.is_some();
+            let mut reader = tokio::task::spawn_blocking(move || {
+                pipewire::read(fd, node, serial, output, recording, crop, monitor)
+            });
+            let mut presentation = self.permit.presentation.subscribe();
             let mut first = true;
             let mut warmup = Warmup::default();
             let mut clean = 0;
@@ -370,24 +421,86 @@ impl Choice {
             let mut deadline = Instant::now() + Duration::from_secs(12);
             let mut refresh = Instant::now() + Duration::from_millis(350);
             let mut joined = *self.tablets.borrow_and_update() > 0;
+            let mut pause = None;
+            let mut warned = None;
+            let preview_notice = |open| {
+                if let Some(monitor) = &self.monitor {
+                    let permit = self.permit.clone();
+                    monitor.control.update(move |state, _| state.preview_notice(&permit, open));
+                }
+            };
             let mut due = Instant::now();
             let period = Duration::from_secs_f64(1.0 / f64::from(MAX_FPS));
             loop {
-                let checking = (first || joined) && (matches!(warmup, Warmup::Primed(_))
-                    || (guard.is_some() && clean < 3 && matches!(warmup, Warmup::Ready(_))));
+                // Warn the desktop during setup and connected devices once sharing.
+                // A last disconnect can coalesce with a reconnect, advancing the epoch.
+                let blocked = revision.blocked() && (first || joined);
+                let epoch = self.permit.epoch();
+                if !blocked {
+                    pause = None;
+                    if first && warned.take().is_some() { preview_notice(false) }
+                } else if pause.is_none_or(|(e, _)| e != epoch) {
+                    pause = Some((epoch, Instant::now() + Duration::from_secs(3)));
+                }
+                let checking = (first || joined) && (matches!(warmup, Warmup::Flushing(_) | Warmup::Primed(_))
+                    || (guard.is_some() && clean < 3));
                 tokio::select! {
                     biased;
-                    _ = tokio::time::sleep_until(deadline.into()), if first || checking => {
+                    changed = async {
+                        let Some(rx) = &mut previews else { return std::future::pending().await };
+                        rx.changed().await?;
+                        Ok::<_, watch::error::RecvError>(*rx.borrow_and_update())
+                    } => {
+                        revision = PreviewRevision(changed.map_err(|_| Failure::Exclusion)?);
+                        let epoch = self.permit.epoch();
+                        if !revision.blocked() {
+                            if !warmup.flush(epoch) || clean < 3 { clean = 0 }
+                            deadline = Instant::now() + Duration::from_secs(12);
+                            refresh = Instant::now() + Duration::from_millis(350);
+                        }
+                        active.send_replace(revision.request(first || joined, epoch));
+                    }
+                    changed = presentation.changed(), if guard.is_some() => {
+                        changed.map_err(|_| Failure::Ended)?;
+                        let request = *presentation.borrow_and_update();
+                        let guard = guard.ok_or(Failure::Exclusion)?;
+                        clean = 0;
+                        warmup = Warmup::Initial;
+                        guard.mark(true);
+                        active.send_replace(revision.request(false, self.permit.epoch()));
+                        if let Some(request) = request {
+                            tokio::select! {
+                                biased;
+                                _ = presentation.changed() => {
+                                    presentation.mark_changed();
+                                    continue;
+                                }
+                                result = self.present(guard, request) => {
+                                    if presentation.has_changed().unwrap_or(true) { continue }
+                                    generation = Some(result?);
+                                }
+                            }
+                        }
+                        // Discard everything sampled while mapping or closing. Only
+                        // frames from after the generation barrier can count.
+                        self.permit.discard_frames();
+                        deadline = Instant::now() + Duration::from_secs(12);
+                        refresh = Instant::now() + Duration::from_millis(350);
+                        joined = *self.tablets.borrow_and_update() > 0;
+                        guard.mark(joined);
+                        active.send_replace(revision.request(joined, self.permit.epoch()));
+                    }
+                    _ = tokio::time::sleep_until(deadline.into()), if !revision.blocked() && (first || checking) => {
                         return Err(Failure::Stream)
                     }
-                    _ = tokio::time::sleep_until(refresh.into()), if checking => {
+                    _ = tokio::time::sleep_until(refresh.into()), if !revision.blocked() && checking => {
                         // Both KWin and Mutter repaint on activation, even without damage.
                         // Request another sample on this node, without starting a new epoch.
                         let epoch = self.permit.epoch();
-                        active.send_replace((false, epoch));
+                        active.send_replace(revision.request(false, epoch));
                         tokio::time::sleep(Duration::from_millis(150)).await;
                         if first || (*self.tablets.borrow() > 0 && epoch == self.permit.epoch()) {
-                            active.send_replace((true, epoch));
+                            active.send_replace(revision.request(true, epoch));
                         }
                         refresh = Instant::now() + Duration::from_millis(350);
                     }
@@ -401,12 +514,23 @@ impl Choice {
                             warmup = Warmup::Initial;
                             if let Some(guard) = guard { guard.mark(false) }
                         }
-                        if connected && !joined && !first {
+                        if connected && !first && (!joined || !matches!(warmup, Warmup::Ready(e) if e == self.permit.epoch())) {
+                            clean = 0;
+                            if let Some(guard) = guard { guard.mark(true) }
                             deadline = Instant::now() + Duration::from_secs(12);
                             refresh = Instant::now() + Duration::from_millis(350);
                         }
                         joined = connected;
-                        active.send_replace((first || joined, self.permit.epoch()));
+                        active.send_replace(revision.request(first || joined, self.permit.epoch()));
+                    }
+                    _ = async {
+                        if let Some((_, at)) = pause { tokio::time::sleep_until(at.into()).await }
+                    }, if blocked && warned != Some(epoch) => {
+                        let connected = self.tablets.borrow();
+                        if first { preview_notice(true) }
+                        else if *connected > 0 { self.sharing.stalled(&self.permit, epoch) }
+                        else { continue }
+                        warned = Some(epoch);
                     }
                     changed = async {
                         tokio::time::sleep_until(due.into()).await;
@@ -414,12 +538,15 @@ impl Choice {
                         Ok::<_, watch::error::RecvError>(())
                     } => {
                         changed.map_err(|_| if first { Failure::Stream } else { Failure::Ended })?;
-                        let (epoch, frame) = frames.borrow_and_update().lock().map_err(|_| Failure::Stream)?
+                        let (token, frame) = frames.borrow_and_update().lock().map_err(|_| Failure::Stream)?
                             .take().ok_or(Failure::Stream)?;
-                        if epoch != self.permit.epoch() || (!first && !joined) { continue }
+                        let epoch = self.permit.epoch();
+                        if revision.request(first || joined, epoch) != (true, token) { continue }
                         // Drop the sample before inspecting its geometry or committing a
                         // source. Neither the presentation nor Copy can see this buffer.
+                        let verified = matches!(warmup, Warmup::Flushing(e) if e == epoch) && clean == 3;
                         if !warmup.accept(epoch) {
+                            if verified { continue }
                             if !first {
                                 deadline = Instant::now() + Duration::from_secs(12);
                                 if let Some(guard) = guard { guard.mark(true) }
@@ -428,48 +555,59 @@ impl Choice {
                             refresh = Instant::now() + Duration::from_millis(350);
                             continue;
                         }
-                        let size = [frame.width as u32, frame.height as u32];
+                        let size = frame.source_size;
                         due = Instant::now() + period;
                         if let (Some(guard), Some(display)) = (guard, &display) {
                             if size != [display.size.0, display.size.1] { return Err(Failure::Geometry) }
-                            let current = guard.verify(first).await?;
+                            let require_window = first || presentation.borrow().is_some();
+                            let verified = guard.verify(require_window).await;
+                            if epoch != self.permit.epoch() || presentation.has_changed().unwrap_or(true) { continue }
+                            let current = verified?;
+                            if *guard.preview.borrow() != revision.0 { continue }
                             if generation.replace(current) != Some(current) {
                                 clean = 0;
                                 if !first {
                                     guard.mark(true);
                                     deadline = Instant::now() + Duration::from_secs(12);
                                     refresh = Instant::now() + Duration::from_millis(350);
-                                    active.send_replace((true, self.permit.epoch()));
+                                    active.send_replace(revision.request(true, self.permit.epoch()));
                                     continue;
                                 }
                             }
                             if clean < 3 {
-                                if super::kwin::marked(&frame.pixels, frame.width, frame.bgra) { return Err(Failure::Marker) }
+                                match frame.marked {
+                                    Some(true) => return Err(Failure::Marker),
+                                    Some(false) => {}
+                                    None => continue,
+                                }
                                 clean += 1;
                                 refresh = Instant::now() + Duration::from_millis(350);
                                 if clean < 3 { continue }
                                 guard.mark(false);
                             }
-                            if first && !self.sharing.monitor(&self.permit, &layout, &displays, display, crop) {
+                            if first && !self.sharing.monitor(&self.permit, &layout, &displays, display, crop, &frame) {
                                 return Err(Failure::Geometry);
                             }
                         } else if first {
                             if !self.unmapped() || !self.permit.clean_window() { return Err(Failure::Source) }
-                            self.sharing.window(&self.permit, copy::WINDOW_SOURCE.to_owned(), size);
+                            self.sharing.window(&self.permit, copy::WINDOW_SOURCE.to_owned(), &frame);
                         }
                         let connected = self.tablets.borrow();
                         // The setup frame proves a source exists, but predates the first
                         // tablet. Invalidate queued setup buffers before sleeping.
                         if first && *connected == 0 { self.permit.discard_frames() }
                         first = false;
-                        active.send_replace((*connected > 0, self.permit.epoch()));
+                        active.send_replace(revision.request(*connected > 0, self.permit.epoch()));
                         if *connected == 0 || epoch != self.permit.epoch() { continue }
-                        let picture = Arc::new(crate::screen::Picture::captured(frame, self.permit.clone()));
-                        let picture = match crop {
-                            Some(rect) => picture.region(rect, &pool).ok_or(Failure::Geometry)?,
-                            None => picture,
-                        };
-                        self.sharing.publish(&self.permit, picture);
+                        let quiet = frame.quiet;
+                        let picture = crate::screen::Picture::captured(frame, self.permit.clone(), epoch);
+                        // Verify the hint against the last published bytes. Missing a
+                        // change in a dropped frame must never freeze a region.
+                        // Publish the first clean frame after a warning even on a static desktop.
+                        if quiet && warned.is_none() && published.borrow().as_ref().is_some_and(|last|
+                            last.authorized_by(&self.permit) && picture.repeats(last)) { continue }
+                        self.sharing.publish(&self.permit, Arc::new(picture));
+                        warned = None;
                     }
                 }
             }
@@ -599,6 +737,24 @@ mod tests {
         pair[0].position = (i32::MAX - 1, i32::MIN);
         pair[1].position = (i32::MAX, i32::MIN + 1);
         assert_eq!(output(&pair, id, Some(pair[0].position), size), Err(Failure::Geometry));
+    }
+
+    #[test]
+    fn a_coalesced_preview_cycle_flushes_without_invalidating_the_clean_picture() {
+        let permit = Permit::default();
+        let epoch = permit.epoch();
+        let pending = PreviewRevision(0).request(true, epoch);
+        assert!(!PreviewRevision(1).request(true, epoch).0);
+        let resumed = PreviewRevision(2);
+        assert!(resumed.request(true, epoch).0);
+        assert_ne!(resumed.request(true, epoch).1, pending.1);
+        assert!(!resumed.request(false, epoch).0);
+        let mut warmup = Warmup::Ready(epoch);
+        assert!(warmup.flush(epoch));
+        assert!(!warmup.accept(epoch));
+        assert!(warmup.accept(epoch));
+        permit.discard_frames();
+        assert!(!warmup.flush(permit.epoch()));
     }
 
     #[test]

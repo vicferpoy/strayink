@@ -33,16 +33,30 @@ shares it (`Canvas`) and `src/paint.rs` paints it. On the page, `web/app.js` kee
 
 - `src/paint.rs` and `web/ink.js` draw the same thing, with the same names in the same order, and repeat
   the sizes, which are in points of the computer's screen. Change them together.
-- A see-through layer never darkens where it overlaps itself. The overlay fades a whole element, the one
-  around the canvas and as small as the stroke. The page fills one path, or a canvas of its own.
-- The page repaints boxes, not whole frames. `bounds` and `changed` in `web/ink.js` say what a stroke, or
-  its new samples, can touch. A new tool or a wider part has to stay inside them, or stale ink stays on
-  the canvas.
+- A see-through layer never darkens where it overlaps itself (`layer_opacity` fades the parent
+  element on the computer, and the page fills one path or an offscreen scratch canvas). On the
+  computer, `Layer::fit` fits every non-text sheet, opaque or see-through, to its ink with 1-point
+  antialiasing margin, using 4-point steps once finished (`pixel_snap(false)`) and 128-point steps
+  while any stroke is in progress. Staying inside the same 128-point box updates `LiveInk` in place
+  without rebuilding elements for shapes, markers or brushes, and incremental brushes
+  (`Highlighter`, `Marker`, `Fineliner`, `Neon`, and `Pen` without resting pressure replacement)
+  append new samples in local coordinates (`Path::append`) until they cross that box. `Layers::ink`
+  caches the prefix of complete groups of eight finished strokes (`BATCH = 8`) in one rasterized
+  `"finished-base"` layer (`.cache()`), memoized by `(last.revision, edits)`. Adding strokes
+  (`Layers::add`) keeps that raster until the eighth new stroke advances `last.revision`, and
+  `Layers::show_finished` increments `edits` to invalidate it on edits, erases, undo, redo, clear,
+  visibility changes or screen resizes. `Rendered::show` wraps each sheet of the remaining recent
+  strokes (and of the prefix when `"finished-base"` rebuilds) in its own `memo` keyed by
+  `stroke.revision`.
+- The page repaints dirty boxes. `bounds` and `changed` in `web/ink.js` and `brush_reach` in
+  `src/paint.rs` (`brushReach` in `web/ink.js`) bound what a stroke or its new samples can touch. A
+  new tool or a wider part must stay inside them on both sides so live ink does not clip on the
+  computer and stale ink does not stay on the page's canvas.
 
 ## Text
 
-- A text is one stroke made by one command (`Command::Text`), placed by the left end and the middle of
-  its first line.
+- A text is one stroke made by one command (`Command::Text`), placed by the left end and the middle
+  of its first line, and can arrive while another stroke is in progress without ending `current`.
 - The page that places or edits it breaks its long lines (`layOut` in `web/ink.js`), and the breaks are
   part of the text from then on. Each side draws the lines one at a time, from the same font. Characters
   the font lacks come from each system, so their width can differ a little.

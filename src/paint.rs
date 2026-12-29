@@ -14,6 +14,7 @@ use crate::outline;
 const ELLIPSE_SIDES: usize = 96;
 const QUADRATIC_STEPS: usize = 12;
 const BRUSH_STEP: f32 = 2.0;
+const NEON_WIDTHS: [f32; 3] = [5.0, 2.5, 1.0];
 const TINT_ALPHA: f32 = 0.24;
 const CURSOR_SIZE: f32 = 10.0;
 const TEXT_WEIGHT: f32 = 600.0;
@@ -93,19 +94,23 @@ impl Layer {
 
     /// Moves the layer to the corner of a box around it, and returns that box of the screen, as
     /// `[left, top, width, height]`.
-    fn fit(&mut self) -> [f32; 4] {
+    fn fit(&mut self, finished: bool) -> [f32; 4] {
         let [mut low, mut high] = [[f32::MAX; 2], [f32::MIN; 2]];
         for (point, reach) in self.points() {
             low = std::array::from_fn(|side| low[side].min(point[side] - reach));
             high = std::array::from_fn(|side| high[side].max(point[side] + reach));
         }
-        // With room for the antialiasing, from a point that is a whole pixel at any display scale
-        // in steps of 25 %. Rune would move the stroke to the nearest one.
-        let [left, top] = low.map(|side| ((side - 1.0) / 4.0).floor() * 4.0);
+        // Leave room for antialiasing. Keep the origin on a whole pixel at scales
+        // in steps of 25 %, and let the canvas keep its exact position at other scales.
+        // A live sheet grows in steps, so most samples update the canvas without
+        // moving its origin or asking Rune to lay out the view again.
+        let step = if finished { 4.0 } else { 128.0 };
+        let [left, top] = low.map(|side| ((side - 1.0) / step).floor() * step);
+        let [right, bottom] = high.map(|side| ((side + 1.0) / step).ceil() * step);
         for (point, _) in self.points() {
             *point = [point[0] - left, point[1] - top];
         }
-        [left, top, high[0].ceil() + 1.0 - left, high[1].ceil() + 1.0 - top]
+        [left, top, right - left, bottom - top]
     }
 }
 
@@ -442,9 +447,9 @@ fn layers(stroke: &Stroke, points: &[Pressed]) -> Vec<Layer> {
                 core | (((0.45 * channel + 0.55 * 255.0 + 0.5).floor() as u32) << shift)
             });
             vec![
-                constant(color, 0.16 * opacity, 5.0 * width),
-                constant(color, 0.7 * opacity, 2.5 * width),
-                constant(core, opacity, width),
+                constant(color, 0.16 * opacity, NEON_WIDTHS[0] * width),
+                constant(color, 0.7 * opacity, NEON_WIDTHS[1] * width),
+                constant(core, opacity, NEON_WIDTHS[2] * width),
             ]
         }
         Tool::Number => marker(last, stroke.number.unwrap_or(1), color, width),
@@ -613,9 +618,9 @@ struct Sheet {
     area: [f32; 4],
 }
 
-/// One translucent layer per sheet, so that its alpha applies just once. Finished layers fit
-/// their ink because Rune keeps a texture of that size for each one.
-fn sheets(stroke: &Stroke, screen: Point, path: &mut Path, fit: bool) -> Vec<Sheet> {
+/// One layer per sheet, so that its alpha applies just once. Fit opaque layers
+/// too, so a change damages only the part of the window the ink can touch.
+fn sheets(stroke: &Stroke, screen: Point, path: &mut Path, finished: bool) -> Vec<Sheet> {
     let whole = [0.0, 0.0, screen[0], screen[1]];
     let Some(&first) = path.points.first() else { return Vec::new() };
     let [x, y] = position(first);
@@ -647,16 +652,9 @@ fn sheets(stroke: &Stroke, screen: Point, path: &mut Path, fit: bool) -> Vec<She
         let single = layer.lines.is_empty() && layer.areas.len() == 1;
         let (alpha, opacity) = if single { (layer.alpha, 1.0) } else { (1.0, layer.alpha) };
         let color = Color::srgb(layer.color).alpha(alpha);
-        match sheets.last_mut() {
-            Some(Sheet { content: Content::Ink(shape), opacity: 1.0, .. }) if opacity == 1.0 => {
-                *shape = emit(std::mem::take(shape), &layer, color, &mut path.normal);
-            }
-            _ => {
-                let area = if fit && opacity < 1.0 { layer.fit() } else { whole };
-                let content = Content::Ink(emit(Shape::new(), &layer, color, &mut path.normal));
-                sheets.push(Sheet { content, opacity, area });
-            }
-        }
+        let area = layer.fit(finished);
+        let content = Content::Ink(emit(Shape::new(), &layer, color, &mut path.normal));
+        sheets.push(Sheet { content, opacity, area });
     }
     sheets
 }
@@ -678,30 +676,22 @@ impl Rendered {
         Self { screen, revision, sheets: sheets(stroke, screen, &mut path, true) }
     }
 
-    /// Keep adjacent opaque strokes on the same canvas. Its key follows its place in the
-    /// stack, and its revision follows the strokes, so unchanged canvases need no copies.
+    /// Adding one stroke must not copy all the earlier strokes into a new canvas.
     fn show(mut view: El, finished: &[Arc<Self>]) -> El {
-        let sheets: Vec<_> = finished.iter().flat_map(|stroke| {
-            stroke.sheets.iter().enumerate().map(|(index, sheet)| ((stroke.revision, index), sheet))
-        }).collect();
-        let opaque = |sheet: &Sheet| sheet.opacity == 1.0 && matches!(sheet.content, Content::Ink(_));
-        let groups = sheets.chunk_by(|(_, a), (_, b)| opaque(a) && opaque(b));
-        for (index, group) in groups.enumerate() {
-            let (_, sheet) = group[0];
-            let [left, top, width, height] = sheet.area;
-            let element = || el().absolute(left, top).size(width, height);
-            let revision: Vec<_> = group.iter().map(|(id, _)| *id).collect();
-            view = view.child(match &sheet.content {
-                Content::Text(note) => memo(format!("finished-text-{index}"), revision, || element().child(note.view())),
-                Content::Ink(_) => memo(format!("finished-{index}"), revision, || {
-                    let mut shape = Shape::new();
-                    for (_, part) in group {
-                        let Content::Ink(ink) = &part.content else { unreachable!() };
-                        shape.ops.extend_from_slice(&ink.ops);
-                    }
-                    element().child(canvas(shape).w_full().h_full()).layer_opacity(sheet.opacity)
-                }),
-            });
+        for stroke in finished {
+            for (index, sheet) in stroke.sheets.iter().enumerate() {
+                let id = format!("finished-{}-{index}", stroke.revision);
+                view = view.child(memo(id, stroke.revision, || {
+                    let [left, top, width, height] = sheet.area;
+                    let layer = el().absolute(left, top).size(width, height);
+                    let layer = match &sheet.content {
+                        Content::Text(note) => layer.child(note.view()),
+                        // Rounding the tighter box would shift the ink on pen-up.
+                        Content::Ink(ink) => layer.pixel_snap(false).child(canvas(ink.clone()).w_full().h_full()),
+                    };
+                    layer.layer_opacity(sheet.opacity)
+                }));
+            }
         }
         view
     }
@@ -733,25 +723,33 @@ impl Path {
         }
         // A dot can carry its own alpha. Once it becomes a line the whole sheet has to fade.
         let incremental = constant || (stroke.tool == Tool::Pen && !replaced);
-        if count < 2 || !incremental {
-            overlay.show_current(sheets(stroke, screen, self, false));
-        } else if !samples.is_empty() {
-            self.append(stroke, count, &lock(&overlay.drawing).current);
+        if count >= 2 && incremental {
+            let drawing = lock(&overlay.drawing);
+            if drawing.current.iter().enumerate().all(|(index, ink)| {
+                ink.contains(&self.points[count..], brush_reach(stroke.tool, stroke.width, index))
+            }) {
+                if !samples.is_empty() { self.append(stroke, count, &drawing.current) }
+                return;
+            }
         }
+        overlay.show_current(sheets(stroke, screen, self, false));
     }
 
     fn append(&mut self, stroke: &Stroke, count: usize, sheets: &[LiveInk]) {
         let points = &self.points[count - 1..];
         for ink in sheets {
+            let [left, top, ..] = ink.area;
+            let local = |&[x, y, pressure]: &Pressed| [x - left, y - top, pressure];
             let mut shape = lock(&ink.shape);
             match stroke.tool {
                 Tool::Fineliner | Tool::Marker | Tool::Neon => {
                     // Preserve Rune's original round stroke, including all three widths of neon.
                     let [Op::Stroke { points: line, .. }] = shape.ops.as_mut_slice() else { unreachable!() };
-                    line.extend(points[1..].iter().copied().map(position));
+                    line.extend(points[1..].iter().map(local).map(position));
                 }
                 Tool::Pen | Tool::Highlighter => {
-                    let mut layer = layers(stroke, points).pop().unwrap();
+                    let local = points.iter().map(local).collect::<Vec<_>>();
+                    let mut layer = layers(stroke, &local).pop().unwrap();
                     if stroke.tool == Tool::Pen {
                         // The joining point's disc was already there.
                         layer.areas.remove(0);
@@ -766,6 +764,16 @@ impl Path {
     }
 }
 
+/// Like brushReach in web/ink.js, including one point for antialiasing.
+fn brush_reach(tool: Tool, width: f32, index: usize) -> f32 {
+    let radius = match tool {
+        Tool::Neon => NEON_WIDTHS[index] / 2.0,
+        Tool::Pen => 0.85,
+        _ => 0.5,
+    };
+    radius * width + 1.0
+}
+
 /// LiveShape::update clears its buffer. Keep the growing shape here instead, and let Rune
 /// take its copy once per frame, even when several packets arrive between frames.
 #[derive(Clone)]
@@ -777,6 +785,12 @@ struct LiveInk {
 }
 
 impl LiveInk {
+    fn contains(&self, points: &[Pressed], reach: f32) -> bool {
+        let [left, top, width, height] = self.area;
+        points.iter().all(|&[x, y, _]| x - reach >= left && x + reach <= left + width
+            && y - reach >= top && y + reach <= top + height)
+    }
+
     fn view(&self) -> El {
         let shape = self.shape.clone();
         canvas_with_live(&self.rev, move |_, _, mut buffer| {
@@ -788,7 +802,8 @@ impl LiveInk {
 
 #[derive(Default)]
 struct Drawing {
-    finished: Vec<Arc<Rendered>>,
+    finished: Arc<Vec<Arc<Rendered>>>,
+    edits: u64,
     current: Vec<LiveInk>,
 }
 
@@ -817,7 +832,11 @@ impl Layers {
     }
 
     pub fn show_finished(&self, change: impl FnOnce(&mut Vec<Arc<Rendered>>)) {
-        change(&mut lock(&self.drawing).finished);
+        let mut drawing = lock(&self.drawing);
+        change(Arc::make_mut(&mut drawing.finished));
+        // An edit can replace any earlier stroke while keeping the last one.
+        drawing.edits += 1;
+        drop(drawing);
         self.rebuild();
     }
 
@@ -827,7 +846,7 @@ impl Layers {
         if end {
             drawing.current.clear();
         }
-        drawing.finished.push(stroke);
+        Arc::make_mut(&mut drawing.finished).push(stroke);
         drop(drawing);
         self.rebuild();
     }
@@ -874,16 +893,36 @@ impl Layers {
     pub fn view(&self) -> El {
         // The outline goes under the ink, so that the pen can draw over it, and stays while the ink
         // is hidden.
-        let mut view = el().w_full().h_full().children(self.outline.map(outline::outline));
+        self.ink(el().w_full().h_full().children(self.outline.map(outline::outline)))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn presentation(&self) -> El {
+        self.ink(el().w_full().h_full())
+    }
+
+    fn ink(&self, mut view: El) -> El {
         let drawing = lock(&self.drawing);
         let finished = drawing.finished.clone();
+        let edits = drawing.edits;
         let current = drawing.current.clone();
         drop(drawing);
-        view = Rendered::show(view, &finished);
+        // Rune can reuse one raster of the older ink while the pen moves. Fold
+        // recent strokes into it eight at a time to avoid redrawing the entire
+        // history on every pen-up, without allocating a texture per stroke.
+        const BATCH: usize = 8;
+        let (base, recent) = finished.split_at(finished.len() / BATCH * BATCH);
+        if let Some(last) = base.last() {
+            view = view.child(memo("finished-base", (last.revision, edits), || {
+                let layer = el().absolute(0.0, 0.0).w_full().h_full().cache();
+                Rendered::show(layer, base)
+            }));
+        }
+        view = Rendered::show(view, recent);
         for (index, ink) in current.iter().enumerate() {
             let [left, top, width, height] = ink.area;
             // Fade the parent. Fading the canvas would darken overlapping triangles.
-            view = view.child(el().absolute(left, top).size(width, height).key(format!("current-{index}"))
+            view = view.child(el().absolute(left, top).size(width, height).pixel_snap(false).key(format!("current-{index}"))
                 .child(ink.view().w_full().h_full()).layer_opacity(ink.opacity));
         }
         view.child(canvas_live(&self.cursor).key("cursor").absolute(0.0, 0.0).w_full().h_full())

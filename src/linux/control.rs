@@ -6,18 +6,7 @@ use rune::{App, Cx, El, Pixels, ResizeEdge, SharedWindowSpec, SurfaceFit, Tx, Wi
 use tokio::sync::watch;
 use crate::linux::{Permit, copy, kwin, portal};
 use crate::screen::Picture;
-use super::{Control, Mode, Page, Source, State, Status, pixels, style};
-
-pub(super) const MIN_SIZE: (f32, f32) = (760.0, 520.0);
-
-// Wayland doesn't expose the work area. Leave room for the desktop panel.
-pub(super) fn fit(size: (f32, f32), displays: &[rune::Display]) -> (f32, f32) {
-    let Some(display) = displays.iter().find(|d| d.primary).or(displays.first()) else { return size };
-    let (w, h) = display.work_area().1;
-    let width = (f64::from(w) / display.scale).floor() as f32;
-    let height = (f64::from(h) / display.scale).floor() as f32;
-    (size.0.min(width - 24.0).max(MIN_SIZE.0), size.1.min(height - 72.0).max(MIN_SIZE.1))
-}
+use super::{Control, Mode, Page, Source, State, Status, style};
 
 pub(super) fn resize_edges(root: El) -> El {
     let edge = Some(0.0);
@@ -34,11 +23,21 @@ pub(super) fn resize_edges(root: El) -> El {
 
 pub(super) struct Desktop {
     pub pending: Option<Permit>,
+    previews_open: bool,
     pub error: Option<&'static str>,
     pub(super) compact: std::cell::Cell<bool>,
     pub(super) native: watch::Receiver<Option<WindowHandle>>,
     presentation: Option<WindowHandle>,
-    background: Option<(Arc<Picture>, Pixels)>,
+    audience: Option<Permit>,
+    reopen: Option<Permit>,
+    shown: Option<tokio::sync::oneshot::Sender<bool>>,
+    background: Option<Background>,
+}
+
+struct Background {
+    picture: Arc<Picture>,
+    image: Pixels,
+    scratch: Vec<u8>,
 }
 
 impl Desktop {
@@ -60,57 +59,93 @@ impl Desktop {
                 handle.update_if(move |state, _| {
                     let _ = done.send(());
                     if !state.linux.presenting() { return false }
-                    state.linux.background = background(latest.borrow().clone());
-                    true
+                    let picture = latest.borrow().clone();
+                    state.linux.update_background(picture)
                 });
                 if received.await.is_err() { break }
             }
         });
-        (app, Self { native, pending: None, error: None, compact: Default::default(),
-            presentation: None, background: None })
+        (app, Self { native, pending: None, previews_open: false, error: None, compact: Default::default(),
+            presentation: None, audience: None, reopen: None, shown: None, background: None })
     }
 
     fn presenting(&self) -> bool {
-        self.presentation.as_ref().is_some_and(|window| !window.is_closed())
+        self.audience.is_some() || self.reopen.is_some()
+    }
+
+    // A Pixels handle wakes its own surface. Rebuild the window only when the
+    // frame appears, disappears, or changes the presentation's geometry.
+    fn update_background(&mut self, next: Option<Arc<Picture>>) -> bool {
+        let Some(picture) = next.filter(|p| p.allowed() && self.audience.as_ref().is_some_and(|a| p.authorized_by(a))) else {
+            return self.background.take().is_some();
+        };
+        if let Some(old) = &mut self.background
+            && old.picture.allowed() && old.picture.size() == picture.size() {
+            picture.present(Some(&old.picture), &old.image, &mut old.scratch);
+            old.picture = picture;
+            return false;
+        }
+        let image = Pixels::new();
+        let mut scratch = Vec::new();
+        picture.present(None, &image, &mut scratch);
+        self.background = Some(Background { picture, image, scratch });
+        true
+    }
+
+    fn closed(&mut self) {
+        self.background = None;
+        if let Some(permit) = self.audience.take() {
+            permit.presentation.send_if_modified(|request| request.take().is_some());
+        }
+        self.shown = None;
     }
 
     pub(super) fn close(&mut self) {
+        self.reopen = None;
+        self.closed();
         if let Some(window) = &self.presentation { window.close() }
-        self.background = None;
     }
-}
-
-fn background(picture: Option<Arc<Picture>>) -> Option<(Arc<Picture>, Pixels)> {
-    let picture = picture.filter(|p| p.allowed())?;
-    let image = pixels(picture.rgba());
-    Some((picture, image))
 }
 
 fn presentation(state: &State, cx: &mut Cx<State>) -> El {
     let (width, height) = cx.window_size();
-    let picture = presentation_image(state, width, height)
+    let picture = if kwin::checking() {
+        col().size(width, height).center().fill(style::paint(style::GROUND)).child(kwin::marker())
+    } else {
+        presentation_image(state, width, height)
+    };
+    let picture = picture
         .child(el().absolute(0.0, 0.0).size(width, height).window_drag());
     resize_edges(picture).on_escape(|state: &mut State, _: &mut Tx| state.linux.close())
 }
 
 fn presentation_image(state: &State, width: f32, height: f32) -> El {
     let ground = el().size(width, height).fill(style::paint(style::GROUND));
-    let Some((picture, image)) = &state.linux.background else { return ground };
-    if !picture.allowed() { return ground }
-    let [w, h] = picture.size().map(|n| n as f32);
+    let Some(Background { picture, image, .. }) = &state.linux.background else { return ground };
+    let Some(permit) = &state.linux.audience else { return ground };
+    if !picture.allowed() || !picture.authorized_by(permit) { return ground }
+    let Some(area) = state.status.area() else { return ground };
+    let [w, h] = picture.size().map(|n| n as f32 / area.scale);
     let scale = (width / w).min(height / h);
     let content = el().absolute((width - scale * w) / 2.0, (height - scale * h) / 2.0)
         .size(w, h).origin(0.0, 0.0).scale(scale).clip_x().clip_y()
         .child(el().absolute(0.0, 0.0).size(w, h).pixels_fit(image, SurfaceFit::Fit))
-        .child(state.control.layers.view().absolute(0.0, 0.0).size(w, h));
+        .child(state.control.layers.presentation().absolute(0.0, 0.0).size(w, h));
     ground.child(content)
 }
 
 impl State {
+    pub(crate) fn preview_notice(&mut self, permit: &Permit, open: bool) {
+        if self.linux.pending.as_ref().is_some_and(|p| p.same(permit)) {
+            self.linux.previews_open = open;
+        }
+    }
+
     pub(super) fn marker(&self, width: f32, height: f32) -> El {
+        let message = if self.linux.previews_open { copy::CHECKING_BLOCKED } else { copy::CHECKING };
         let panel = col().size(width, height).fill(style::paint(style::GROUND)).center().gap(16.0).window_drag()
             .child(kwin::marker())
-            .child(style::label(copy::CHECKING, style::PROSE, style::PAPER))
+            .child(style::label(message, style::PROSE, style::PAPER))
             .child(style::button("cancel", copy::CANCEL_A11Y, copy::CANCEL, None, style::Weight::Plain)
                 .no_window_drag().on_press(|state: &mut State| state.cancel_portal()));
         resize_edges(panel)
@@ -151,19 +186,64 @@ impl State {
         matches!(&self.status, Status::Sharing(s) if matches!(s.source, Source::Window(_)))
     }
 
+    pub(crate) fn open_presentation(&mut self, permit: Permit, request: u64,
+                                    shown: tokio::sync::oneshot::Sender<bool>) {
+        if !permit.allowed() || !self.linux.audience.as_ref().is_some_and(|p| p.same(&permit))
+            || *permit.presentation.borrow() != Some(request) { return }
+        self.linux.shown = Some(shown);
+        self.open_audience();
+    }
+
+    fn open_audience(&mut self) {
+        let size = super::fit((960.0, 540.0), &self.control.sharing.displays(), true);
+        let spec = SharedWindowSpec::new("presentation", copy::WINDOW_TITLE, size, presentation)
+            .options(WindowOptions::default().borderless(true).min_size((160.0, 90.0)))
+            .poll(|state, _, tx| {
+                let Some(shown) = state.linux.shown.take() else { return false };
+                tx.after_presented(move |_: &mut State, outcome, _| { let _ = shown.send(outcome.is_presented()); });
+                true
+            })
+            .on_close_request(|state, _| {
+                state.linux.closed();
+                rune::CloseResponse::Close
+            })
+            .on_close(|state, _| {
+                state.linux.closed();
+                // Rune marks the old handle closed after this callback. Reuse
+                // the key only on the next turn and only for the same share.
+                if let Some(permit) = state.linux.reopen.take() {
+                    state.handle.update(move |state, _| state.request_presentation(permit));
+                }
+            });
+        self.linux.presentation = Some(self.handle.open_shared_window(spec));
+    }
+
+    fn request_presentation(&mut self, permit: Permit) {
+        if !permit.allowed() || self.linux.pending.is_some() || self.linux.presenting() { return }
+        if self.linux.presentation.as_ref().is_some_and(|w| !w.is_closed()) {
+            self.linux.reopen = Some(permit);
+            return;
+        }
+        if permit.excluded() {
+            if self.control.sharing.prepare_presentation(&permit) {
+                self.linux.audience = Some(permit);
+            }
+        } else if permit.allowed() {
+            self.linux.audience = Some(permit);
+            self.linux.update_background(self.control.sharing.pictures().borrow().clone());
+            self.open_audience();
+        }
+    }
+
     pub(super) fn presentation_button(&self) -> El {
         let label = if self.linux.presenting() { copy::CLOSE } else { copy::OPEN };
         col().gap(8.0)
             .child(style::button("presentation", label, label, None, style::Weight::Raised)
                 .on_press(|state: &mut State| {
                     if state.linux.presenting() { return state.linux.close() }
-                    if !state.window_session() || state.linux.pending.is_some() { return }
-                    state.linux.background = background(state.control.sharing.pictures().borrow().clone());
-                    let size = fit((960.0, 540.0), &state.control.sharing.displays());
-                    let spec = SharedWindowSpec::new("presentation", copy::WINDOW_TITLE, size, presentation)
-                        .options(WindowOptions::default().borderless(true).min_size((160.0, 90.0)))
-                        .on_close(|state, _| { state.linux.background = None; });
-                    state.linux.presentation = Some(state.handle.open_shared_window(spec));
+                    if let Some(permit) = state.control.sharing.presentation_permit() {
+                        state.request_presentation(permit);
+                    }
                 }))
             .child(style::label(copy::CALL_SHORT, style::SMALL, style::SECONDARY).wrap())
     }
@@ -179,12 +259,6 @@ impl State {
     }
 
     pub(super) fn linux_choice(&self) -> El {
-        if self.status.area().is_some() && !self.window_session() {
-            return col().items_center().gap(12.0)
-                .child(style::label(copy::STOP_FIRST, style::PROSE, style::PAPER))
-                .child(style::button("stop", copy::STOP_SHARING, copy::STOP_SHARING, None, style::Weight::Control)
-                    .on_press(|state: &mut State, tx: &mut Tx| state.stop(tx)));
-        }
         if self.mode != Mode::Window {
             if !kwin::available() { return el() }
             let (label, a11y) = if self.mode == Mode::Screen {
@@ -209,12 +283,20 @@ impl State {
             self.linux.error = Some(copy::FINISH_SYSTEM_UI);
             return;
         };
+        // Only the explicit chooser button ends a monitor share. Merely opening
+        // Change or browsing tabs must leave the current drawing intact.
+        if self.control.sharing.presentation_permit().is_some_and(|p| p.excluded()) {
+            self.control.actions.run(crate::actions::Action::StopSharing);
+            self.status = Status::Idle;
+            self.pair(false);
+        }
         self.linux.close();
         self.retire_line();
         self.linux.error = None;
-        self.linux.pending = Some(permit);
-        tx.after_presented(|state: &mut State, outcome, _| {
-            let Some(permit) = state.linux.pending.clone() else { return };
+        self.linux.previews_open = false;
+        self.linux.pending = Some(permit.clone());
+        tx.after_presented(move |state: &mut State, outcome, _| {
+            if !state.linux.pending.as_ref().is_some_and(|p| p.same(&permit)) { return }
             if !outcome.is_presented() {
                 state.linux.error = Some(copy::LOST);
                 state.linux.pending = None;

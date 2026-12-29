@@ -38,11 +38,15 @@ pub struct Permit {
     state: Arc<AtomicU8>,
     epoch: Arc<AtomicU64>,
     end: watch::Sender<bool>,
+    pub presentation: watch::Sender<Option<u64>>,
 }
 
 impl Default for Permit {
     fn default() -> Self {
-        Self { epoch: Arc::default(), state: Arc::new(AtomicU8::new(Protection::Unverified as u8)), end: watch::Sender::new(false) }
+        Self {
+            epoch: Arc::default(), state: Arc::new(AtomicU8::new(Protection::Unverified as u8)),
+            end: watch::Sender::new(false), presentation: watch::Sender::new(None),
+        }
     }
 }
 
@@ -50,6 +54,10 @@ impl Permit {
     pub fn epoch(&self) -> u64 { self.epoch.load(Ordering::Acquire) }
 
     pub fn discard_frames(&self) { self.epoch.fetch_add(1, Ordering::AcqRel); }
+
+    pub fn excluded(&self) -> bool {
+        self.state.load(Ordering::Acquire) == Protection::Excluded as u8
+    }
 
     pub fn clean_window(&self) -> bool {
         self.authorize(Protection::Window)

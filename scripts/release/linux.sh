@@ -52,8 +52,9 @@ Description: Annotate Wayland app windows from a phone or tablet browser (testin
  source window. Full-screen and region sharing with an on-screen ink overlay
  are available only in unsandboxed KDE Plasma 6.6+ Wayland sessions through an
  explicit opt-in KWin script that hides Strayink windows in monitor captures
- (including screen-shared calls, while direct window picks and external
- desktop menus can still appear). Native X11 sessions are not supported.
+ (including screen-shared calls) and can pause the picture during desktop
+ previews, while external thumbnails, desktop menus and direct window picks
+ can still appear in captures. Native X11 sessions are not supported.
 EOF
 mkdir -p target/packages
 package="strayink_${version}_${arch}.deb"

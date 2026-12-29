@@ -6,12 +6,15 @@
   to it, the overlay covers it and `Ink` has its size in points. Change it only through `Sharing`,
   which keeps the three together.
 - On Linux (`src/linux/`), only native Wayland sessions where every Rune display is a native
-  Wayland output offer sources (`portal::native`), while X11 or mixed sessions show
+  Wayland output offer sources (`portal::native`). X11 and mixed sessions show
   `SESSION_UNSUPPORTED`. `xcap` is not used for listing or capture because its Wayland paths bypass
   portal consent. A selection is committed only with a single-use `linux::Permit`, either a clean
-  per-window stream (`Protection::Window`) or a verified excluded monitor (`Protection::Excluded`).
+  per-window stream (`Protection::Window`) or a verified excluded monitor (`Protection::Excluded`),
+  and builds its static preview thumbnail from the first verified frame (`Frame::thumbnail`).
   Linux window streams own their pixels without desktop coordinates, resize from incoming frames
-  and keep the on-screen overlay and bar hidden.
+  and keep the on-screen overlay and bar hidden. During a change from an active monitor or region
+  share, browsing the chooser leaves the session running until the system chooser button stops it,
+  and `portal::MONITOR` serializes monitor teardown before any replacement choice starts.
 - Sharing something else drops the drawing. Resizing a shared window keeps it.
 - On Windows and macOS, a shared window's picture goes out only once the window has been in its
   place for a moment (`SETTLE` in `src/screen.rs`), or it would show what is behind.
@@ -27,14 +30,23 @@
   display because reopening capture on each move would take 210–350 ms on Windows.
 - On Linux Wayland (`src/linux/portal.rs`, `src/linux/pipewire.rs`), Strayink opens one
   cursor-hidden `ScreenCast` stream via `ashpd` (`PersistMode::DoNot`) and reads only the granted
-  PipeWire node and serial, honoring `SPA_META_VideoCrop`, capping at `MAX_FPS`, and discarding the
-  first sample of every capture epoch (`Warmup`) before checking geometry or publishing. When no
-  device is connected after initial verification, it pauses the PipeWire stream and drops its held
-  picture while keeping the session and ink, delivering a fresh frame on reconnect (re-running the
-  three-frame marker check on Plasma monitors) — the portal grant, its desktop indicator and any
-  active KWin script remain in place until **Stop sharing**, revocation or quit. Before requesting
-  a Wayland `WINDOW` stream, Strayink waits until its own control and presentation windows are
-  unmapped so its own UI cannot be chosen.
+  PipeWire node and serial, negotiating `SPA_META_VideoCrop` and `SPA_META_VideoDamage` (falling
+  back to `VideoCrop` alone), recycling frame buffers through `FrameBufferPool`, capping at
+  `MAX_FPS`, and discarding the first sample of every capture epoch (`Warmup`) before checking
+  geometry or publishing. `MetaVideoDamage` sets `Frame::quiet` only when valid damage regions do
+  not intersect the selected crop or region. It never skips unpacking, warmup, geometry, marker or
+  `Guard::verify` checks, and skips `Sharing::publish` only when no preview-pause warning is active
+  and `Picture::repeats` confirms the last published picture remains allowed in the same
+  `(Permit, epoch)` with identical format, size and bytes. When no device is connected after initial
+  verification, Strayink pauses the PipeWire stream, drops its held picture and clears any active
+  Linux stall flag, keeping the session and ink and delivering a fresh frame on reconnect
+  (re-running the three-frame marker check on Plasma monitors). The portal grant, its desktop
+  indicator and any active KWin script remain in place until **Stop sharing**, revocation or quit.
+  For a Wayland `WINDOW` choice, the control window hides and `Choice::unmapped` requires the
+  control and presentation windows to stay unmapped without remapping in between from before
+  creating the portal session through the first post-warmup frame (`Permit::clean_window`). Window
+  streams run no KWin marker checks, and once that first frame commits the share, the control
+  window reopens and `Strayink presentation` can open without further `unmapped` checks.
 - A recording that keeps failing sets `Canvas::stalled`, which tablets get as `recording`. The first
   picture that goes out clears it.
 
@@ -49,19 +61,69 @@
   before DXGI or another initial screenshot can run.
 - On unsandboxed KDE Plasma 6.6+ Wayland with a validated private temporary directory, Screen and
   Region run only after explicit user opt-in loads a temporary per-session KWin script
-  (`src/linux/kwin.rs`, `src/linux/kwin.js`). The script sets `excludeFromCapture` on Strayink's
-  windows by PID and resource class, which omits them from monitor captures without hiding a
-  Strayink window chosen directly in a window picker or hiding desktop menus drawn outside
-  Strayink's process (such as the tray menu in `plasmashell`). It reports safety and generation
-  over `app.strayink.Capture` without reading other windows' titles or geometry. Every Strayink
-  surface paints a verification band until three consecutive PipeWire frames arrive unmarked under
-  the current generation, and re-verifies whenever a new Strayink surface opens. `portal::output`
-  matches multiple non-overlapping Wayland outputs with or without `mapping_id` by requiring exact
-  position, exact rounded long logical axis, compatible per-axis short logical side, verified
-  physical frame dimensions, no overlap with sibling outputs, and a matching unique connector name
-  whenever `mapping_id` is present. Region opens the local picker on that matched display outside
-  the 120 s portal dialog timeout (restoring the control window on any exit) and crops each frame
-  before publishing.
+  (`src/linux/kwin.rs` and `src/linux/kwin.js`). The script starts its 2 s D-Bus watchdog first
+  and calls `Arm` (`Witness::arm`) before connecting `workspace` signals or changing flags, so the
+  watchdog is already active and a cancelled setup changes nothing. Once armed, it records which
+  Strayink windows had `excludeFromCapture` false and sets it by PID and resource class. That omits
+  them from monitor captures while leaving `Strayink presentation` selectable as a window in a
+  second `ScreenCast` session.
+- `Guard::load` checks `isScriptLoaded` for `CAPTURE.retiring` on the same KWin owner to prevent
+  overlapping scripts, and sets `load_requested` before `loadScript` (cleared only on an explicit
+  negative ID). When `Guard` drops with `load_requested`, it records `(owner, name)` in
+  `CAPTURE.retiring` and bounds teardown to 1 s. Before `Arm`, it rejects any late `Arm` and calls
+  `unloadScript` directly; after `Arm`, it waits for `kwin.js` to restore only the exclusions it
+  changed and send `Released` before unloading. If `Released` times out, the script stays loaded so
+  its watchdog restores those flags and unloads itself once the capture's unique D-Bus connection
+  closes.
+- Because desktop pickers, shell popups and compositor switcher or overview effects can still paint
+  live thumbnails of excluded Strayink windows into monitor frames, `kwin.js` tracks a
+  `previewRevision` gate (`PreviewRevision` in `portal.rs`). On `windowAdded` and initial scan,
+  `showsPreviews` marks `previewRevision` odd for `org.freedesktop.impl.portal.desktop.kde`
+  windows, `plasmashell` (`org.kde.plasmashell` or `plasmashell`) tooltip, popup or applet-popup
+  windows, and anonymous KWin popup windows (`pid == -1`, empty `resourceClass`, `popupWindow`),
+  keeping each wrapper in `previews` until KWin destroys it after any closing animation
+  (`typeof w.deleted !== "boolean"`). On each confirmation cycle, `kwin.js` also reads
+  `org.kde.kwin.Effects.activeEffects` over D-Bus (invalidating the session if malformed) and keeps
+  `previewRevision` odd while `previews` is non-empty or any effect in `previewEffects`
+  (`overview`, `tileseditor`, `cube`, `windowview`, `thumbnailaside`, `highlightwindow`,
+  `desktopgrid`, `presentwindows`, `coverswitch`, `flipswitch`) is active, advancing
+  `previewRevision` to even once all of them end. `Witness::confirm` updates the `preview` watch
+  channel before recording `Pulse` (monotonic sequence numbers, window absence, sticky safety
+  failures and generation over `app.strayink.Capture`, without reading other windows' titles or
+  geometry), parking up to 500 ms when idle or 250 ms while `previewRevision` is odd and waking
+  early on `Guard::verify` demand. `Choice::open` runs `Guard::watch` alongside capture to fail on
+  poisoned pulses, verify the KWin owner and `isScriptLoaded` on idle heartbeats beyond `demand`,
+  and enforce the 2 s `CHECK` timeout (matching the 2 s D-Bus watchdog in `kwin.js`).
+  `Guard::verify(require_window)` requests two new confirmations (`seq >= start + 2`), checks
+  `loaded()`, and enforces the same 2 s timeout, requiring a protected Strayink window on install,
+  after remapping the control window from the region picker, on the initial monitor frame (`first`)
+  and whenever `Strayink presentation` is open, and passing `false` on later frames when
+  `Strayink presentation` is closed so hiding the control window does not fail verification. While
+  `previewRevision` is odd, `portal.rs` pauses PipeWire reads and drops incoming frames and
+  `Sharing` retains the last clean `Picture` in the current `Permit` epoch. If a preview blocks
+  initial verification for 3 s, the pending marker panel switches from `copy::CHECKING` to
+  `copy::CHECKING_BLOCKED` until previews close. Once active with a connected device, a 3 s preview
+  pause calls `Sharing::stalled` for that `(Permit, epoch)` until the first clean post-pause frame
+  is published (publishing even on a quiet static desktop) or the last device disconnects. Each
+  `previewRevision` step shifts the reader token (`epoch + revision`), flushes the first post-pause
+  sample (`Warmup::Flushing`), preserves a completed three-frame marker check within the same
+  `Permit` epoch, and rechecks after `guard.verify` that `guard.preview` has not moved. Very brief
+  effects that start and end between confirmations, other extensions or effects, external desktop
+  menus (such as the tray menu) and direct window selection of a Strayink window remain outside this
+  gate. During monitor and region setup, the control window presents the pending marker view
+  (`state.marker`, unmapping while the local region picker is open and verifying an incremented
+  generation on remap), and `Guard::mark(true)` sets `kwin::checking()` so every Strayink surface
+  paints `kwin::marker()` (checked across the full uncropped monitor rows in `pipewire.rs`) until
+  three consecutive post-warmup frames arrive unmarked under the current generation. Opening or
+  closing `Strayink presentation` pauses capture via `permit.presentation` (keeping any active stall
+  notice in `Sharing::prepare_presentation`), verifies KWin exclusion across an incremented
+  generation when opening, advances `Permit::discard_frames`, and re-runs the three-frame check.
+  `portal::output` matches multiple non-overlapping Wayland outputs with or without `mapping_id` by
+  requiring exact position, exact rounded long logical axis, compatible per-axis short logical side,
+  verified physical frame dimensions, no overlap with sibling outputs, and a matching unique
+  connector name whenever `mapping_id` is present. Region opens the local picker on that matched
+  display outside the 120 s portal dialog timeout (restoring the control window on any exit) and
+  crops each frame after the full-monitor marker check.
 - On Linux, `Permit::revoke` invalidates live and queued frames immediately, including in-flight
   WebSocket diffs and `Copy` or `Snapshot`. Portal closure and desktop lock or sleep
   (`src/linux/lock.rs`) end any capture session, and display changes, KWin owner change or lost
@@ -100,10 +162,10 @@
   `rune-drag-promises` subdirectories older than 24 h (a staged PNG can remain in that private
   directory after quitting until a drag more than 24 h later sweeps it).
 - When it quits, `/ink` closes with code 4001 and the page stops retrying, while a killed process
-  cannot send that close frame. On Linux, `linux::kwin::shutdown` unloads any active KWin script
-  and restores flags it changed before `run` in `src/main.rs` drops the runtime, and if Strayink
-  exits abruptly and loses its unique D-Bus connection, the script's watchdog restores those flags
-  and unloads itself from KWin.
+  cannot send that close frame. On Linux, `linux::kwin::shutdown` signals `QUITTING` and waits up to
+  the 2 s `CHECK` timeout for `Guard::drop` to clear `CAPTURE.active` before `run` in `src/main.rs`
+  drops the runtime. If teardown times out or Strayink exits abruptly, losing the capture's unique
+  D-Bus connection leaves cleanup to the script's watchdog once KWin responds.
 - `run` returns what ends the app, also when the server ends by itself, and `src/failure.rs` shows it in a
   message. Release builds use `panic = "abort"`. The panic hook calls `failure::report` before a panic on
   any thread ends the process.

@@ -114,16 +114,16 @@ fn run() -> Result<(), Box<dyn Error>> {
     let (quitting, mut connected) = (canvas.clone(), tablets.subscribe());
     let stopped = Arc::new(OnceLock::new());
     let failed = stopped.clone();
+    // Let the event loop return so we can notify tablets and release KWin exclusions.
+    #[cfg(target_os = "linux")]
+    rune::orderly_exit();
     // `run_windows` would print why it can't start and exit.
     let ended = rune::try_run_windows_with(Default::default(), move |displays| {
         // The overlay stays hidden until something is shared, and takes its size then.
         let size = (1920.0, 1080.0);
         let snapshots = Snapshots::default();
 
-        #[cfg(target_os = "linux")]
         let mut app = control::app(displays);
-        #[cfg(not(target_os = "linux"))]
-        let mut app = control::app();
         let options = OverlayOptions {
             placement: Some(OverlayPlacement::FullScreen),
             // Under the snapshots, which have the level above.

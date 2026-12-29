@@ -37,6 +37,10 @@ pub const WINDOW: Setting = Setting { header: 0.0, cord: 21.0, scrub: [206.0, 24
 /// Under the bar's tools.
 pub const BAR: Setting = Setting { header: 48.0, cord: 61.0, scrub: [253.0, 19.0, 9.5], depth: [259.0, 276.0] };
 
+/// Two 36-point tool rows plus their outer padding leave 254 points on a short desktop.
+/// Keep the print actions clear of the scrollbar, which starts 192 below the cord.
+pub const SHORT_BAR: Setting = Setting { header: 36.0, cord: 42.0, scrub: [234.0, 19.0, 9.5], depth: [240.0, 254.0] };
+
 // Under the cord: where the slots of the prints start and end, where the top of a print on a taut
 // cord would be, where the captions go and what is said when there are none.
 pub const SLOT: f32 = 4.0;
