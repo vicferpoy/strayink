@@ -12,13 +12,13 @@ while read -r file; do
   case $file in
     src/linux/* | src/control/picker.rs)
       if [[ $(uname -s) == Linux ]]; then filters+=(linux:: control::picker:: screen:: flows::live_screen flows::stop_sharing); fi ;;
-    src/ink.rs) filters+=(flows::shared_drawing) ;;
-    src/source.rs) filters+=(source::) ;;
-    src/screen.rs | crates/strayink-capture/*) filters+=(screen:: flows::live_screen) ;;
+    src/ink.rs | src/paint.rs) filters+=(flows::shared_drawing flows::stop_sharing flows::live_screen_pauses) ;;
+    src/source.rs) filters+=(source:: linux::pipewire::) ;;
+    src/screen.rs | crates/strayink-capture/*) filters+=(screen:: flows::live_screen flows::snapshots) ;;
     src/server.rs | src/flows.rs) filters+=(flows::) ;;
     src/snapshots/store.rs) filters+=(flows::snapshots) ;;
     src/snapshots/rope.rs) filters+=(snapshots::rope) ;;
-    src/sharing.rs) filters+=(flows::stop_sharing) ;;
+    src/sharing.rs) filters+=(flows::stop_sharing flows::live_screen_rejects_a_restored_layout) ;;
     src/bar/motion.rs) filters+=(bar::motion) ;;
     src/control/drawer.rs) filters+=(control::drawer) ;;
     src/spring.rs) filters+=(bar::motion snapshots::rope control::drawer) ;;
