@@ -978,11 +978,22 @@ function tapText({ color, size, text }, sample, closed, pointerType) {
   select([strokes.at(-1)]);
 }
 
+// Chrome can discard the pixels outside the next dirty box on a desynchronized canvas.
+// Present all the layers again on return and once after the first contact changes the UI.
+let firstContact = true;
+function restorePicture() {
+  requestAnimationFrame(() => present());
+}
+
 /**
  * Starts what a contact on the screen does: sampling a color, writing, erasing or a stroke. `closed`
  * is the panel it has just closed, if any: a finger that closed one only acts once it moves.
  */
 function press(event, sample, closed = null) {
+  if (firstContact && hasPicture) {
+    firstContact = false;
+    restorePicture();
+  }
   editing = null;
   const finger = !isPen(event);
   const dismissing = finger && Boolean(closed);
@@ -1660,9 +1671,14 @@ new ResizeObserver(fit).observe(stage);
 // Opening a new pairing code in the same tab only changes the hash.
 addEventListener("hashchange", () => location.reload());
 document.addEventListener("visibilitychange", keepAwake);
+canvas.addEventListener("contextrestored", restorePicture);
 // The computer must not take a page in the background, which the system can cut off, for a lost one.
 document.addEventListener("visibilitychange", () => {
   send({ type: document.hidden ? "away" : "back" });
+  if (!document.hidden) {
+    firstContact = true;
+    restorePicture();
+  }
   // Back without a connection: the wait to retry is long, and one begun in the background can hang.
   if (!document.hidden && !socket) startOver?.();
 });
