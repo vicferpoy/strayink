@@ -114,6 +114,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     let (quitting, mut connected) = (canvas.clone(), tablets.subscribe());
     let stopped = Arc::new(OnceLock::new());
     let failed = stopped.clone();
+    // Let the event loop return so we can notify tablets and release KWin exclusions.
+    #[cfg(target_os = "linux")]
+    rune::orderly_exit();
     // `run_windows` would print why it can't start and exit.
     let ended = rune::try_run_windows_with(Default::default(), move |displays| {
         // The overlay stays hidden until something is shared, and takes its size then.

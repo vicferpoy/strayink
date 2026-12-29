@@ -160,20 +160,34 @@ async fn wait_for_demand(mut wanted: watch::Receiver<u64>, seq: u64) {
     let _ = wanted.wait_for(|target| *target > seq).await;
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase { Loading, Armed, Stopping, Released }
+
 struct Witness {
     owner: String,
     pulse: watch::Sender<Pulse>,
     preview: watch::Sender<i32>,
-    stopping: watch::Receiver<bool>,
-    released: watch::Sender<bool>,
+    phase: watch::Sender<Phase>,
     wanted: watch::Receiver<u64>,
 }
 
 #[zbus::interface(name = "app.strayink.Capture")]
 impl Witness {
+    // Serialize the first possible flag change with cancellation, even when
+    // run() has not returned yet. A late Arm must never reopen a stopped guard.
+    fn arm(&self, #[zbus(header)] header: Header<'_>) -> bool {
+        if header.sender().map(|name| name.as_str()) != Some(self.owner.as_str()) { return false }
+        self.phase.send_if_modified(|phase| {
+            if *phase != Phase::Loading { return false }
+            *phase = Phase::Armed;
+            true
+        })
+    }
+
     async fn confirm(&self, safe: bool, present: bool, generation: i32, preview: i32,
                      #[zbus(header)] header: Header<'_>) -> bool {
-        if header.sender().map(|name| name.as_str()) != Some(self.owner.as_str()) { return false }
+        if header.sender().map(|name| name.as_str()) != Some(self.owner.as_str())
+            || *self.phase.borrow() != Phase::Armed { return false }
         // Publish the gate before waking a verifier for this same sample.
         self.preview.send_if_modified(|previous| {
             if *previous == preview { return false }
@@ -181,7 +195,7 @@ impl Witness {
             true
         });
         self.pulse.send_modify(|p| p.record(safe, present, generation));
-        if !safe || *self.stopping.borrow() || self.pulse.is_closed() { return false }
+        if !safe || *self.phase.borrow() != Phase::Armed || self.pulse.is_closed() { return false }
         // KWin sends only one Confirm at a time. A level-triggered request wakes
         // a parked reply and also lets the next reply pass without another wake.
         let seq = self.pulse.borrow().seq;
@@ -192,12 +206,12 @@ impl Witness {
         futures_lite::future::race(wait_for_demand(self.wanted.clone(), seq), async {
             async_io::Timer::after(Duration::from_millis(interval)).await;
         }).await;
-        !*self.stopping.borrow() && !self.pulse.is_closed()
+        *self.phase.borrow() == Phase::Armed && !self.pulse.is_closed()
     }
 
     fn released(&self, #[zbus(header)] header: Header<'_>) {
         if header.sender().map(|name| name.as_str()) == Some(self.owner.as_str()) {
-            self.released.send_replace(true);
+            self.phase.send_replace(Phase::Released);
         }
     }
 }
@@ -206,11 +220,11 @@ pub struct Guard {
     bus: Connection,
     owner: String,
     name: String,
+    load_requested: bool,
     pulse: watch::Receiver<Pulse>,
     pub(super) preview: watch::Receiver<i32>,
     demand: watch::Sender<u64>,
-    stop: watch::Sender<bool>,
-    restored: watch::Receiver<bool>,
+    phase: watch::Sender<Phase>,
     control: rune::AppHandle<crate::control::State>,
 }
 
@@ -251,9 +265,8 @@ impl Guard {
         let (pulse, rx) = watch::channel(Pulse::default());
         let (preview, revision) = watch::channel(0);
         let (demand, wanted) = watch::channel(0);
-        let (stop, stopping) = watch::channel(false);
-        let (released, restored) = watch::channel(false);
-        bus.object_server().at("/app/strayink", Witness { owner: owner.clone(), pulse, preview, stopping, released, wanted }).await?;
+        let phase = watch::Sender::new(Phase::Loading);
+        bus.object_server().at("/app/strayink", Witness { owner: owner.clone(), pulse, preview, phase: phase.clone(), wanted }).await?;
         let pid = std::process::id();
         let address = bus.unique_name().ok_or(std::io::ErrorKind::NotConnected).map_err(std::io::Error::from)?.as_str();
         let name = format!("strayink-{pid}-{}", address.replace([':', '.'], "_"));
@@ -268,10 +281,16 @@ impl Guard {
                 return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists).into());
             }
         }
-        let guard = Self { bus, owner, name, pulse: rx, preview: revision, demand, control, stop, restored };
-        let proxy = guard.scripting().await?;
+        let mut guard = Self { bus, owner, name, load_requested: false, pulse: rx, preview: revision, demand, control, phase };
+        let proxy = Proxy::new(&guard.bus, guard.owner.as_str(), "/Scripting", SCRIPTING).await?;
+        // A cancelled call can still load our script. An explicit refusal
+        // (including a name collision) gives us nothing to unload.
+        guard.load_requested = true;
         let id: i32 = proxy.call("loadScript", &(file.path().to_str().unwrap_or_default(), &guard.name)).await?;
-        if id < 0 { return Err(std::io::Error::from(std::io::ErrorKind::Unsupported).into()) }
+        if id < 0 {
+            guard.load_requested = false;
+            return Err(std::io::Error::from(std::io::ErrorKind::Unsupported).into());
+        }
         let path = format!("/Scripting/Script{id}");
         Proxy::new(&guard.bus, guard.owner.as_str(), path.as_str(), "org.kde.kwin.Script").await?
             .call::<_, _, ()>("run", &()).await?;
@@ -325,15 +344,17 @@ impl Drop for Guard {
     fn drop(&mut self) {
         self.mark(false);
         // zbus uses its own executor. This also runs when a picker or the server is dropped.
-        self.stop.send_replace(true);
+        let previous = self.phase.send_replace(Phase::Stopping);
         self.demand.send_replace(u64::MAX);
         let unload = async {
-            let mut restored = self.restored.clone();
-            futures_lite::future::race(async {
-                let _ = restored.wait_for(|done| *done).await;
-            }, async {
-                async_io::Timer::after(Duration::from_millis(150)).await;
-            }).await;
+            if !self.load_requested { return }
+            // Before Arm, even a partially loaded script cannot have changed
+            // flags. After Arm, leave the watchdog alive if Released never
+            // arrives. It restores and unloads once our unique bus name dies.
+            if previous == Phase::Armed {
+                let mut phase = self.phase.subscribe();
+                if phase.wait_for(|p| *p == Phase::Released).await.is_err() { return }
+            }
             if let Ok(proxy) = self.scripting().await {
                 let _: zbus::Result<bool> = proxy.call("unloadScript", &(&self.name,)).await;
             }
@@ -342,7 +363,7 @@ impl Drop for Guard {
             async_io::Timer::after(Duration::from_secs(1)).await;
         }));
         let mut capture = CAPTURE.lock().unwrap();
-        capture.retiring = Some((self.owner.clone(), self.name.clone()));
+        if self.load_requested { capture.retiring = Some((self.owner.clone(), self.name.clone())) }
         capture.active = None;
     }
 }

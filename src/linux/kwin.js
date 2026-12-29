@@ -48,12 +48,12 @@ function protect(w) {
     }
     generation++;
     const changed = !w.excludeFromCapture;
-    if (changed) w.excludeFromCapture = true;
     const check = function () {
         if (!protectedWindow(w)) invalidate();
     };
-    check();
     watched.set(w, { changed, check });
+    if (changed) w.excludeFromCapture = true;
+    check();
     w.excludeFromCaptureChanged.connect(check);
     w.windowClassChanged.connect(check);
 }
@@ -66,15 +66,15 @@ function forget(w) {
 }
 function release() {
     if (released) return;
-    released = true;
-    workspace.windowAdded.disconnect(protect);
-    workspace.windowRemoved.disconnect(forget);
-    workspace.screensChanged.disconnect(invalidate);
+    invalidate();
+    // Unloading disconnects signals. Restoration must also work if setup
+    // stopped halfway through connecting them.
     workspace.windowList().forEach(function (w) {
         const entry = watched.get(w);
-        forget(w);
         if (entry && entry.changed && ours(w)) w.excludeFromCapture = false;
     });
+    watched.clear();
+    released = true;
 }
 
 // KWin never calls the reply handler if the recipient dies. Only query the bus when
@@ -90,10 +90,6 @@ watchdog.timeout.connect(function () {
         callDBus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", scriptName);
     });
 });
-workspace.screensChanged.connect(invalidate);
-workspace.windowRemoved.connect(forget);
-workspace.windowAdded.connect(protect);
-workspace.windowList().forEach(protect);
 function confirm() {
     watchdog.start();
     callDBus("org.kde.KWin", "/Effects", "org.freedesktop.DBus.Properties", "Get",
@@ -126,4 +122,13 @@ function report(effects) {
         }
     });
 }
-confirm();
+// Arm only after the watchdog can recover from a lost reply or failed setup.
+watchdog.start();
+callDBus(service, "/app/strayink", "app.strayink.Capture", "Arm", function (armed) {
+    if (armed !== true || released || !safe) return;
+    workspace.screensChanged.connect(invalidate);
+    workspace.windowRemoved.connect(forget);
+    workspace.windowAdded.connect(protect);
+    workspace.windowList().forEach(protect);
+    confirm();
+});

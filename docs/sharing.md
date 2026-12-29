@@ -61,12 +61,22 @@
   before DXGI or another initial screenshot can run.
 - On unsandboxed KDE Plasma 6.6+ Wayland with a validated private temporary directory, Screen and
   Region run only after explicit user opt-in loads a temporary per-session KWin script
-  (`src/linux/kwin.rs` and `src/linux/kwin.js`, where `Guard::load` refuses to overlap a timed-out
-  `CAPTURE.retiring` script still loaded on the same KWin owner). The script sets
-  `excludeFromCapture` on Strayink's windows by PID and resource class, omitting them from monitor
-  captures and leaving `Strayink presentation` selectable as a window in a second `ScreenCast`
-  session. Because desktop pickers, shell popups and compositor switcher or overview effects can
-  still paint live thumbnails of excluded Strayink windows into monitor frames, `kwin.js` tracks a
+  (`src/linux/kwin.rs` and `src/linux/kwin.js`). The script starts its 2 s D-Bus watchdog first
+  and calls `Arm` (`Witness::arm`) before connecting `workspace` signals or changing flags, so the
+  watchdog is already active and a cancelled setup changes nothing. Once armed, it records which
+  Strayink windows had `excludeFromCapture` false and sets it by PID and resource class. That omits
+  them from monitor captures while leaving `Strayink presentation` selectable as a window in a
+  second `ScreenCast` session.
+- `Guard::load` checks `isScriptLoaded` for `CAPTURE.retiring` on the same KWin owner to prevent
+  overlapping scripts, and sets `load_requested` before `loadScript` (cleared only on an explicit
+  negative ID). When `Guard` drops with `load_requested`, it records `(owner, name)` in
+  `CAPTURE.retiring` and bounds teardown to 1 s. Before `Arm`, it rejects any late `Arm` and calls
+  `unloadScript` directly; after `Arm`, it waits for `kwin.js` to restore only the exclusions it
+  changed and send `Released` before unloading. If `Released` times out, the script stays loaded so
+  its watchdog restores those flags and unloads itself once the capture's unique D-Bus connection
+  closes.
+- Because desktop pickers, shell popups and compositor switcher or overview effects can still paint
+  live thumbnails of excluded Strayink windows into monitor frames, `kwin.js` tracks a
   `previewRevision` gate (`PreviewRevision` in `portal.rs`). On `windowAdded` and initial scan,
   `showsPreviews` marks `previewRevision` odd for `org.freedesktop.impl.portal.desktop.kde`
   windows, `plasmashell` (`org.kde.plasmashell` or `plasmashell`) tooltip, popup or applet-popup
@@ -152,10 +162,10 @@
   `rune-drag-promises` subdirectories older than 24 h (a staged PNG can remain in that private
   directory after quitting until a drag more than 24 h later sweeps it).
 - When it quits, `/ink` closes with code 4001 and the page stops retrying, while a killed process
-  cannot send that close frame. On Linux, `linux::kwin::shutdown` unloads any active KWin script
-  and restores flags it changed before `run` in `src/main.rs` drops the runtime, and if Strayink
-  exits abruptly and loses its unique D-Bus connection, the script's watchdog restores those flags
-  and unloads itself from KWin.
+  cannot send that close frame. On Linux, `linux::kwin::shutdown` signals `QUITTING` and waits up to
+  the 2 s `CHECK` timeout for `Guard::drop` to clear `CAPTURE.active` before `run` in `src/main.rs`
+  drops the runtime. If teardown times out or Strayink exits abruptly, losing the capture's unique
+  D-Bus connection leaves cleanup to the script's watchdog once KWin responds.
 - `run` returns what ends the app, also when the server ends by itself, and `src/failure.rs` shows it in a
   message. Release builds use `panic = "abort"`. The panic hook calls `failure::report` before a panic on
   any thread ends the process.
