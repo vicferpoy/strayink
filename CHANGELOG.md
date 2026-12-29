@@ -4,10 +4,11 @@
 
 ### Added
 
-- On Linux Wayland (in testing from source or a CI `.deb`), share an application **Window** through
-  the desktop portal and PipeWire, or enable a temporary KWin script on unsandboxed KDE Plasma 6.6+
-  Wayland to share a **Screen** or **Region** with on-screen ink and automatic pauses during known
-  desktop previews. Show live ink in calls across all three modes with **Strayink presentation**.
+- On Linux Wayland (experimental, from source or a `.deb` build, with unverified GPU capture),
+  share an application **Window** through the desktop portal and PipeWire, or enable a temporary
+  KWin script on unsandboxed KDE Plasma 6.6+ Wayland to share a **Screen** or **Region** with
+  on-screen ink and automatic pauses during known desktop previews. Show live ink in calls across
+  all three modes with **Strayink presentation**.
 - Fit narrow or short displays across Windows, macOS and Linux, with a `480 × 328` logical-point
   minimum window, a single-column session layout, a two-row unfolded bar and a compact snapshots
   drawer.
@@ -21,6 +22,14 @@
 
 - Restore the shared picture and ink in Chrome on Android after returning from another app, and
   keep earlier ink intact when finishing a shape.
+- Keep simultaneous pens separate in connection order and keep undo, redo and edits consistent
+  when several devices draw together.
+- Drop frames, ink and pending copies or snapshots from an earlier share when switching sources,
+  even when the new source has the same size.
+- Keep Strayink's overlays, region picker and snapshot viewer out of shared pictures on macOS,
+  including windows opened during a session.
+- Return from the snapshot viewer to ask before clearing all snapshots with `Shift+Delete`, and
+  preserve deletion **Undo** while closing the viewer or switching between the window and the bar.
 
 ## 0.2.0
 

@@ -8,8 +8,10 @@ base=$(git merge-base "${1:-origin/main}" HEAD)
 changed=$(git diff --name-only --no-renames "$base"; git ls-files --others --exclude-standard)
 
 filters=()
+release=false
 while read -r file; do
   case $file in
+    scripts/release/*.py | scripts/release/notes.md | .github/workflows/packages.yml) release=true ;;
     src/linux/* | src/control/picker.rs)
       if [[ $(uname -s) == Linux ]]; then filters+=(linux:: control::picker:: screen:: flows::live_screen flows::stop_sharing); fi ;;
     src/ink.rs | src/paint.rs) filters+=(flows::shared_drawing flows::stop_sharing flows::live_screen_pauses) ;;
@@ -28,9 +30,12 @@ while read -r file; do
   esac
 done <<< "$changed"
 
+if $release; then
+  python3 -B -m unittest discover -s scripts/release
+fi
 if ((${#filters[@]} == 0)); then
-  echo "No tests cover the changed files."
-  exit
+  if ! $release; then echo "No tests cover the changed files."; fi
+  exit 0
 fi
 echo "Running: ${filters[*]}"
 "${CARGO:-cargo}" test -- "${filters[@]}"
