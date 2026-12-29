@@ -125,6 +125,9 @@ let lift = 0;
 let traced = area;
 /** What `live` holds: a stroke, how many of its samples, and the `area` they were traced for. */
 let sketched = { stroke: null, samples: 0, area };
+let localStrokeId = null;
+// Recover once for the first addition, and again for local input if a peer went first.
+let recoverStroke = "any";
 /** Dirty device-pixel rect `[left, top, right, bottom]` painted onto `live`, or `null` when clean. */
 let liveClear = null;
 
@@ -444,7 +447,6 @@ function apply(command) {
       const points = [[...at, 0.5]];
       const stroke = { id, tool: "text", color, width: size, opacity: 1, fill: "outline", points, text };
       add(stroke);
-      present(bounds(stroke, screen));
       break;
     }
     case "cancel":
@@ -575,8 +577,6 @@ function finishCurrent() {
   if (draws(stroke)) {
     if (stroke.tool === "number") stroke.number = nextNumber();
     add(stroke);
-    // Brushes only grow, so their final box covers everything painted on `live`; a shape may have shrunk.
-    present(isBrush(stroke.tool) ? bounds(stroke, screen) : null);
   } else if (liveClear) {
     present();
   }
@@ -587,18 +587,37 @@ function add(stroke) {
   strokes.push(stroke);
   undo.push({ remove: [strokes.length - 1] });
   redo = [];
+  // On first input or after returning to Chrome, both the new stroke and earlier ink can be clipped.
+  const local = stroke.id === localStrokeId;
+  const recover = recoverStroke === "any" || (recoverStroke === "local" && local);
   // A layer left behind by a gesture is traced again where the view is now.
-  if (traced !== area) redraw();
-  else if (
-    // Only brushes: a shape always has two samples, so `live` can be a frame behind without it showing.
-    isBrush(stroke.tool)
-    && sketched.stroke === stroke
-    && sketched.samples === stroke.points.length
-    && sketched.area === area
-  ) {
-    const part = pixels(bounds(stroke, screen));
-    if (part[2] && part[3]) finished.drawImage(live.canvas, ...part, ...part);
-  } else onScreen(finished, () => paint(finished, stroke, target()));
+  if (recover || traced !== area) {
+    redraw();
+    if (recover) {
+      recoverStroke = local ? null : "local";
+      restorePicture();
+    }
+    return;
+  }
+  const brush = isBrush(stroke.tool);
+  const box = bounds(stroke, screen);
+  // A note can arrive while another stroke still needs the live layer.
+  if (current || live.isContextLost?.()) onScreen(finished, () => paint(finished, stroke, target()));
+  else {
+    const part = pixels(box);
+    if (part[2] && part[3]) {
+      // In Chrome, drawing a rectangle directly over earlier ink can clip it to the rectangle.
+      // Copy from live like a brush, but always trace the final corners: a preview can be a frame behind.
+      if (!brush || sketched.stroke !== stroke || sketched.samples !== stroke.points.length || sketched.area !== area) {
+        live.clearRect(...part);
+        within(live, part, () => onScreen(live, () => paint(live, stroke, target())));
+        markLive(part);
+      }
+      finished.drawImage(live.canvas, ...part, ...part);
+    }
+  }
+  // A shape may have shrunk since its last preview.
+  present(brush || stroke.tool === "text" ? box : null);
 }
 
 /** Changes the drawing here and on the computer. */
@@ -972,17 +991,21 @@ function tapText({ color, size, text }, sample, closed, pointerType) {
     return;
   }
   const id = Math.floor(Math.random() * 2 ** 53);
+  localStrokeId = id;
   issue({ type: "text", id, color, size, ...note });
   unheard.push({ id, text, placed: performance.now() });
   toolbar.placed();
   select([strokes.at(-1)]);
 }
 
-// Chrome can discard the pixels outside the next dirty box on a desynchronized canvas.
-// Present all the layers again on return and once after the first contact changes the UI.
+// In Chrome the picture outside the updated box can go black on return or first contact.
 let firstContact = true;
+let restoreRequest = 0;
 function restorePicture() {
-  requestAnimationFrame(() => present());
+  restoreRequest ||= requestAnimationFrame(() => {
+    restoreRequest = 0;
+    present();
+  });
 }
 
 /**
@@ -1070,6 +1093,7 @@ function begin(points) {
   clearHover();
   pen.held = null;
   issue({ type: "begin", id: pen.id, ...pen.style });
+  localStrokeId = pen.id;
   issue({ type: "points", points });
   pen.loupe = pen.finger && !isBrush(pen.style.tool);
 }
@@ -1671,12 +1695,25 @@ new ResizeObserver(fit).observe(stage);
 // Opening a new pairing code in the same tab only changes the hash.
 addEventListener("hashchange", () => location.reload());
 document.addEventListener("visibilitychange", keepAwake);
-canvas.addEventListener("contextrestored", restorePicture);
+canvas.addEventListener("contextrestored", () => {
+  recoverStroke = "any";
+  restorePicture();
+});
+finished.canvas.addEventListener("contextrestored", () => {
+  recoverStroke = "any";
+  redraw();
+});
+live.canvas.addEventListener("contextrestored", () => {
+  recoverStroke = "any";
+  sketched.stroke = null;
+  if (current) present(sketch());
+});
 // The computer must not take a page in the background, which the system can cut off, for a lost one.
 document.addEventListener("visibilitychange", () => {
   send({ type: document.hidden ? "away" : "back" });
   if (!document.hidden) {
     firstContact = true;
+    recoverStroke = "any";
     restorePicture();
   }
   // Back without a connection: the wait to retry is long, and one begun in the background can hang.
